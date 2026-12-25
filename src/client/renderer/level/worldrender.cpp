@@ -313,8 +313,14 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
     const float KEEP = 16.0f;
 
     unsigned int bytes = 0;
+    bool spilled = false;
     for (int i = 0; i < w->slotN * w->slotN; i++)
-        for (int si = 0; si < N_SECTIONS; si++) bytes += chunkSectionBytes(&w->chunks[i].sec[si]);
+        for (int si = 0; si < N_SECTIONS; si++) {
+            const ChunkSection* s = &w->chunks[i].sec[si];
+            bytes += chunkSectionBytes(s);
+            if (!spilled && chunkSectionInHeap(s)) spilled = true;
+        }
+    g_meshSpilled = spilled;
     g_meshBytes = bytes;
     if (bytes > g_meshBytesPeak) g_meshBytesPeak = bytes;
 
@@ -347,6 +353,8 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
     if (freed) return;
 
     const bool desperate = want || chunkMeshHeapLow();
+
+    const bool heapOnly = pool && chunkMeshHeapLow() && !want && !headroom && bytes < HARD;
     for (int k = worldEditRetryPending() ? 12 : 4; k > 0; k--) {
         ChunkSection* far = 0;
         float farD2 = -1.0f;
@@ -362,6 +370,7 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
                 if (drawn && spare) continue;
                 if (drawn != farDrawn ? drawn : d2 <= farD2) continue;
                 ChunkSection* s = &c->sec[si];
+                if (heapOnly && !chunkSectionInHeap(s)) continue;
                 if (s->mesh || s->water || s->leaves || s->noMip) { far = s; farD2 = d2; farDrawn = drawn; }
             }
         }

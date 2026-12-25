@@ -698,6 +698,12 @@ int  chunkMeshAsyncCollect(const World* w);
 void chunkMeshHeapProbe();
 
 bool chunkMeshHeapLow();
+bool chunkMeshHeapShort();
+bool chunkMeshInHeap(const void* p);
+static inline bool chunkSectionInHeap(const ChunkSection* s) {
+    return chunkMeshInHeap(s->mesh) || chunkMeshInHeap(s->water) || chunkMeshInHeap(s->leaves) || chunkMeshInHeap(s->noMip);
+}
+extern bool g_meshSpilled;
 bool chunkMeshHeapTight();
 
 extern bool g_meshEditBuild;

@@ -26,7 +26,10 @@
 #include "platform/android/android.h"
 int g_panelSize = 0;
 
-static bool bigPanels() { return g_panelSize ? g_panelSize == 2 : 22 * glesUiPlainScale() < 0.12f * androidDpi(); }
+void guiPanelFocus(float y, float w, float h) {
+    if (g_panelSize && inputTouchActive() && !hintsPopupUp()) glesUiFocus(w, y + h / 2.0f, h);
+}
+static bool bigPanels() { return 22 * glesUiPlainScale() < 0.12f * androidDpi(); }
 #endif
 
 static unsigned int rgbToAbgr(int rgb) {
@@ -663,7 +666,8 @@ void LceContainerScreen::renderContent(MenuState& s) {
 #if defined(PLATFORM_ANDROID)
 
     const float TALL = 245.0f;
-    if (inputTouchActive() && !hintsPopupUp() && bigPanels())
+    if (g_panelSize) guiPanelFocus(py0, panelW, panelH);
+    else if (inputTouchActive() && !hintsPopupUp() && bigPanels())
         glesUiFocus(panelW, py0 + floorf(panelH / 2.0f), panelH == TALL ? 240.0f : panelH);
 #endif
 

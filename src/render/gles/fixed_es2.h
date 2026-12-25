@@ -29,7 +29,7 @@ enum { A_POS, A_COL, A_NRM, A_UV };
 struct Mat { float m[16]; };
 Mat mat[3];
 int mode = 1;
-bool alphaTest, fog, lighting, tex2d, light[4], plainEnv = true;
+bool alphaTest, fog, lighting, tex2d, light[4], added = false, plainEnv = true;
 GLenum alphaFunc = GL_ALWAYS;
 float alphaRef, fogStart, fogEnd = 1, bias, gammaExp = 1;
 float fogCol[4], ambient[4], envCol[4], lightDir[12], lightCol[12];
@@ -100,7 +100,8 @@ U shader(U type, const std::string& defs, const char* body) {
 }
 
 const Prog& program(int func, bool texAlpha, bool proj) {
-    const bool useGamma = gammaExp != 1;
+
+    const bool useGamma = gammaExp != 1 && !added;
     const int test = !alphaTest || alphaFunc == GL_ALWAYS ? 0 : (int)(alphaFunc - GL_NEVER) + 1;
     const unsigned int key = !tex2d ? 0 : 1u + func + (texAlpha ? 8 : 0) + (proj ? 16 : 0) + (bias != 0 ? 32 : 0);
     const unsigned int k = key | (lighting ? 64 : 0) | (fog ? 128 : 0) | (useGamma ? 256 : 0) | test << 9;

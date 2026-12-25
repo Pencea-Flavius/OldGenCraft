@@ -74,7 +74,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,           "Hints",                 {"Off", "On", 0, 0}, 2, 1 },
 #if defined(PLATFORM_ANDROID)
         { 0,           "Pocket HUD",            {"Off", "On", 0, 0}, 2, 0 },
-        { 0,           "Inventory Size",        {"Auto", "Normal", "Large", 0}, 3, 0 },
+        { 0,           "GUI Size",              {0, 0, 0, 0}, 11, 0, true, 0, 10 },
 #endif
     },
     {
@@ -325,6 +325,7 @@ static bool fancyFits(int rd) { return !g_lowMemPsp || rd == 0; }
 #define ROW_DISPLAYHAND 12
 #define ROW_SKINANIM    13
 #define ROW_HINTS       14
+#define ROW_GUISIZE     16
 
 #define CAT_AUDIO       3
 #define ROW_SOUNDVOL    0
@@ -380,7 +381,9 @@ static void optionsApply() {
     extern int g_pocketHud;
     g_pocketHud = g_optionValueIdx[CAT_GAME][15];
     extern int g_panelSize;
-    g_panelSize = g_optionValueIdx[CAT_GAME][16];
+    g_panelSize = g_optionValueIdx[CAT_GAME][ROW_GUISIZE];
+    void glesPanelSize(int step);
+    glesPanelSize(g_panelSize);
 #endif
     int ai = g_optionValueIdx[CAT_GAME][ROW_AUTOSAVE];
     if (ai < 0) ai = 0; else if (ai > 8) ai = 8;
@@ -682,6 +685,9 @@ void optionValueText(int c, int r, char* buf, int cap) {
     int v = g_optionValueIdx[c][r];
 
     if (c == CAT_GRAPHICS && r == ROW_FOG && v == 0) snprintf(buf, cap, "Minimal");
+#if defined(PLATFORM_ANDROID)
+    else if (c == CAT_GAME && r == ROW_GUISIZE && v == 0) snprintf(buf, cap, "Auto");
+#endif
     else if (d.percent) snprintf(buf, cap, "%d%%", d.percentMin + v * d.percentStep);
     else if (d.button && !d.values[0]) buf[0] = 0;
     else snprintf(buf, cap, "%s", d.values[v] ? d.values[v] : "");

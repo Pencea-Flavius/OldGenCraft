@@ -130,9 +130,7 @@ static void meshHeapReserveProbe() {
 void chunkMeshHeapProbe() { meshHeapReserveProbe(); }
 bool chunkMeshHeapTight() { return !g_heapSoftOk; }
 bool g_meshEditBuild = false;
-bool chunkMeshHeapLow() { return !g_heapOk; }
-
-static inline bool meshHeapReserveOk() { return g_heapOk; }
+bool chunkMeshHeapShort() { return !g_heapOk; }
 
 static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int si) {
 
@@ -147,7 +145,7 @@ static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int 
         ~EdgeScope() { if (set) g_edgeColumn = prev; }
     } edgeScope(c->ox >> 4, c->oz >> 4);
 
-    if (!g_meshEditBuild && !meshHeapReserveOk()) { s->dirty = true; return; }
+    if (!g_meshEditBuild && !chunkMeshPoolBytes() && !g_heapOk) { s->dirty = true; return; }
     s->gen++;
 
     int y0 = si * SECTION_SY, y1 = y0 + SECTION_SY;

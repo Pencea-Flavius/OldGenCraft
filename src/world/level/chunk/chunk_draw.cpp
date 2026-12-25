@@ -86,6 +86,11 @@ unsigned chunkMeshPoolWant() {
     if (s_want && chunkMeshPoolLargest() >= s_want + 128) s_want = 0;
     return s_want;
 }
+
+bool g_meshSpilled = false;
+bool chunkMeshInHeap(const void* p) { return p && !(s_pool && s_pool->owns(p)); }
+
+bool chunkMeshHeapLow() { return chunkMeshHeapShort() && (!s_pool || g_meshSpilled); }
 static void* meshAlloc(size_t n) {
     void* p = 0;
     if (s_pool) {
@@ -94,7 +99,8 @@ static void* meshAlloc(size_t n) {
         sysSemaSignal(s_poolLock);
     }
 #if !defined(PLATFORM_3DS)
-    if (!p) p = memalign(64, n);
+
+    if (!p && (!s_pool || g_meshEditBuild || !chunkMeshHeapShort())) p = memalign(64, n);
 #endif
     if (!s_pool) return p;
     if (!p) { if (n > s_want) s_want = (unsigned)n; }

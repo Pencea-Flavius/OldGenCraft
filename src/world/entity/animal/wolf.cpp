@@ -85,6 +85,9 @@ void Wolf::aiStep() {
         shakeAnim = 0;
         shakeAnimO = 0;
     }
+
+    if (isAngry() && !isTame() && !getTarget())
+        if (LocalPlayer* p = level->getNearestAttackablePlayer(this, 16)) setTarget(p);
 }
 
 void Wolf::tick() {

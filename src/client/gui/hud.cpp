@@ -53,6 +53,7 @@ static float s_bossHealth = 0.0f;
 static bool bossShown(bool screenUp) { return !screenUp && gameSeconds() - s_lastBoss <= 1.0f; }
 
 float g_hudBossShift = 0.0f;
+static float s_bossSlide = 0.0f;
 static int s_bossLabel = IDS_BOSS_ENDERDRAGON_HEALTH;
 #if defined(PLATFORM_ANDROID)
 
@@ -92,7 +93,8 @@ static void bossTick(bool screenUp) {
     } else if (s_bossLabel == IDS_BOSS_ENDERDRAGON_HEALTH) {
         s_lastBoss = -10.0f;
     }
-    static float s_x = 0.0f, s_t = -1.0f;
+    float& s_x = s_bossSlide;
+    static float s_t = -1.0f;
     const float now = gameSeconds();
     float dt = s_t < 0.0f ? 0.0f : now - s_t;
     s_t = now;
@@ -115,6 +117,9 @@ static float s_nowPlayingStart = -1.0f;
 static char  s_nowPlaying[64];
 
 void hudChatClear(void) {
+
+    s_lastBoss = -10.0f;
+    s_bossSlide = g_hudBossShift = 0.0f;
     for (int i = 0; i < CHAT_LINES; i++) { s_chat[i][0] = '\0'; s_chatTime[i] = 0.0f; }
     s_nowPlayingStart = -1.0f;
 }
@@ -998,7 +1003,7 @@ void hotbarDraw(MenuState& s) {
                     fontDrawText(&s.font, tx, ty, lv, 0xFF20FF80u, ts);
                 }
             }
-            const int shown = hp > oldHp ? hp : oldHp;
+            const int shown = flash && oldHp > hp ? oldHp : hp;
             const int hop = (int)(gameSeconds() * 30.0f);
             textureBind(&s.guiAtlas);
             const float d = 9.0f * k, step = 8.0f * k;

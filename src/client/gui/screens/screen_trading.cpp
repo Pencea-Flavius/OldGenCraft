@@ -269,6 +269,9 @@ void LceTradingScreen::renderContent(MenuState& s) {
     static const Cell kSlot = { LA_SLOT }, kRed = { LA_C_SLOT_RED }, kInset = { LA_C_INSET }, kHi = { LA_C_HIGHLIGHT };
     const float X = panelX(), Y = panelY(), W = panelW(), H = panelH();
     const float U = UI_SCALE;
+#if defined(PLATFORM_ANDROID)
+    guiPanelFocus(Y, W, H);
+#endif
     drawNinePatch(s, LA_PANEL, LA_PANEL_CORNER, X / U, Y / U, W / U, H / U, LA_PANEL_DRAW / U, 0xFFFFFFFFu, &s.guiAtlas);
 
     MerchantRecipe* sel = selectedRecipe();

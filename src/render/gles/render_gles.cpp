@@ -56,7 +56,9 @@ bool s_uiFill = false, s_lodBias = false, s_depthMask = true;
 int s_texFuncNow = 0; bool s_texAlphaNow = true, s_projUv = false;
 #include "render/gles/fixed_es2.h"
 
-float s_focusW = 0, s_focusY = 0, s_focusH = 0, s_focusUsed = 0, s_plainK = 2;
+int s_panelSize = 0;
+float s_focusUsed[3] = { 0, 0, 0 };
+float s_focusW = 0, s_focusY = 0, s_focusH = 0, s_plainK = 2;
 void layout() {
     androidScreen(&s_winW, &s_winH);
     const float fit = s_winW * SH < s_winH * SW ? (float)s_winW / SW : (float)s_winH / SH;
@@ -66,10 +68,16 @@ void layout() {
     s_ox = (int)((s_winW - SW * s_k) / 2);
     s_oy = (int)((s_winH - SH * s_k) / 2);
 
-    s_focusUsed = s_focusH;
+    s_focusUsed[0] = s_focusW; s_focusUsed[1] = s_focusY; s_focusUsed[2] = s_focusH;
     if (s_focusH > 0 && s_k >= 1) {
-        const float k = floorf(fminf((float)s_winW / s_focusW, (float)s_winH / s_focusH));
-        if (k > s_k) {
+        float k = floorf(fminf((float)s_winW / s_focusW, (float)s_winH / s_focusH));
+
+        if (s_panelSize) {
+            const float GAP = 5;
+            k = fminf(s_winW / (s_focusW + 2 * GAP), s_winH / (s_focusH + 2 * GAP));
+            k = s_plainK + (k - s_plainK) * (s_panelSize - 1) / 9.0f;
+        }
+        if (s_panelSize || k > s_k) {
             s_k = k;
             s_ox = (int)((s_winW - SW * k) / 2);
             s_oy = (int)(s_winH / 2 - s_focusY * k);
@@ -791,6 +799,7 @@ void glesOverlayLost() { s_ovTex = 0; }
 void glesOverlayDraw(const unsigned int* rgba, int tw, int th, const GlesQuad* q, int n) {
     if (n <= 0 || !rgba) return;
     fx::gammaExp = 1;
+    fx::added = false;
     rawState();
     glEnable(GL_TEXTURE_2D);
     if (!s_ovTex) glGenTextures(1, &s_ovTex);
@@ -831,6 +840,7 @@ void glesUiShift(float* x, float* y) { *x = s_uiShift[0]; *y = s_uiShift[1]; }
 void glesSlide(float dy) { s_uiShift[1] = dy; }
 float glesUiScale() { return s_k; }
 float glesUiPlainScale() { return s_plainK; }
+void glesPanelSize(int step) { s_panelSize = step; }
 void glesUiFocus(float w, float y, float h) { s_focusW = w; s_focusY = y; s_focusH = h; }
 static float s_worldTan = 0.7f;
 float glesUiTall() { return floorf(s_winH / s_k); }
@@ -838,7 +848,8 @@ float glesWorldTan() { return s_worldTan; }
 float glesAspect() { return (float)s_winW / s_winH; }
 
 void Renderer::EndFrame() {
-    if (androidMenuJump() || (s_focusH > 0) != (s_focusUsed > 0)) { s_frameId++; return; }
+    const bool other = s_focusH > 0 && (s_focusW != s_focusUsed[0] || s_focusY != s_focusUsed[1]);
+    if (androidMenuJump() || s_focusH != s_focusUsed[2] || other) { s_frameId++; return; }
     gammaPass();
     androidDrawOverlay(s_winW, s_winH);
     androidSwap(g_fpsCap30 != 0);
@@ -1012,10 +1023,13 @@ void Renderer::StateSetColour(unsigned int abgr) { s_colour = abgr; }
 void Renderer::StateSetFaceCull(bool on) { s_cull = on; enable(GL_CULL_FACE, on); }
 void Renderer::StateSetTextureEnable(bool on) { s_texEnable = on; }
 void Renderer::StateSetFrontFaceCCW(bool ccw) { glFrontFace(ccw ? GL_CCW : GL_CW); }
-void Renderer::StateSetBlendEnable(bool on) { s_blend = on; enable(GL_BLEND, on); }
+static bool s_addFunc = false;
+void Renderer::StateSetBlendEnable(bool on) { s_blend = on; fx::added = on && s_addFunc; enable(GL_BLEND, on); }
 void Renderer::StateSetBlendFunc(eBlendFactor src, eBlendFactor dst, unsigned int fixSrc, unsigned int fixDst) {
     const GLenum s = blendFactor(src, true, fixSrc), d = blendFactor(dst, false, fixDst);
     glBlendFunc(s, d);
+    s_addFunc = d == GL_ONE && s != GL_ZERO;
+    fx::added = s_blend && s_addFunc;
 }
 void Renderer::StateSetAlphaTestEnable(bool on) { enable(GL_ALPHA_TEST, on); }
 void Renderer::StateSetAlphaFunc(eCompare func, int ref, int) { glAlphaFunc(glCompare(func), (float)ref / 255.0f); }

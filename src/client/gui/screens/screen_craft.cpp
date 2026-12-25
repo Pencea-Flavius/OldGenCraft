@@ -506,6 +506,9 @@ void LceCraftScreen::renderContent(MenuState& s) {
     if (!g_level.player || !s.haveGui) return;
     const CraftLayout& l = L();
     const float X = panelX(), Y = panelY(), W = panelW();
+#if defined(PLATFORM_ANDROID)
+    guiPanelFocus(Y, W, panelH());
+#endif
     static const Cell kSlot = { LA_SLOT }, kRed = { LA_C_SLOT_RED },
         kInset = { LA_C_INSET }, kHi = { LA_C_HIGHLIGHT }, kTabOff = { LA_C_TAB_OFF },
         kTabL = { LA_C_TAB_ON_LEFT }, kTabM = { LA_C_TAB_ON_MIDDLE }, kTabR = { LA_C_TAB_ON_RIGHT },

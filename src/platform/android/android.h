@@ -15,6 +15,7 @@ void glesUiShift(float* x, float* y);
 void glesSlide(float dy);
 float glesUiScale();
 void glesUiFocus(float w, float midY, float h);
+void glesPanelSize(int step);
 float glesUiPlainScale();
 float glesUiTall();
 float glesAspect();

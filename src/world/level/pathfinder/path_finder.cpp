@@ -11,7 +11,8 @@ PathFinder::PathFinder() : avoidWater(false), passDoors(false), level(0), _nodeI
 
 bool PathFinder::findPath(Path* path, Entity* from, Entity* to, float maxDist) {
     if (!path || !from || !to) { if (path) path->destroy(); return false; }
-    return findPathTo(*path, from, to->x, to->bb.y0, to->z, maxDist);
+
+    return findPathTo(*path, from, to->x, to->bb.y0 + 0.5f, to->z, maxDist);
 }
 bool PathFinder::findPath(Path* path, Entity* from, int x, int y, int z, float maxDist) {
     if (!path || !from) { if (path) path->destroy(); return false; }

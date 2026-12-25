@@ -167,6 +167,7 @@ void playerRespawn() {
     p->setSprinting(false);
     p->deathTime = 0; p->hurtTime = 0; p->invulnerableTime = 0;
     p->onFire = 0;
+    p->removeAllEffects();
 
     if (g_dimension != DIM_OVERWORLD) {
         g_dimHopRespawn = true;

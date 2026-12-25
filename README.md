@@ -185,11 +185,10 @@ your own packs. On Android the two folders below are `games/com.mcoldgen/skinpac
 The game reads the `.pck` skin packs of the console editions. Put them in `data/skinpacks/`,
 one file per pack, and pick a skin under **Change Skin**.
 
-**Supported:** little- and big-endian packs, 64x32 and 64x64 skins, capes, extra boxes and
-the animation flags.
+**Supported:** little- and big-endian packs, 64x32 and 64x64 skins, classic and slim
+(Alex) arms, capes, extra boxes and the animation flags.
 
-**Not supported:** slim (Alex) arms, HD skins, Java and Bedrock packs, and the additions made
-by fan forks.
+**Not supported:** HD skins, Java and Bedrock packs, and the additions made by fan forks.
 
 [PCK Studio](https://pckstudio.xyz/) can open, edit and make packs. For a single skin without a
 pack, replace `data/images/skins/skin.png` with your own 64x32 or 64x64 PNG.

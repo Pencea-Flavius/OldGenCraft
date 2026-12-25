@@ -1211,7 +1211,7 @@ void hotbarDraw(MenuState& s) {
         if (s_nowPlayingStart >= 0.0f) ly -= 10.0f * (lce ? lceNameS : HUD_NAME_S);
 #endif
 #if defined(PLATFORM_TV)
-        const float backX = 0.0f, textX = 2.0f;
+        const float backX = 8.0f, textX = 10.0f;
 #else
         const float backX = HUD_X0 + 2.0f, textX = HUD_X0 + 4.0f;
 #endif

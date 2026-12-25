@@ -24,7 +24,7 @@ jobs:
           - { platform: wii, name: Wii (WIP),      image: 'devkitpro/devkitppc:latest',   setup: 'true' }
           - { platform: gc,  name: GameCube (WIP), image: 'devkitpro/devkitppc:latest',   setup: 'true' }
           - { platform: 3ds, name: Nintendo 3DS (WIP), image: 'devkitpro/devkitarm:latest', setup: 'true' }
-          - { platform: pc,  name: PC (Linux),     image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends git zip make g++ pkg-config libsdl2-dev libmpg123-dev libpng-dev zlib1g-dev libgl-dev' }
+          - { platform: pc,  name: PC (Linux),     image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make g++ pkg-config libsdl2-dev libmpg123-dev libpng-dev zlib1g-dev libgl-dev' }
     env:
       P: ${{ matrix.platform }}
     steps:

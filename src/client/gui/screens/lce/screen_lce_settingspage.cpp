@@ -83,7 +83,7 @@ const Row kRows[] = {
 #endif
     { LCE_SET_GRAPHICS, "Fog",                   "Fog" },
 
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
 
     { LCE_SET_UI,       "Player Name",           0 },
 #endif
@@ -242,7 +242,7 @@ void SettingsPageScreen::renderContent(LceState& s) {
         const Row& row = kRows[first + i];
         const Opt o = optFor(row);
         const bool focused = (s.settingsPageSel == i);
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
         if (!row.option) {
             lceEditBox(rowX, y, rowW, NAME_BOX_H, row.label, g_playerName, "", focused);
             y += rowH(row) + gap;
@@ -313,7 +313,7 @@ void SettingsPageScreen::handleInput(LceState& s, unsigned int pressed, unsigned
     }
 
     const Row& row = kRows[first + s.settingsPageSel];
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
     if (!row.option && (pressed & BTN_CROSS))
         startOsk(OSK_TARGET_PLAYER, "Player Name:", g_playerName, PLAYER_NAME_MAX);
 #endif

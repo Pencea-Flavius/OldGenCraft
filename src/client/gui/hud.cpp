@@ -1091,6 +1091,13 @@ void hotbarDraw(MenuState& s) {
             const float armorX = hx0, armorY = hy + 10.0f * sts;
 #endif
             const float airX = foodX, airY = hy + 10.0f * sts;
+#if defined(PLATFORM_ANDROID)
+            struct UiTop {
+                UiBottom& b;
+                UiTop(UiBottom& u) : b(u) { int sx, sy; g_renderer.UiSpare(&sx, &sy); g_renderer.UiShift(0, sy > 16 ? -(sy - 16) : 0); }
+                ~UiTop() { b.apply(); }
+            } uiTop(uiBottom);
+#endif
             textureBind(&s.guiAtlas);
 
             {
@@ -1181,7 +1188,33 @@ void hotbarDraw(MenuState& s) {
     if (s.haveFont) s_chatFont = &s.font;
     if (!screenUp && s.haveFont) {
         float now = gameSeconds();
-        float ly = barY - 14.0f;
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_3DS)
+        extern int g_showFps;
+        const float top = HUD_Y0 + (g_showFps ? 54.0f : 38.0f);
+#else
+        const float top = hudPocket() ? 58.0f : 38.0f;
+#endif
+        float ly = top + (hudPocket() ? floorf(g_hudBossShift) : 0.0f) - CHAT_STEP * CHAT_S;
+        for (int i = 0; i < CHAT_LINES; i++)
+            if (s_chatTime[i] > 0.0f && now - s_chatTime[i] <= CHAT_SHOW_S) ly += CHAT_STEP * CHAT_S;
+        int sx, sy;
+        g_renderer.UiSpare(&sx, &sy);
+        g_renderer.UiShift(sx > 16 ? -(sx - 16) : 0, sy > 16 ? -(sy - 16) : 0);
+#else
+        float ly = (lce ? lceNameTop : barY - 18.0f * HUD_NAME_S) - 10.0f;
+#if defined(PLATFORM_TV)
+        int sx, sy;
+        g_renderer.UiSpare(&sx, &sy);
+        g_renderer.UiShift(-sx, sy > 16 ? sy - 16 : 0);
+#endif
+        if (s_nowPlayingStart >= 0.0f) ly -= 10.0f * (lce ? lceNameS : HUD_NAME_S);
+#endif
+#if defined(PLATFORM_TV)
+        const float backX = 0.0f, textX = 2.0f;
+#else
+        const float backX = HUD_X0 + 2.0f, textX = HUD_X0 + 4.0f;
+#endif
         for (int i = CHAT_LINES - 1; i >= 0; i--) {
             if (s_chatTime[i] <= 0.0f) continue;
             float age = now - s_chatTime[i];
@@ -1191,12 +1224,15 @@ void hotbarDraw(MenuState& s) {
             if (alpha < 0) alpha = 0;
 
             float tw = fontTextWidth(&s.font, s_chat[i]) * CHAT_S;
-            guiFill(HUD_X0 + 2.0f, ly - 1.0f * CHAT_S, tw + 4.0f * CHAT_S, CHAT_STEP * CHAT_S,
+            guiFill(backX, ly - 1.0f * CHAT_S, textX - backX + tw + 2.0f * CHAT_S, CHAT_STEP * CHAT_S,
                     (unsigned int)((alpha / 2) << 24));
-            fontDrawTextShadow(&s.font, HUD_X0 + 4.0f, ly, s_chat[i],
+            fontDrawTextShadow(&s.font, textX, ly, s_chat[i],
                                0x00FFFFFFu | ((unsigned int)alpha << 24), CHAT_S);
             ly -= CHAT_STEP * CHAT_S;
         }
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS) || defined(PLATFORM_TV)
+        uiBottom.apply();
+#endif
     }
 
     profEnd(PROF_XHCHAT);

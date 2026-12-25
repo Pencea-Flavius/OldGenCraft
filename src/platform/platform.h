@@ -10,3 +10,7 @@
 #if defined(PLATFORM_PS2) || defined(PLATFORM_WII)
 #define PLATFORM_TV 1
 #endif
+
+#if defined(PLATFORM_TV) || defined(PLATFORM_ANDROID)
+#define PLATFORM_ASKS_NAME 1
+#endif

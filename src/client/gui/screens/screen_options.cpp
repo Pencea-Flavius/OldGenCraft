@@ -580,7 +580,7 @@ void optionsSave() {
     touchLayoutGet(lay, sizeof lay);
     fprintf(f, "TouchLayout=%s\n", lay);
 #endif
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
     fprintf(f, "PlayerName=%s\n", g_playerName);
 #endif
     {
@@ -606,7 +606,7 @@ void optionsLoad() {
     if (f) {
         char line[1100];
         while (fgets(line, sizeof(line), f)) {
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
             if (strncmp(line, "PlayerName=", 11) == 0) { playerNameSet(line + 11); continue; }
 #endif
             char* eq = strrchr(line, '=');

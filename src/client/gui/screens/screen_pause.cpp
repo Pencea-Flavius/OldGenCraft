@@ -35,7 +35,7 @@ static bool s_saveConfirm = false;
 static int  s_saveConfirmSel = 0;
 
 const char* pausePlayerName() {
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
     return g_playerName;
 #endif
     static char s_name[64];

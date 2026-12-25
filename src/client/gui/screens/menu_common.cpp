@@ -277,7 +277,7 @@ static void oskTextOut(MenuState& s, const unsigned short* typed) {
             anvilOskDone(name);
             break;
         }
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_ASKS_NAME)
         case OSK_TARGET_PLAYER:
             fontBytesFromUtf16(typed, text, PLAYER_NAME_MAX + 1);
             playerNameSet(text);

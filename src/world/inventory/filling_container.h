@@ -22,6 +22,11 @@ public:
     int getContainerSize() const { return numTotalSlots; }
     int getMaxStackSize() const  { return Container::LARGE_MAX_STACK_SIZE; }
 
+    std::string getName() const { return "Inventory"; }
+    bool stillValid(Player* player);
+    void startOpen() {}
+    void stopOpen() {}
+
     virtual bool add(ItemInstance& item);
 
     int           addItem(ItemInstance& item);
@@ -32,17 +37,19 @@ public:
 
     int removeResource(const ItemInstance& item, bool requireExactAux = false);
 
+    bool hasResource(int id) const;
+    bool removeResource(int id);
+
     bool isCreative() const { return _isCreative; }
 
     void reconfigure(int newTotalSlots, bool creative);
 
-    bool          linkSlot(int selectionSlot, int inventorySlot, bool propagate = false);
+    bool          linkSlot(int selectionSlot, int inventorySlot);
     ItemInstance* getLinked(int selectionSlot);
 
     int           getLinkedSlot(int selectionSlot) const;
 
-    bool linkEmptySlot(int inventorySlot);
-    void compressLinkedSlotList(int slot);
+    void pinLinks();
 
     int numTotalSlots;
     int numLinkedSlots;

@@ -9,18 +9,20 @@ public:
     Monster(Level* level);
 
     virtual void tick();
-    virtual bool hurt(Entity* source, int damage);
+    virtual bool hurt(const DamageSource& source, int damage);
+    virtual bool isMonsterClass() { return true; }
     virtual int  getCreatureBaseType() const;
 
     bool canSpawn();
 
     virtual void aiStep();
     virtual bool doHurtTarget(Entity* target);
+    virtual int  getMeleeDamage() { return attackDamage; }
     virtual int  getAttackTime() { return 20; }
 
 protected:
     virtual Entity* findAttackTarget();
-    bool  isDarkEnoughToSpawn();
+    virtual bool isDarkEnoughToSpawn();
     virtual void  checkHurtTarget(Entity* target, float distance);
     virtual float getWalkTargetValue(int x, int y, int z);
 

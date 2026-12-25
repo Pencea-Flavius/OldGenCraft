@@ -1,3 +1,5 @@
+#include "client/achievements.h"
+#include "world/entity/experience_orb.h"
 #include "world/entity/ai/goals/breed_goal.h"
 #include "world/entity/ai/look_control.h"
 #include "world/entity/animal/animal.h"
@@ -60,6 +62,9 @@ void BreedGoal::breed() {
     Animal* p = partner();
     if (!p) return;
 
+    animal->setDespawnProtected();
+    p->setDespawnProtected();
+
     int why = MobCap::OK;
     if (!animal->level->canCreateMore(animal->getEntityTypeId(), Level::SPAWN_BREED, &why)) {
         animal->resetLove(); p->resetLove();
@@ -67,13 +72,19 @@ void BreedGoal::breed() {
         if (why == MobCap::TOO_MANY_CHICKENS)
             hudChatMessage("These Chickens can't enter Love Mode. The maximum number "
                            "of Chickens in a world has been reached.");
+        else if (why == MobCap::TOO_MANY_WOLVES)
+            hudChatMessage("This animal can't enter Love Mode. The maximum number "
+                           "of breeding Wolves has been reached.");
+        else if (why == MobCap::TOO_MANY_MOOSHROOMS)
+            hudChatMessage("This animal can't enter Love Mode. The maximum number "
+                           "of breeding Mooshrooms has been reached.");
         else if (why == MobCap::TOO_MANY_ANIMALS)
             hudChatMessage("These animals can't enter Love Mode. The maximum number "
                            "of Pigs, Sheep and Cows has been reached.");
         return;
     }
 
-    Animal* baby = animal->getBreedOffspring(p);
+    Animal* baby = (Animal*)animal->getBreedOffspring(p);
     if (!baby) { animal->resetLove(); p->resetLove(); return; }
 
     animal->setAge(6000);
@@ -84,6 +95,11 @@ void BreedGoal::breed() {
     baby->moveTo(animal->x, animal->y, animal->z, 0.0f, 0.0f);
     baby->setDespawnProtected();
     animal->level->addEntity(baby);
+    const int kind = animal->getEntityTypeId();
+    if (kind == EntityTypes::IdCow || kind == EntityTypes::IdMushroomCow) achievementAward(ACH_REPOPULATION);
+
+    ExperienceOrb::spawnOne(animal->level, animal->x, animal->y, animal->z,
+                            Entity::sharedRandom.nextInt(7) + 1);
 
     particlesHeartBurst(animal->x, animal->y - animal->heightOffset, animal->z,
                         animal->bbWidth, animal->bbHeight);

@@ -5,6 +5,7 @@
 #include "world/item/item_instance.h"
 #include "world/entity/hanging_entity.h"
 #include "world/entity/painting.h"
+#include "world/entity/item_frame.h"
 #include "world/entity/entity_types.h"
 #include "world/direction.h"
 #include "world/level/level.h"
@@ -23,6 +24,7 @@ HangingEntityItem::HangingEntityItem(short id, int entityType, int icon)
 HangingEntity* HangingEntityItem::createEntity(Level* level, int x, int y, int z, int dir) {
     switch (entityType) {
         case EntityTypes::IdPainting: return new Painting(level, x, y, z, dir);
+        case EntityTypes::IdItemFrame: return new ItemFrame(level, x, y, z, dir);
     }
     return 0;
 }

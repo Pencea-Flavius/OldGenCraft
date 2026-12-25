@@ -6,6 +6,7 @@
 #include "world/level/pathfinder/node.h"
 #include "world/level/pathfinder/path_navigation.h"
 #include "util/mth.h"
+#include "world/level/tile/tile.h"
 
 DoorInteractGoal::DoorInteractGoal(Mob* mob)
 :   mob(mob), doorX(0), doorY(0), doorZ(0), haveDoor(false), pastDoor(false),
@@ -16,9 +17,7 @@ bool DoorInteractGoal::isDoorAt(int x, int y, int z) const {
 }
 
 bool DoorInteractGoal::isDoorOpen() const {
-    unsigned char d = (unsigned char)mob->level->getData(doorX, doorY, doorZ);
-    int lowerY = (d & 8) ? doorY - 1 : doorY;
-    return (mob->level->getData(doorX, lowerY, doorZ) & 4) != 0;
+    return doorIsOpen(mob->level->w, doorX, doorY, doorZ);
 }
 
 bool DoorInteractGoal::canUse() {
@@ -28,7 +27,7 @@ bool DoorInteractGoal::canUse() {
 
     int last = mob->path.getIndex() + 2;
     if (last > mob->path.getSize()) last = mob->path.getSize();
-    for (int i = mob->path.getIndex(); i < last; i++) {
+    for (int i = 0; i < last; i++) {
         Node* n = mob->path.get(i);
         if (mob->distanceToSqr((float)n->x, mob->y, (float)n->z) > 2.25f) continue;
         if (isDoorAt(n->x, n->y + 1, n->z)) {

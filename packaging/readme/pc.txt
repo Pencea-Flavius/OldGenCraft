@@ -1,0 +1,9 @@
+MINECRAFT: OLD-GEN EDITION - PC (Linux, x86_64)
+
+Run play.sh. It needs SDL2, libmpg123, libpng and OpenGL 2.1:
+    Debian/Ubuntu:  sudo apt install libsdl2-2.0-0 libmpg123-0t64 libpng16-16t64
+    Arch:           sudo pacman -S sdl2-compat mpg123 libpng
+    Fedora:         sudo dnf install sdl2-compat mpg123-libs libpng
+
+Keyboard and mouse as in Java Edition: WASD, Space, Shift, E, C, Q, 1-9, F5, F11.
+A gamepad works too.

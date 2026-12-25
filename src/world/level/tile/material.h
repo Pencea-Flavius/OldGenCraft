@@ -5,10 +5,10 @@
 class Material {
 public:
 
-    Material(bool solid, bool blocksLight, bool blocksMotion, bool liquid,
+    Material(unsigned char color, bool solid, bool blocksLight, bool blocksMotion, bool liquid,
              bool flammable, bool neverBuildable, bool alwaysDestroyable, bool replaceable,
              bool translucent = false)
-        : solid_(solid), blocksLight_(blocksLight), blocksMotion_(blocksMotion),
+        : color(color), solid_(solid), blocksLight_(blocksLight), blocksMotion_(blocksMotion),
           liquid_(liquid), flammable_(flammable), neverBuildable_(neverBuildable),
           alwaysDestroyable_(alwaysDestroyable), replaceable_(replaceable),
           translucent_(translucent) {}
@@ -25,10 +25,12 @@ public:
 
     bool isSolidBlocking() const     { return !translucent_ && blocksMotion_; }
 
-    static const Material air, dirt, wood, stone, metal, water, lava, leaves,
-                          plant, replaceablePlant, cloth, fire, sand, decoration,
-                          glass, explosive, ice, topSnow, snow, cactus, clay,
-                          vegetable, cake, web;
+    const unsigned char color;
+
+    static const Material air, grass, dirt, wood, stone, metal, water, lava, leaves,
+                          plant, replaceablePlant, sponge, cloth, fire, sand, decoration,
+                          clothDecoration, glass, explosive, ice, topSnow, snow, cactus, clay,
+                          vegetable, cake, web, portal, buildable_glass, piston, heavyMetal, egg;
 
 private:
     bool solid_, blocksLight_, blocksMotion_, liquid_;

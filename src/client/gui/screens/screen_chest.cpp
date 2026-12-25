@@ -1,219 +1,168 @@
 
-#include "world/entity/local_player.h"
-#include <pspctrl.h>
-#include <pspgu.h>
-#include <pspkernel.h>
-#include <cstdio>
+#include "client/achievements.h"
+#include <cmath>
 
+#include "client/gui/screens/abstract_container_screen.h"
+#if defined(PLATFORM_3DS)
+#include "client/gui/screens/ctr_panel.h"
+#endif
 #include "client/player/player.h"
-#include "client/gui/screens/screen.h"
-#include "client/gui/hud.h"
-#include "gpu/sprite.h"
 #include "platform/audio/sound.h"
-#include "world/item/item.h"
 #include "world/level/level.h"
-#include "world/level/tile/entity/chest_tile_entity.h"
-#include "world/inventory/inventory.h"
-#include "gpu/gui_atlas.h"
+#include "world/Container.h"
+#include "world/entity/local_player.h"
 
 extern Level g_level;
+extern bool g_chestOpen;
 
-bool g_chestOpen = false;
-static ChestTileEntity* s_chest = nullptr;
+enum { G_CHEST, G_INV, G_USE };
 
-static int s_pane = 0;
-static int s_cursor[2] = { 0, 0 };
-static float s_scroll[2] = { 0.0f, 0.0f };
+#if defined(PLATFORM_3DS)
 
-static HoldCharge  s_charge;
+#define HALVES(n) { { 0, 3, 5, 41, 67, CTR_CELL, false }, { n, 3, 5, 178, 67, CTR_CELL, false }, { n + 27, 9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false } }
+static const LceGrid kSmall[] = HALVES(27), kLarge[] = HALVES(54);
+#define ROW(n, x) { { 0, n, 1, x, 72, CTR_CELL, false }, { n, 9, 3, CTR_BAR_X, 132, CTR_CELL, false }, { n + 27, 9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false } }
+static const LceGrid kTrap[] = ROW(9, 8), kHopper[] = ROW(5, 76);
+#else
 
-static int paneSize(int pane) {
-    return pane == 0 ? g_level.player->inventory->gridSize() : s_chest->getContainerSize();
-}
-static ItemInstance* paneItem(int pane, int i) {
-    return pane == 0 ? g_level.player->inventory->gridItem(i) : s_chest->getItem(i);
-}
-static void paneClear(int pane, int i) {
-    if (pane == 0) g_level.player->inventory->clearSlot(i + g_level.player->inventory->firstGridSlot());
-    else           s_chest->clearSlot(i);
-}
-static bool paneAdd(int pane, ItemInstance& it) {
-    return pane == 0 ? g_level.player->inventory->add(it) : s_chest->add(it);
-}
-
-bool chestCursorOnChest() { return s_pane == 1; }
-
-static void moveAcross(int n) {
-
-    if (g_level.player->inventory->isCreative()) return;
-    int slot = s_cursor[s_pane];
-    ItemInstance* src = paneItem(s_pane, slot);
-    if (!src || src->isNull()) return;
-    if (n > src->count) n = src->count;
-
-    ItemInstance taken(src->id, (short)n, src->data);
-    short before = taken.count;
-    if (!paneAdd(1 - s_pane, taken)) {
-
-        n = before - taken.count;
-    }
-    if (n <= 0) return;
-    src->count -= n;
-    if (src->count <= 0) paneClear(s_pane, slot);
-    soundPlay("random.pop", 0.3f, 1.4f, SND_CAT_UI);
-}
-
-static int s_cx, s_cy, s_cz;
-static bool chestGone() { return g_level.getTileEntity(s_cx, s_cy, s_cz) != s_chest; }
-
-void chestOpen(ChestTileEntity* ce) {
-    s_chest = ce;
-    s_cx = ce->x; s_cy = ce->y; s_cz = ce->z;
-    ce->startOpen();
-    s_pane = 0;
-    s_cursor[0] = s_cursor[1] = 0;
-    s_scroll[0] = s_scroll[1] = 0.0f;
-    g_chestOpen = true;
-    soundPlay("random.click", 1.0f, 1.0f);
-}
-
-void chestClose() {
-    if (s_chest) {
-        s_chest->stopOpen();
-        s_chest = nullptr;
-    }
-    g_chestOpen = false;
-}
-struct ChestScreen : ContainerScreen {
-    void renderContent(MenuState& s);
-    void handleInput(MenuState& s, unsigned int pressed, unsigned int held);
+static const LceGrid kSmall[] = {
+    {  0, 9, 3, 10.0f,  25.0f, 22.0f, false },
+    { 27, 9, 3, 10.0f, 112.0f, 22.0f, false },
+    { 54, 9, 1, 10.0f, 188.0f, 22.0f, false },
 };
 
-void ChestScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int held) {
-    (void)s;
+static const LceGrid kLarge[] = {
+    {  0, 9, 6, 9.0f,  21.0f, 18.0f, false },
+    { 54, 9, 3, 9.0f, 153.0f, 18.0f, false },
+    { 81, 9, 1, 9.0f, 213.0f, 18.0f, false },
+};
 
-    if (!s_chest || !g_level.player) { g_chestOpen = false; return; }
+static const LceGrid kTrap[] = {
+    {  0, 3, 3, 77.0f,  30.0f, 22.0f, false },
+    {  9, 9, 3, 11.0f, 129.0f, 22.0f, false },
+    { 36, 9, 1, 11.0f, 203.0f, 22.0f, false },
+};
 
-    if (chestGone()) { s_chest = nullptr; chestClose(); return; }
+static const LceGrid kHopper[] = {
+    {  0, 5, 1, 55.0f,  30.0f, 22.0f, false },
+    {  5, 9, 3, 11.0f,  85.0f, 22.0f, false },
+    { 32, 9, 1, 11.0f, 159.0f, 22.0f, false },
+};
+#endif
 
-    if (!s_chest->stillValid(g_level.player)) { chestClose(); return; }
-    const int cols = 3;
-    int& cur = s_cursor[s_pane];
-    const int n = paneSize(s_pane);
-    int before = s_pane * 1000 + cur;
+static Container* s_container = nullptr;
+static int s_size;
+static std::string s_title;
 
-    if (pressed & PSP_CTRL_LEFT) {
-        if (cur % cols > 0) cur--;
-        else if (s_pane == 1) s_pane = 0;
-    }
-    if (pressed & PSP_CTRL_RIGHT) {
-        if (cur % cols < cols - 1) cur++;
-        else if (s_pane == 0) s_pane = 1;
-    }
-    if ((pressed & PSP_CTRL_UP)   && cur >= cols)    cur -= cols;
-    if ((pressed & PSP_CTRL_DOWN) && cur + cols < n) cur += cols;
-    if (s_cursor[s_pane] >= paneSize(s_pane)) s_cursor[s_pane] = paneSize(s_pane) - 1;
-
-    int curKey = s_pane * 1000 + s_cursor[s_pane];
-    ItemInstance* src = paneItem(s_pane, s_cursor[s_pane]);
-    int count = (src && !src->isNull()) ? src->count : 0;
-
-    if ((pressed & PSP_CTRL_TRIANGLE) && count > 0) {
-        moveAcross(count);
-        s_charge.reset();
-    } else if ((pressed & PSP_CTRL_SQUARE) && count > 0) {
-        moveAcross((count + 1) / 2);
-        s_charge.reset();
-    }
-
-    bool charging = (held & PSP_CTRL_CROSS) && !g_level.player->inventory->isCreative();
-    if (int move = holdChargeUpdate(s_charge, curKey, count, charging)) moveAcross(move);
-
-    if (before != s_pane * 1000 + s_cursor[s_pane])
-        soundPlay("random.click", 1.0f, 1.0f);
-
-    if (pressed & PSP_CTRL_CIRCLE) {
-        chestClose();
-        soundPlay("random.click", 1.0f, 1.0f);
-    }
+static void containerDestroyed(Container* c) {
+    if (c == s_container) s_container = nullptr;
 }
 
-static void drawPane(MenuState& s, int paneIdx, float paneX) {
-    Font& font = s.font; bool haveFont = s.haveFont;
-    const float paneY = 32.0f, ItemSize = 32.0f;
-    const int   cols = 3, visRows = 3;
-    const float paneW = cols * ItemSize, paneH = visRows * ItemSize;
-    const int n = paneSize(paneIdx);
-    const int rows = 1 + (n - 1) / cols;
+struct LceChestScreen : LceContainerScreen {
+    const int size;
 
-    drawNinePatch(s, GA_SS_PANE_X, GA_SS_PANE_Y, 8, 8, 2, paneX - 2, paneY - 2, paneW + 4, paneH + 4);
+    LceChestScreen(const LceGrid* g, float w, float h, int n)
+        : LceContainerScreen(w, h, g, 3, G_INV, G_USE, G_USE),
+          size(n) {}
 
-    {
-        int curRow = s_cursor[paneIdx] / cols;
-        int maxScroll = rows - visRows; if (maxScroll < 0) maxScroll = 0;
-        int scrollRow = curRow - visRows / 2; if (scrollRow < 0) scrollRow = 0;
-        if (scrollRow > maxScroll) scrollRow = maxScroll;
-        float target = scrollRow * ItemSize;
-        s_scroll[paneIdx] += (target - s_scroll[paneIdx]) * 0.35f;
+    void initMenu(ContainerMenu& m) { chestMenuInit(m, size); }
+
+    void setClosed() {
+        achievementsOnContainerClosed(s_container);
+        if (s_container) s_container->stopOpen();
+        s_container = nullptr;
+        g_chestOpen = false;
     }
-    float scroll = s_scroll[paneIdx];
 
-    sceGuScissor((int)G(paneX), (int)G(paneY), (int)G(paneW), (int)G(paneH));
-    if (s.haveGui) {
-        textureBind(&s.guiAtlas);
+    bool valid() {
+        if (!s_container) return false;
+        if (s_container->getContainerSize() != s_size) return false;
+        return s_container->stillValid(g_level.player);
+    }
+
+    int sectionInDirection(int g, Tap dir, int* tx, int* ty) {
+        int ng = g;
+        if (dir == TAP_DOWN) ng = g == G_CHEST ? G_INV : g == G_INV ? G_USE : G_CHEST;
+        if (dir == TAP_UP)   ng = g == G_CHEST ? G_USE : g == G_INV ? G_CHEST : G_INV;
+        updateSlotPosition(g, ng, dir, tx, ty, 0);
+        return ng;
+    }
+
+    void loadOwn() {
+        const int n = s_container->getContainerSize();
         for (int i = 0; i < n; ++i) {
-            float cy = paneY + (i / cols) * ItemSize - scroll;
-            if (cy < paneY - ItemSize || cy > paneY + paneH) continue;
-            spriteDraw(&s.guiAtlas, G(paneX + (i % cols) * ItemSize), G(cy),
-                       G(ItemSize), G(ItemSize), GA_SLOT_BG, WHITE);
+            ItemInstance* it = s_container->getItem(i);
+            menu.slots[i] = it ? *it : ItemInstance();
+            if (menu.slots[i].isNull()) menu.slots[i].setNull();
         }
     }
-    for (int i = 0; i < n; ++i) {
-        float cy = paneY + (i / cols) * ItemSize - scroll;
-        if (cy < paneY - ItemSize || cy > paneY + paneH) continue;
-        ItemInstance* it = paneItem(paneIdx, i);
-        if (!it || it->isNull()) continue;
-        float cx = paneX + (i % cols) * ItemSize;
-        drawGuiItem(font, *it, G(cx + 8), G(cy + 8), G(16), WHITE, haveFont);
+    void writeOwn(int i) {
+        ItemInstance now = menu.slots[i];
+        s_container->setItem(i, now.isNull() ? nullptr : &now);
     }
-    sceGuScissor(0, 0, 480, 272);
 
-    if (s.haveGui) {
-        int cur = s_cursor[paneIdx];
-        float cx = paneX + (cur % cols) * ItemSize;
-        float cy = paneY + (cur / cols) * ItemSize - scroll;
-        unsigned int tint = (paneIdx == s_pane) ? WHITE : 0xFF808080u;
-        textureBind(&s.guiAtlas);
-        sceGuScissor(0, (int)G(paneY) - 2, 480, (int)G(paneH) + 7);
-        spriteDraw(&s.guiAtlas, G(cx - 2), G(cy - 2), G(ItemSize + 4), G(ItemSize + 5), GA_SEL_FRAME, tint);
-        sceGuScissor(0, 0, 480, 272);
-
-        guiScrollbar(G(paneX + paneW) + G(2.0f), G(paneY), G(2.0f), G(paneH),
-                     G(rows * ItemSize), G(scroll));
-
-        if (paneIdx == s_pane && s_charge.share > 0.0f) {
-            float bw = ItemSize - 8.0f;
-            guiFill(G(cx + 4), G(cy + ItemSize - 7), G(bw),              G(4), 0xFF404040u);
-            guiFill(G(cx + 4), G(cy + ItemSize - 7), G(bw * s_charge.share), G(4), 0xFF00FF00u);
-        }
+#if defined(PLATFORM_3DS)
+    ItemInstance topItem() {
+        const int id = size == 5 ? BLOCK_HOPPER : size > 9 ? (s_title == "Ender Chest" ? BLOCK_ENDER_CHEST : BLOCK_CHEST)
+                     : s_title == "Dropper" ? BLOCK_DROPPER : BLOCK_DISPENSER;
+        return ItemInstance(id, 1, 0);
     }
+    int gridRows(int g) const { return size <= 9 || g > 1 ? LceContainerScreen::gridRows(g) : g ? 9 : size / 3; }
+    void clickPanel(float x, float y, int button, bool) {
+        x -= px0; y -= py0;
+        if (button || size <= 9 || y < 98 || y >= 199) return;
+        const int g = x < 37 ? 0 : x >= 283 ? 1 : 2;
+        scrollGrid(g, y < 148 ? -5 : 5);
+    }
+    void drawUnder(MenuState& s) {
+        drawTitle(s, s_title.c_str());
+        if (size <= 9) return;
+        guiFill(px0 + 159, py0 + 42, 2, 198, 0xFF000000u);
+        for (int g = 0; g < 2; g++)
+            ctrScroll(px0 + (g ? 283 : 4), py0 + 98, 101, gridTop[g] > 0, gridTop[g] + 5 < gridRows(g));
+    }
+#else
+    void drawUnder(MenuState& s) {
+
+        if (size <= 9) drawGridLabel(s, G_CHEST, s_title.c_str());
+        else           drawTitle(s, s_title.c_str());
+        drawGridLabel(s, G_INV, "Inventory");
+    }
+#endif
+};
+
+static LceChestScreen s_small(kSmall, 218.0f, 220.0f, 27);
+static LceChestScreen s_large(kLarge, 180.0f, 239.0f, 54);
+static LceChestScreen s_trap(kTrap, 220.0f, 237.0f, 9);
+static LceChestScreen s_hopper(kHopper, 220.0f, 193.0f, 5);
+
+static LceChestScreen& active() {
+    return s_size == 54 ? s_large : s_size == 9 ? s_trap : s_size == 5 ? s_hopper : s_small;
 }
 
-void ChestScreen::renderContent(MenuState& s) {
+Screen& lceChestScreen() { return active(); }
+bool lceChestScreenIs(const Screen* s) { return s == &s_small || s == &s_large || s == &s_trap || s == &s_hopper; }
 
-    if (!s_chest || !g_level.player || chestGone()) return;
-
-    sceGuDisable(GU_DEPTH_TEST);
-
-    const float paneW = 3 * 32.0f;
-    drawHeaderTitle(s, "Inventory", s_pane == 0 ? 0xFFFFFFFFu : 0xFFB0B0B0u, 20.0f,  paneW);
-    drawHeaderTitle(s, "Chest",     s_pane == 1 ? 0xFFFFFFFFu : 0xFFB0B0B0u, 124.0f, paneW);
-
-    drawPane(s, 0, 20.0f);
-    drawPane(s, 1, 124.0f);
-
-    sceGuEnable(GU_DEPTH_TEST);
+void lceChestOpen(Container* c) {
+    Container::onDestroyed = containerDestroyed;
+    s_container = c;
+    s_size = c->getContainerSize();
+    s_title = c->getName();
+    c->startOpen();
+    active().reopen();
+    g_chestOpen = true;
 }
 
-static ChestScreen s_chestScreen;
-Screen& chestScreen() { return s_chestScreen; }
+bool g_chestOpen = false;
+
+void chestClose() {
+    lceChestRemoved();
+    g_chestOpen = false;
+}
+
+void lceChestRemoved() {
+    active().removed();
+    if (s_container) s_container->stopOpen();
+    s_container = nullptr;
+}
+int lceChestHints(ButtonHint* h) { return active().hints(h); }

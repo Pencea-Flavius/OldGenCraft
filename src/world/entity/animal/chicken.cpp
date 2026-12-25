@@ -1,4 +1,6 @@
 #include "world/entity/animal/chicken.h"
+#include "nbt/compound_tag.h"
+#include <cmath>
 #include "world/entity/entity_types.h"
 #include "world/level/level.h"
 #include "world/item/item.h"
@@ -14,7 +16,7 @@
 
 static const int CHICKEN_FOODS[] = { ITEM_SEEDS_WHEAT };
 
-Chicken::Chicken(Level* level) : Animal(level) {
+Chicken::Chicken(Level* level) : Animal(level), chickenJockey(false) {
     setSize(0.4f, 0.7f);
     heightOffset = 0.0f;
     runSpeed = 0.25f;
@@ -42,7 +44,7 @@ bool Chicken::isFood(ItemInstance* item) {
     return it && it->isSeed();
 }
 
-Animal* Chicken::getBreedOffspring(Animal*) { return new Chicken(level); }
+AgableMob* Chicken::getBreedOffspring(AgableMob*) { return new Chicken(level); }
 
 int Chicken::getEntityTypeId() const { return EntityTypes::IdChicken; }
 
@@ -63,14 +65,43 @@ void Chicken::aiStep() {
 
     flap += flapping * 2.0f;
 
-    if (!level->isClientSide && !isBaby() && --eggTime <= 0) {
+    if (!level->isClientSide && !isBaby() && !chickenJockey && --eggTime <= 0) {
         spawnAtLocation(ITEM_EGG, 1);
         eggTime = sharedRandom.nextInt(6000) + 6000;
     }
 }
 
-void Chicken::dropDeathLoot() {
-    spawnAtLocation(onFire > 0 ? ITEM_CHICKEN_COOKED : ITEM_CHICKEN_RAW, 1);
-    int feathers = sharedRandom.nextInt(3);
-    for (int i = 0; i < feathers; i++) spawnAtLocation(ITEM_FEATHER, 1);
+bool Chicken::removeWhenFarAway() {
+    if (chickenJockey) return rider == 0;
+    return Animal::removeWhenFarAway();
+}
+
+void Chicken::positionRider(bool dying) {
+    if (!rider) return;
+    if (removed || dying) { Animal::positionRider(dying); return; }
+    const float r = yBodyRot * 3.14159265f / 180.0f;
+    const float f = sinf(r), f1 = cosf(r), f2 = 0.1f;
+
+    const float ro = yBodyRotO * 3.14159265f / 180.0f;
+    rider->xOld = xOld + f2 * sinf(ro);
+    rider->yOld = yOld + bbHeight * 0.5f + rider->getRidingHeight();
+    rider->zOld = zOld - f2 * cosf(ro);
+    rider->setPos(x + f2 * f, y + bbHeight * 0.5f + rider->getRidingHeight(), z - f2 * f1);
+    if (rider->isMob()) { ((Mob*)rider)->yBodyRot = yBodyRot; ((Mob*)rider)->yBodyRotO = yBodyRotO; }
+}
+
+void Chicken::addAdditonalSaveData(CompoundTag* tag) {
+    Animal::addAdditonalSaveData(tag);
+    tag->putByte("IsChickenJockey", chickenJockey ? 1 : 0);
+}
+
+void Chicken::readAdditionalSaveData(CompoundTag* tag) {
+    Animal::readAdditionalSaveData(tag);
+    chickenJockey = tag->getByte("IsChickenJockey") != 0;
+}
+
+void Chicken::dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel) {
+    int count = sharedRandom.nextInt(3) + sharedRandom.nextInt(1 + playerBonusLevel);
+    for (int i = 0; i < count; i++) spawnAtLocation(ITEM_FEATHER, 1);
+    spawnAtLocation(isOnFire() ? ITEM_CHICKEN_COOKED : ITEM_CHICKEN_RAW, 1);
 }

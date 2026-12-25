@@ -1,0 +1,30 @@
+include sources.mk
+
+OUT      = build/pc
+BIN      = $(OUT)/mcpsp
+PC_SRCS  = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
+           src/platform/pc/sys_pc.cpp src/platform/pc/input_pc.cpp src/platform/pc/boot_pc.cpp \
+           src/platform/pc/dialog_pc.cpp src/platform/pc/power_pc.cpp src/platform/pc/sound_pc.cpp \
+           src/render/gl/render_gl.cpp
+
+CXX      ?= g++
+CXXFLAGS = -std=gnu++17 -O2 -Wall -MMD -MP -DPLATFORM_PC -DRENDER_GL -Isrc $(shell pkg-config --cflags sdl2 libmpg123) $(EXTRA_CFLAGS)
+LIBS     = $(shell pkg-config --libs sdl2 libmpg123) -lGL -lm -lpng -lz -lpthread
+
+OBJS = $(PC_SRCS:%.cpp=$(OUT)/%.o)
+
+$(BIN): $(OBJS)
+	$(CXX) -o $@ $^ $(LIBS)
+
+$(OUT)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+run: $(BIN)
+	./$(BIN)
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: clean run
+-include $(OBJS:.o=.d)

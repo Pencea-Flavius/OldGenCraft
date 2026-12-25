@@ -1,160 +1,126 @@
 
+#include "render/render_manager.h"
 #include "client/gui/screens/panorama.h"
-#include "client/gui/hud.h"
-#include "gpu/gu.h"
+#include "gpu/sprite.h"
 #include "gpu/texture.h"
 #include "platform/path.h"
 #include "platform/time.h"
+#include "world/level/level.h"
+#include "world/level/world.h"
+#include "world/level/dimension.h"
 
-#include <pspgu.h>
-#include <pspgum.h>
 #include <cmath>
 #include <cstdio>
 
+extern World g_world;
+
 namespace {
 
-const int FACES = 6;
-Texture s_face[FACES];
+const int   TILES   = 2;
+const float SPAN    = 410.0f;
+const float BLEED   = 4.0f;
+const float TOTAL_W = 820.0f;
+const float PANO_H  = 144.0f;
+
+const float SCROLL  = 6.0f;
+
+Texture s_tile[TILES];
 bool    s_loaded = false;
 
 bool    s_failed = false;
-int     s_faceCount = 0;
-float   s_spin   = 0.0f;
-float   s_lastT  = 0.0f;
+int     s_count  = 0;
+bool    s_night  = false;
 
-const float DEG2RAD = 3.14159265f / 180.0f;
+bool wantNight() {
+    return g_level.player && dimIsNatural() && g_world.dayTime % TICKS_PER_DAY > 14000;
+}
 
-const float PANORAMA_FOV    = 120.0f;
-const float PANORAMA_ASPECT = 1.0f;
+void freeTiles() {
+    const int held = s_loaded ? TILES : s_count;
+    for (int i = 0; i < held; i++) textureFree(&s_tile[i]);
+    s_count = 0;
+    s_loaded = false;
+    s_failed = false;
+}
 
-const int   PANORAMA_SUBDIV = 8;
-
-bool loadFace(Texture* out, const char* rel) {
-    return textureLoad16(assetPath(rel), out, GU_PSM_5650) ||
-           textureLoad16(rel, out, GU_PSM_5650);
+bool loadTile(Texture* out, const char* rel) {
+    return textureLoad16(assetPath(rel), out, TEX_FMT_5650) ||
+           textureLoad16(rel, out, TEX_FMT_5650);
 }
 
 }
 
+static bool s_wanted = false;
+
+static bool s_nightBroken = false;
 void panoramaSetLoaded(bool want) {
+    s_wanted = want;
     if (want) {
+
+        bool swap = false;
+        const bool night = wantNight() && !s_nightBroken;
+        if (night != s_night) { freeTiles(); s_night = night; swap = true; }
         if (s_loaded || s_failed) return;
-
-        if (s_faceCount == 0) textureForgetFailures();
+        if (swap) { panoramaLoadAll(); return; }
+        if (s_count == 0) textureForgetFailures();
         char rel[64];
-        std::snprintf(rel, sizeof(rel), "data/images/gui/background/panorama_%d.png", s_faceCount);
-        if (!loadFace(&s_face[s_faceCount], rel)) {
-
-            for (int j = 0; j < s_faceCount; j++) textureFree(&s_face[j]);
-            s_faceCount = 0;
+        std::snprintf(rel, sizeof(rel), "data/images/gui/background/lce_panorama%s%d.png",
+                      s_night ? "_night" : "", s_count);
+        if (!loadTile(&s_tile[s_count], rel)) {
+            for (int j = 0; j < s_count; j++) textureFree(&s_tile[j]);
+            s_count = 0;
+            if (s_night) {
+                s_nightBroken = true;
+                s_night = false;
+                textureForgetFailures();
+                panoramaLoadAll();
+                return;
+            }
             s_failed = true;
             return;
         }
-        if (++s_faceCount == FACES) {
-            s_loaded = true;
-            s_lastT  = nowSeconds();
-        }
+        if (++s_count == TILES) s_loaded = true;
     } else {
-
-        const int held = s_loaded ? FACES : s_faceCount;
-        for (int i = 0; i < held; i++) textureFree(&s_face[i]);
-        s_faceCount = 0;
-        s_loaded = false;
-
-        s_failed = false;
+        freeTiles();
+        s_nightBroken = false;
     }
 }
 
 void panoramaLoadAll(void) {
+    for (int i = 0; i < TILES && !s_loaded && !s_failed; i++) panoramaSetLoaded(true);
+}
 
-    for (int i = 0; i < FACES && !s_loaded && !s_failed; i++) panoramaSetLoaded(true);
+void panoramaLoadAllIfWanted(void) {
+    if (s_wanted && !s_loaded && !s_failed) panoramaLoadAll();
 }
 
 bool panoramaRender() {
     if (!s_loaded) return false;
+    g_renderer.StateSetDepthTestEnable(false);
 
-    float now = nowSeconds();
-    float dt  = now - s_lastT;
-    s_lastT = now;
-    if (dt < 0.0f) dt = 0.0f; else if (dt > 0.1f) dt = 0.1f;
-    s_spin += dt * 30.0f;
+    const float scale   = 272.0f / PANO_H;
+    const float winCols = 480.0f / scale;
+    float c0 = fmodf(nowSeconds() * SCROLL, TOTAL_W);
+    if (c0 < 0.0f) c0 += TOTAL_W;
+    const float c1 = c0 + winCols;
+    g_renderer.UiFill(true);
 
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_FOG);
+    for (int t = 0; t < TILES; t++) {
 
-    sceGumMatrixMode(GU_PROJECTION);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    sceGumPerspective(PANORAMA_FOV, PANORAMA_ASPECT, 0.05f, 10.0f);
-    sceGumMatrixMode(GU_VIEW);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
+        for (int rep = 0; rep < 2; rep++) {
+            const float lo0 = t * SPAN + rep * TOTAL_W;
+            const float lo = c0 > lo0 ? c0 : lo0;
+            const float hi = c1 < lo0 + SPAN ? c1 : lo0 + SPAN;
+            if (hi <= lo) continue;
+            textureBind(&s_tile[t]);
 
-    const float pitch = sinf(s_spin / 400.0f) + 20.0f;
-    const float yaw   = -s_spin * 0.1f;
-
-    struct PanoVertex { float u, v; float x, y, z; };
-
-    bool ok = true;
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    for (int i = 0; i < FACES; i++) {
-
-        sceGumLoadIdentity();
-        sceGumRotateX(180.0f * DEG2RAD);
-        sceGumRotateX(pitch * DEG2RAD);
-        sceGumRotateY(yaw * DEG2RAD);
-        switch (i) {
-            case 1: sceGumRotateY( 90.0f * DEG2RAD); break;
-            case 2: sceGumRotateY(180.0f * DEG2RAD); break;
-            case 3: sceGumRotateY(-90.0f * DEG2RAD); break;
-            case 4: sceGumRotateX( 90.0f * DEG2RAD); break;
-            case 5: sceGumRotateX(-90.0f * DEG2RAD); break;
-            default: break;
+            g_renderer.StateSetTextureFilter(Renderer::TEXFILTER_LINEAR, Renderer::TEXFILTER_LINEAR);
+            spriteDraw(&s_tile[t], (lo - c0) * scale, 0.0f, (hi - lo) * scale, 272.0f,
+                       lo - lo0 + BLEED, 0.0f, hi - lo, PANO_H, 0xFFFFFFFFu);
         }
-
-        textureBind(&s_face[i]);
-
-        sceGuTexFilter(GU_LINEAR, GU_LINEAR);
-
-        sceGuColor(0xFFFFFFFFu);
-        const int N = PANORAMA_SUBDIV;
-        PanoVertex* q = (PanoVertex*)guFrameAlloc(N * N * 6 * sizeof(PanoVertex));
-
-        if (!q) { ok = false; break; }
-        int n = 0;
-        for (int cy = 0; cy < N; cy++) {
-            for (int cx = 0; cx < N; cx++) {
-                const float u0 = (float)cx / N,       u1 = (float)(cx + 1) / N;
-                const float v0 = (float)cy / N,       v1 = (float)(cy + 1) / N;
-                const float x0 = u0 * 2.0f - 1.0f,    x1 = u1 * 2.0f - 1.0f;
-                const float y0 = v0 * 2.0f - 1.0f,    y1 = v1 * 2.0f - 1.0f;
-
-                q[n].u = u0; q[n].v = v0; q[n].x = x0; q[n].y = y0; q[n].z = 1.0f; n++;
-                q[n].u = u1; q[n].v = v0; q[n].x = x1; q[n].y = y0; q[n].z = 1.0f; n++;
-                q[n].u = u1; q[n].v = v1; q[n].x = x1; q[n].y = y1; q[n].z = 1.0f; n++;
-                q[n].u = u0; q[n].v = v0; q[n].x = x0; q[n].y = y0; q[n].z = 1.0f; n++;
-                q[n].u = u1; q[n].v = v1; q[n].x = x1; q[n].y = y1; q[n].z = 1.0f; n++;
-                q[n].u = u0; q[n].v = v1; q[n].x = x0; q[n].y = y1; q[n].z = 1.0f; n++;
-            }
-        }
-        sceGumDrawArray(GU_TRIANGLES,
-                        GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_3D, n, 0, q);
     }
-    sceGumPopMatrix();
-    sceGumMatrixMode(GU_VIEW);
-    sceGumPopMatrix();
-    sceGumMatrixMode(GU_PROJECTION);
-    sceGumPopMatrix();
-    sceGumMatrixMode(GU_MODEL);
+    g_renderer.UiFill(false);
 
-    guOrtho();
-    sceGuEnable(GU_CULL_FACE);
-    sceGuEnable(GU_DEPTH_TEST);
-
-    sceGuDisable(GU_DEPTH_TEST);
-    guiFillGradient(0.0f, 0.0f, 480.0f, 272.0f, 0x59FFFFFFu, 0x59000000u);
-    sceGuEnable(GU_DEPTH_TEST);
-    return ok;
+    g_renderer.StateSetDepthTestEnable(true);
+    return true;
 }

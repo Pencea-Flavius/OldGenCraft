@@ -7,9 +7,7 @@
 
 class HumanoidRenderer : public EntityRenderer {
 public:
-
-    explicit HumanoidRenderer(const char* texPath, bool thin = false, bool bow = false,
-                              short holdItem = 0);
+    explicit HumanoidRenderer(const char* texPath, bool thin = false, float modelScale = 1.0f);
     virtual void render(Entity* entity, float x, float y, float z, float rot, float a);
 
 private:
@@ -17,8 +15,7 @@ private:
     Texture tex;
     bool    haveTex;
     bool    thin;
-    bool    bow;
-    short   holdItem;
+    float   modelScale;
 };
 
 #endif

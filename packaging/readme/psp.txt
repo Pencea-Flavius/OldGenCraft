@@ -1,0 +1,12 @@
+MINECRAFT: OLD-GEN EDITION - PSP
+
+1. Copy the PSP folder onto the memory stick and let it merge with yours.
+   You should end up with:
+       PSP/GAME/MCOLDGEN/EBOOT.PBP
+       PSP/GAME/MCOLDGEN/data/
+2. Start it from the Game menu. A custom firmware is needed.
+
+PPSSPP: open EBOOT.PBP.
+
+Coming from v1.x? Leave its folder alone: worlds made there do not open in
+this version, and this one installs next to it.

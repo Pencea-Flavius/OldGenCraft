@@ -9,9 +9,11 @@ public:
     PigZombie(Level* level);
 
     virtual void tick();
-    virtual bool hurt(Entity* source, int damage);
+    virtual bool hurt(const DamageSource& source, int damage);
     virtual int  getEntityTypeId() const;
     virtual int  getAttackTime() { return 40; }
+
+    bool canSpawn();
 
     virtual const char* getAmbientSound() { return "mob.zombiepig.zpig"; }
     virtual const char* getHurtSound()    { return "mob.zombiepig.zpighurt"; }
@@ -21,8 +23,10 @@ public:
 
 protected:
     virtual Entity* findAttackTarget();
-    virtual void dropDeathLoot();
-    virtual int  getDeathLoot() { return 0; }
+    virtual void dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel);
+    virtual int  getMeleeDamage() { return attackDamage; }
+    virtual void dropRareDeathLoot(int rareLootLevel);
+    virtual int  getDeathLoot() { return ITEM_ROTTEN_FLESH; }
 
     virtual void addAdditonalSaveData(CompoundTag* tag);
     virtual void readAdditionalSaveData(CompoundTag* tag);

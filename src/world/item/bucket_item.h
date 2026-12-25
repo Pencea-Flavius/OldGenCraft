@@ -19,6 +19,11 @@ public:
     virtual int  getMaxStackSize(const ItemInstance* item) const;
     virtual int  getIcon(short data) const;
 
+    virtual void use(ItemInstance* item, Player* player, World* world);
+    virtual int  getMaxUseDuration() const { return 32; }
+    virtual void useTimeDepleted(ItemInstance* item, Player* player);
+    virtual int  getUseAnimation() const { return 2; }
+
     virtual bool isLiquidClipItem(short data) const { return data == BUCKET_EMPTY; }
 
     static bool emptyBucket(World* world, int type, int x, int y, int z);

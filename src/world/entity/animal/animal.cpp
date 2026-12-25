@@ -6,10 +6,11 @@
 #include "world/entity/local_player.h"
 #include "world/inventory/inventory.h"
 #include "world/item/item_instance.h"
+#include "world/item/item.h"
 #include "client/renderer/particle.h"
 #include <cmath>
 
-Animal::Animal(Level* level) : PathfinderMob(level) { setDespawnProtected(); }
+Animal::Animal(Level* level) : AgableMob(level) { setDespawnProtected(); }
 
 void Animal::setDespawnProtected() {
     int xt = (int)floorf(x), zt = (int)floorf(z);
@@ -32,9 +33,9 @@ void Animal::updateDespawnProtectedState() {
 
 void Animal::aiStep() {
     updateDespawnProtectedState();
-    PathfinderMob::aiStep();
+    AgableMob::aiStep();
 
-    if (age != 0) inLove = 0;
+    if (getAge() != 0) inLove = 0;
     if (inLove > 0) {
         if ((--inLove & 0xF) == 0) {
             float px = x + (sharedRandom.nextFloat() * bbWidth * 2.0f) - bbWidth;
@@ -60,51 +61,42 @@ bool Animal::playerInteract() {
     Player* p = (Player*)g_level.player;
     if (!p) return false;
     ItemInstance* sel = p->inventory->getSelected();
-    if (!sel || !isFood(sel) || isBaby() || getAge() != 0) return false;
+    if (!sel || sel->isNull()) return false;
+    if (isFood(sel) && !isBaby() && getAge() == 0) {
+        p->inventory->consumeSelected();
+        inLove = 600;
+        attackTargetId = 0;
+        setDespawnProtected();
+        particlesHeartBurst(x, y - heightOffset, z, bbWidth, bbHeight);
+        return true;
+    }
 
-    p->inventory->consumeSelected();
-    inLove = 600;
-    attackTargetId = 0;
-    setDespawnProtected();
-    particlesHeartBurst(x, y - heightOffset, z, bbWidth, bbHeight);
-    return true;
-}
-
-void Animal::baseTick() {
-
-    if      (age < 0) age++;
-    else if (age > 0) age--;
-    Mob::baseTick();
+    return AgableMob::playerInteract();
 }
 
 void Animal::addAdditonalSaveData(CompoundTag* tag) {
-    Mob::addAdditonalSaveData(tag);
-    tag->putInt("Age", age);
+    AgableMob::addAdditonalSaveData(tag);
     tag->putInt("InLove", inLove);
-
-    tag->putByte("DespawnProtected", despawnProtected ? 1 : 0);
-    tag->putInt("WanderMinX", minWanderX); tag->putInt("WanderMaxX", maxWanderX);
-    tag->putInt("WanderMinZ", minWanderZ); tag->putInt("WanderMaxZ", maxWanderZ);
 }
 
 void Animal::readAdditionalSaveData(CompoundTag* tag) {
-    Mob::readAdditionalSaveData(tag);
-    age = tag->getInt("Age");
+    AgableMob::readAdditionalSaveData(tag);
     inLove = tag->getInt("InLove");
-    if (tag->contains("WanderMinX")) {
-        despawnProtected = tag->getByte("DespawnProtected") != 0;
-        minWanderX = tag->getInt("WanderMinX"); maxWanderX = tag->getInt("WanderMaxX");
-        minWanderZ = tag->getInt("WanderMinZ"); maxWanderZ = tag->getInt("WanderMaxZ");
-    } else {
-        setDespawnProtected();
-    }
+
+    setDespawnProtected();
 }
 
-bool Animal::hurt(Entity* source, int damage) {
+bool Animal::hurt(const DamageSource& source, int damage) {
     fleeTime = 3 * TicksPerSecond;
     attackTargetId = 0;
     inLove = 0;
     return Mob::hurt(source, damage);
+}
+
+bool Animal::canSpawn() {
+    const int xt = (int)floorf(x), yt = (int)floorf(bb.y0), zt = (int)floorf(z);
+    return worldBlock(level->w, xt, yt - 1, zt) == BLOCK_GRASS &&
+           lightDaytimeRawAt(level->w, xt, yt, zt) > 8 && AgableMob::canSpawn();
 }
 
 float Animal::getWalkTargetValue(int x, int y, int z) {

@@ -6,7 +6,6 @@
 #include "world/entity/animal/chicken.h"
 #include "gpu/texture.h"
 #include <math.h>
-#include <pspgu.h>
 
 static const float DEG2RAD = 3.14159265f / 180.0f;
 
@@ -44,7 +43,7 @@ static void build() {
 ChickenRenderer::ChickenRenderer() { shadowRadius = 0.3f; shadowStrength = 1.0f; }
 
 void ChickenRenderer::render(Entity* e, float x, float y, float z, float rot, float a) {
-    if (!g_have) { g_have = textureLoad16("data/images/mob/chicken.png", &g_tex, GU_PSM_5551); if (!g_have) return; }
+    if (!g_have) { g_have = textureLoad16("data/images/mob/chicken.png", &g_tex, TEX_FMT_5551); if (!g_have) return; }
     build();
     Mob*     mob = (Mob*)e;
     Chicken* ch  = (Chicken*)e;

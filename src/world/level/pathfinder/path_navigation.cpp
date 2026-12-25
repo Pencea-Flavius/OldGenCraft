@@ -60,12 +60,18 @@ bool PathNavigation::adoptPath(float speed) {
 }
 
 bool PathNavigation::moveTo(Mob* target, float speed) {
-    if (!canUpdatePath()) return false;
-    if (!level->findPath(&s_candidate, mob, target, range, _canOpenDoors, avoidWater)) {
-        stop();
-        return false;
-    }
+    if (!createPath(&s_candidate, target)) return false;
     return adoptPath(speed);
+}
+
+bool PathNavigation::moveTo(const Path& route, float speed) {
+    s_candidate = route;
+    return adoptPath(speed);
+}
+
+bool PathNavigation::createPath(Path* out, Mob* target) {
+    if (!canUpdatePath()) return false;
+    return level->findPath(out, mob, target, range, _canOpenDoors, avoidWater);
 }
 
 bool PathNavigation::moveTo(float x, float y, float z, float speed) {
@@ -76,6 +82,14 @@ bool PathNavigation::moveTo(float x, float y, float z, float speed) {
         return false;
     }
     return adoptPath(speed);
+}
+
+bool PathNavigation::createPathEndingAt(Path* out, float x, float y, float z) {
+    if (!canUpdatePath()) return false;
+    if (!level->findPath(out, mob, Mth::floor(x), (int)y, Mth::floor(z),
+                         range, _canOpenDoors, avoidWater)) return false;
+    const Node* last = out->last();
+    return last && last->x == (int)x && last->z == (int)z;
 }
 
 void PathNavigation::tick() {

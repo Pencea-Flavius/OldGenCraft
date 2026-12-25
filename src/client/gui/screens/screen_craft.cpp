@@ -1,425 +1,686 @@
 
-#include <pspctrl.h>
-#include <pspgu.h>
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <algorithm>
+#include "render/render_manager.h"
+#include "client/achievements.h"
+#include "platform/input.h"
+#include <cmath>
 
+#include "client/gui/screens/abstract_container_screen.h"
+#if defined(PLATFORM_3DS)
+#include "client/gui/screens/ctr_panel.h"
+#include "render/c3d/ctr_screens.h"
+#include <utility>
+#endif
 #include "client/player/player.h"
-#include "client/gui/screens/screen.h"
 #include "client/gui/hud.h"
 #include "gpu/sprite.h"
-#include "platform/audio/sound.h"
-#include "world/item/crafting/recipes.h"
-#include "world/level/tile/material.h"
-#include "world/item/item.h"
-#include "world/item/bucket_item.h"
-#include "world/level/level.h"
-#include "world/entity/item_entity.h"
-#include "world/entity/local_player.h"
 #include "gpu/gui_atlas.h"
+#include "platform/audio/sound.h"
+#include "world/item/crafting/crafting_menu.h"
+#include "world/inventory/inventory.h"
+#include "world/level/level.h"
+#include "world/entity/local_player.h"
+#include "world/level/tile/tile.h"
+#include "world/item/item.h"
+#include "world/level/tile/tile_gui_hooks.h"
+#include "client/gui/strings.h"
+#include "client/gui/game_hints.h"
+#include <cstring>
 
 extern Level g_level;
 
 bool g_craftOpen = false;
 bool g_uiParentIsInventory = false;
 
-static const unsigned int rgbActive         = 0xFFF0F0F0u;
-static const unsigned int rgbInactive       = 0xC0635558u;
-static const unsigned int rgbInactiveShadow = 0xC0AAAAAAu;
+struct Cell { float x, y, w, h; };
 
-struct ReqItem {
-    ItemInstance item;
-    int has;
-    bool enough() const { return has >= item.count; }
+struct CraftLayout {
+    float panelW;
+    int   nTabs;
+    float tabX[7], iconX[7];
+    float groupName[4];
+    float boxX0;
+    int   maxH;
+    float highlightX;
+    float vscrollX;
+    float leftInset[2], rightInset[2];
+    float gridX, gridY;
+    int   gridN;
+    float inCell, inPitch, inX0, inY0;
+    float outX, outY, arrowX, arrowY;
+    float name[4], invLabel[4];
+    float ingX, ingY0, ingPitch, ingSize;
+    float html[4];
+    float invX, invY, useY;
 };
 
-struct CraftItem {
-    ItemInstance item;
-    Recipe*      recipe;
-    std::string  sortText;
-    int          inventoryCount;
-    ReqItem      needed[4];
-    int          nNeeded;
-    bool         canCraft;
+static const CraftLayout k3x3 = {
+    490.0f, 7,
+    { 0, 70, 139, 209, 279, 348, 418 }, { 19, 90, 159, 229, 299, 369, 437 },
+    { 45, 56, 400, 27 },
+    11.0f, 12, 9.0f, 20.0f,
+    { 11, 196 }, { 211, 268 },
+    14.0f, 138.0f,
+    3, 32.0f, 32.0f, 3.0f, 34.0f,
+    137.0f, 57.0f, 102.0f, 65.0f,
+    { 3.6f, 0, 182.4f, 50 }, { 200, 0, 262, 27 },
+    202.0f, 25.0f, 27.0f, 24.0f,
+    { 204, 3.6f, 254, 112 },
+    246.0f, 164.0f, 240.0f,
+};
+static const CraftLayout k2x2 = {
+    420.0f, 6,
+    { 0, 70, 139, 209, 279, 348 }, { 20, 90, 160, 229, 299, 369 },
+    { 6, 55, 408, 27 },
+    15.0f, 10, 13.0f, 24.0f,
+    { 11, 174 }, { 189, 220 },
+    13.0f, 137.0f,
+    2, 38.0f, 38.0f, 3.0f, 49.0f,
+    117.0f, 62.0f, 82.0f, 70.0f,
+    { 4.9f, 0, 160.3f, 49 }, { 180, 0, 212, 21 },
+    182.0f, 21.0f, 28.0f, 26.0f,
+    { 182.9f, 2.4f, 207, 114.6f },
+    200.0f, 162.0f, 238.0f,
 };
 
-static std::vector<CraftItem> s_items;
-static std::vector<int>       s_cat[4];
-static int  s_curCat = 0;
-static int  s_cursor = 0;
-static int  s_focus  = 1;
-static float s_scrollY = 0.0f;
-static int  s_pressAnim = 0;
+static const float BOX_PITCH = 39.0f, BOX_Y = 82.0f, BOX_H = 40.0f;
+static const float BODY_Y = 48.0f, PANEL_H = 284.0f;
+static const float INSET_Y = 134.0f, INSET_H = 138.0f;
+static const float INV_CELL = 22.0f;
 
-static const int kCatBits[4] = { ItemCategory::Structures, ItemCategory::Tools,
-                                 ItemCategory::FoodArmor,  ItemCategory::Decorations };
+enum Panel { PANEL_INVENTORY, PANEL_DESCRIPTION, PANEL_INGREDIENTS };
 
-static bool isStonecutterItem(const ItemInstance& ins) {
-    if (ins.id <= 0 || ins.id >= 256) return false;
+static int   s_size = Recipe::SIZE_2X2;
+static int   s_groups[LCE_GROUP_COUNT], s_nTabs = 0, s_tab = 0;
+static LceCraftTab s_tabData;
+static int   s_h = 0, s_v = 0;
+static int   s_panel = PANEL_INVENTORY;
+static int   s_holdMs = -1;
 
-    if (ins.id == BLOCK_LAPIS_BLOCK || ins.id == BLOCK_FURNACE ||
-        ins.id == BLOCK_STONECUTTER) return false;
-    if (ins.id == BLOCK_SLAB && ins.data == 2 ) return false;
-    const Material& m = materialOf((unsigned char)ins.id);
-    return &m == &Material::stone || &m == &Material::sand;
+#if defined(PLATFORM_ANDROID)
+
+static float s_vPos = 0.0f;
+#endif
+
+static const CraftLayout& L() { return s_size == Recipe::SIZE_3X3 ? k3x3 : k2x2; }
+static float P(float v) { return floorf(v * LCE_K + 0.5f); }
+
+static const float ROW_PITCH = 38.0f, ROW_BOX = 38.0f, ROW_ICON = 32.0f;
+static float panelW() { const CraftLayout& l = L(); return 2.0f * P(l.boxX0) + l.maxH * ROW_PITCH; }
+static float PX(float v) { return floorf(v * panelW() / L().panelW + 0.5f); }
+static const float ROW_DY = ROW_BOX - 34.0f;
+
+static float tabS() { return panelW() / L().panelW; }
+static float tabH() { return floorf(BODY_Y * tabS() + 0.5f); }
+static float tabDY() { return tabH() - P(BODY_Y); }
+static float panelH() { return P(PANEL_H) + ROW_DY + tabDY(); }
+[[maybe_unused]] static float panelX() { return floorf((480.0f - panelW()) / 2.0f); }
+[[maybe_unused]] static float panelY() { return fminf(floorf((272.0f - panelH()) / 2.0f), UI_HINTS_Y - 2.0f - panelH()); }
+
+[[maybe_unused]] static float tabW(int t, float panelW) {
+    const CraftLayout& l = L();
+    return (t + 1 < l.nTabs ? PX(l.tabX[t + 1]) : panelW) - PX(l.tabX[t]);
 }
 
-static const char* stonecutterGroup(const ItemInstance& r) {
-    int mat = (r.id == BLOCK_SLAB || r.id == BLOCK_DOUBLE_SLAB)
-            ? (r.data & DSLAB_MAT_MASK) : -1;
-    switch (r.id) {
-        case BLOCK_STONE: case BLOCK_STONE_BRICKS: case BLOCK_STAIRS_STONE_BRICK:
-            return "1 ";
+static void recheck() { if (g_level.player) lceRecheck(*g_level.player->inventory); }
 
-        case BLOCK_COBBLESTONE: case BLOCK_MOSSY_COBBLE: case BLOCK_STAIRS_COBBLESTONE:
-        case BLOCK_COBBLE_WALL:
-            return "2 ";
-        case BLOCK_SANDSTONE: case BLOCK_STAIRS_SANDSTONE:
-            return "3 ";
-        case BLOCK_QUARTZ_BLOCK: case BLOCK_STAIRS_QUARTZ:
-            return "4 ";
-        case BLOCK_BRICKS: case BLOCK_STAIRS_BRICK:
-            return "5 ";
-        case BLOCK_NETHER_BRICK: case BLOCK_STAIRS_NETHER_BRICK:
-            return "6 ";
-        default: break;
-    }
-    switch (mat) {
-        case DSLAB_STONE: case DSLAB_SMOOTHBRICK: return "1 ";
-        case DSLAB_COBBLE:                        return "2 ";
-        case DSLAB_SAND:                          return "3 ";
-        case DSLAB_QUARTZ:                        return "4 ";
-        case DSLAB_BRICK:                         return "5 ";
-        default:                                  return "9 ";
-    }
+#if defined(PLATFORM_3DS)
+static void flatten();
+#endif
+static void setTab(int t) {
+    s_tab = (t + s_nTabs) % s_nTabs;
+    lceBuildTab(s_size, s_groups[s_tab], s_tabData);
+    s_h = 0; s_v = 0;
+#if defined(PLATFORM_3DS)
+    flatten();
+#endif
+    recheck();
 }
 
-static const char* workbenchGroup(const ItemInstance& r) {
-    if (r.id == ITEM_BONEMEAL) return "ZDye ";
-
-    if (r.id >= 256) return "";
-    const unsigned char id = (unsigned char)r.id;
-
-    if (isCarpet(id))       return "Carpet ";
-    if (id == BLOCK_WOOL)   return "Wool ";
-    if (isStairs(id))       return "Stairs ";
-    if (isSlab(id))         return "Slab ";
-    if (id == BLOCK_PLANKS) return "Planks ";
-    return "";
+static int currentRecipe() {
+    if (s_h >= s_tabData.nSlots) return -1;
+    const LceCraftSlot& sl = s_tabData.slot[s_h];
+    return sl.n ? sl.recipe[s_v % sl.n] : -1;
 }
 
-static CraftItem* currentItem() {
-    if (s_cursor < 0 || s_cursor >= (int)s_cat[s_curCat].size()) return nullptr;
-    return &s_items[s_cat[s_curCat][s_cursor]];
+int craftScreenGroup() { return g_craftOpen && s_nTabs ? s_groups[s_tab] : -1; }
+int craftScreenSelectedItem() {
+    const int r = g_craftOpen ? currentRecipe() : -1;
+    return r >= 0 ? lceRecipes()[r].recipe->getResultItem().id : -1;
 }
 
-static int selectedRecipe() {
-    return (s_cursor >= 0 && s_cursor < (int)s_cat[s_curCat].size())
-         ? s_cat[s_curCat][s_cursor] : -1;
-}
-
-static void resortRecipes() {
-    int selected = selectedRecipe();
-    for (int c = 0; c < 4; ++c) {
-        std::vector<int>& v = s_cat[c];
-        std::stable_sort(v.begin(), v.end(), [](int a, int b) {
-            const CraftItem& x = s_items[a];
-            const CraftItem& y = s_items[b];
-            if (x.canCraft != y.canCraft) return x.canCraft;
-            return x.sortText < y.sortText;
-        });
-    }
-    if (selected >= 0)
-        for (unsigned int i = 0; i < s_cat[s_curCat].size(); ++i)
-            if (s_cat[s_curCat][i] == selected) { s_cursor = (int)i; break; }
-}
-
-static void recheckRecipes() {
-    ItemPack ip;
-    for (int i = g_level.player->inventory->firstGridSlot();
-         i < g_level.player->inventory->getContainerSize(); ++i) {
-        ItemInstance* it = g_level.player->inventory->getItem(i);
-        if (it && !it->isNull())
-            ip.add(ItemPack::getIdForItemInstance(it), it->count);
-    }
-
-    for (unsigned int c = 0; c < s_items.size(); ++c) {
-        CraftItem& ci = s_items[c];
-        ci.nNeeded = 0;
-        ci.canCraft = true;
-        ci.inventoryCount = ip.getCount(ItemPack::getIdForItemInstance(&ci.item));
-
-        std::vector<ItemInstance> pack = ci.recipe->getItemPack().getItemInstances();
-        for (unsigned int j = 0; j < pack.size() && ci.nNeeded < 4; ++j) {
-            ItemInstance& jtem = pack[j];
-            int has;
-            if (!Recipe::isAnyAuxValue(&jtem) && jtem.data == Recipe::ANY_AUX_VALUE) {
-
-                has = 0;
-                for (short aux = 0; aux < 16; ++aux) {
-                    ItemInstance t(jtem.id, 1, aux);
-                    has += ip.getCount(ItemPack::getIdForItemInstance(&t));
-                }
-            } else {
-                has = ip.getCount(ItemPack::getIdForItemInstance(&jtem));
-            }
-            ReqItem& req = ci.needed[ci.nNeeded++];
-            req.item = jtem;
-            req.has  = has;
-            if (!req.enough()) ci.canCraft = false;
-        }
-    }
-    resortRecipes();
-}
-
-static void craftSelectedItem() {
-    CraftItem* ci = currentItem();
-    if (!ci || !ci->canCraft) return;
-
-    ItemInstance result = ci->item;
-    for (int i = 0; i < ci->nNeeded; ++i) {
-        ItemInstance toRemove = ci->needed[i].item;
-        if (toRemove.id == BLOCK_SANDSTONE && toRemove.data == Recipe::ANY_AUX_VALUE) {
-            toRemove.data = 0;
-            toRemove.count = (short)g_level.player->inventory->removeResource(toRemove, true);
-            toRemove.data = Recipe::ANY_AUX_VALUE;
-        }
-        if (toRemove.count > 0) g_level.player->inventory->removeResource(toRemove);
-
-        if (toRemove.id == ITEM_BUCKET && toRemove.data != BUCKET_EMPTY && toRemove.count > 0)
-        {   ItemInstance back(ITEM_BUCKET, toRemove.count, BUCKET_EMPTY);
-            if (!g_level.player->inventory->add(back)) g_level.player->drop(new ItemInstance(back)); }
-    }
-
-    ItemInstance res(result.id, result.count, result.data);
-
-    if (!g_level.player->inventory->add(res)) g_level.player->drop(new ItemInstance(res));
-    soundPlay("random.click", 1.0f, 1.0f);
-    s_pressAnim = 8;
-    recheckRecipes();
-}
-
-static int s_craftSize   = Recipe::SIZE_2X2;
-static int s_filterMode  = CRAFT_WORKBENCH;
-static int numCategories() { return (s_filterMode == CRAFT_STONECUTTER) ? 1 : 4; }
-
-bool craftHasCategories() { return numCategories() > 1; }
-
-void craftOpen(int craftingSize, int filterMode) {
-    s_craftSize = craftingSize;
-    s_filterMode = filterMode;
-    s_items.clear();
-    for (int i = 0; i < 4; ++i) s_cat[i].clear();
-
-    const std::vector<Recipe*>& rs = Recipes::getInstance()->getRecipes();
-    for (unsigned int i = 0; i < rs.size(); ++i) {
-        Recipe* r = rs[i];
-        if (r->getCraftingSize() > s_craftSize) continue;
-        ItemInstance res = r->getResultItem();
-        if (s_filterMode == CRAFT_STONECUTTER ? !isStonecutterItem(res)
-                                              :  isStonecutterItem(res)) continue;
-        Item* item = res.getItem();
-        if (!item || item->category < 0) continue;
-
-        CraftItem ci;
-        ci.item = res;
-        ci.recipe = r;
-        ci.inventoryCount = 0;
-        ci.nNeeded = 0;
-        ci.canCraft = false;
-
-        const char* name = getBlockName(res.id, (unsigned char)res.data);
-        ci.sortText = std::string(s_filterMode == CRAFT_STONECUTTER
-                                  ? stonecutterGroup(res) : workbenchGroup(res)) + name;
-
-        s_items.push_back(ci);
-        int idx = (int)s_items.size() - 1;
-        for (int c = 0; c < 4; ++c)
-            if (item->category & kCatBits[c]) s_cat[c].push_back(idx);
-    }
-
-    s_curCat = 0; s_cursor = -1;
-    recheckRecipes();
-    s_cursor = 0; s_focus = 1; s_scrollY = 0.0f;
+#if defined(PLATFORM_3DS)
+void craftSetTab(int t) { setTab(t); }
+#endif
+void craftOpen(int craftingSize) {
+    s_size = craftingSize;
+#if defined(PLATFORM_3DS)
+    g_ctrCraftSize = craftingSize;
+#endif
+    s_nTabs = lceTabGroups(s_size, s_groups);
+    s_panel = PANEL_INVENTORY;
+    s_holdMs = -1;
+    setTab(0);
     g_craftOpen = true;
-    soundPlay("random.click", 1.0f, 1.0f);
 }
-struct CraftScreen : Screen {
+
+static void close() {
+    g_craftOpen = false;
+    if (g_uiParentIsInventory) {
+        g_uiParentIsInventory = false;
+        g_invOpen = true;
+        lceInventoryOpen();
+    }
+
+    uiSound(UI_SFX_BACK);
+}
+
+static void craftSelected() {
+    int r = currentRecipe();
+    LocalPlayer* p = g_level.player;
+    if (r < 0 || !p) return;
+    hintsCreateItemSelected(lceRecipes()[r].canMake);
+    ItemInstance drop[2]; int nDrop = 0;
+    const ItemInstance made = lceRecipes()[r].recipe->getResultItem();
+
+    if (s_size == Recipe::SIZE_3X3 && (made.id == ITEM_FIREWORKS || made.id == ITEM_FIREWORKS_CHARGE)) {
+        g_craftOpen = false;
+        guiOpenFireworks();
+        return;
+    }
+    if (lceCraft(r, *p->inventory, drop, &nDrop, p->level, p)) {
+        hintsOnCrafted(made.id, made.data);
+        achievementsOnCrafted(made.id);
+        for (int i = 0; i < nDrop; ++i) p->drop(new ItemInstance(drop[i]));
+        uiSound(UI_SFX_CRAFT);
+    } else {
+        uiSound(UI_SFX_CRAFTFAIL);
+    }
+}
+
+#if defined(PLATFORM_3DS)
+
+static std::vector<std::pair<int, int> > s_flat;
+static CtrList s_list;
+static void flatten() {
+    s_flat.clear();
+    for (int h = 0; h < s_tabData.nSlots; ++h)
+        for (int v = 0; v < s_tabData.slot[h].n; ++v) s_flat.push_back(std::make_pair(h, v));
+    s_list = CtrList();
+}
+static ItemInstance recipeAt(int i, bool* can) {
+    const LceRecipeInfo& r = lceRecipes()[s_tabData.slot[s_flat[i].first].recipe[s_flat[i].second]];
+    *can = r.canMake;
+    return r.recipe->getResultItem();
+}
+#endif
+
+struct LceCraftScreen : Screen {
+    int tutorialState() const { return s_size == Recipe::SIZE_3X3 ? HINT_STATE_CRAFTING_3X3 : HINT_STATE_CRAFTING; }
     void renderBackground(MenuState& s);
     void renderContent(MenuState& s);
     void handleInput(MenuState& s, unsigned int pressed, unsigned int held);
 };
 
-void CraftScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int ) {
+void LceCraftScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int held) {
     (void)s;
-
     if (!g_level.player) { g_craftOpen = false; g_uiParentIsInventory = false; return; }
 
-    if (g_level.player->hurtTime > 0) { g_craftOpen = false; g_uiParentIsInventory = false; return; }
-
-    const int beforeSel   = selectedRecipe();
-    const int beforeFocus = s_focus;
-    const int beforeCat   = s_curCat;
-
-    s_focus = 1;
-
-    if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
-        int n = numCategories();
-        s_curCat += (pressed & PSP_CTRL_LTRIGGER) ? -1 : 1;
-        if (s_curCat < 0) s_curCat = n - 1; else if (s_curCat >= n) s_curCat = 0;
-        s_cursor = 0; s_scrollY = 0;
-    }
-    const int rows = (int)s_cat[s_curCat].size();
-    if ((pressed & PSP_CTRL_UP)   && s_cursor > 0)        s_cursor--;
-    if ((pressed & PSP_CTRL_DOWN) && s_cursor + 1 < rows) s_cursor++;
-    if (pressed & PSP_CTRL_CROSS) craftSelectedItem();
-
-    if (beforeFocus != s_focus || beforeCat != s_curCat || beforeSel != selectedRecipe())
-        soundPlay("random.click", 1.0f, 1.0f);
-
-    if (pressed & PSP_CTRL_CIRCLE) {
-        g_craftOpen = false;
-
-        if (g_uiParentIsInventory) { g_uiParentIsInventory = false; g_invOpen = true; }
-        soundPlay("random.click", 1.0f, 1.0f);
-    }
-}
-
-void CraftScreen::renderBackground(MenuState& s) {
-    sceGuDisable(GU_DEPTH_TEST);
-    drawNinePatch(s, GA_SS_WINDOW_X, GA_SS_WINDOW_Y, 16, 16, 4, 0, 0, VW, VH);
-}
-
-void CraftScreen::renderContent(MenuState& s) {
-    Font& font = s.font; bool haveFont = s.haveFont;
-    if (!g_level.player) return;
-
-    sceGuDisable(GU_DEPTH_TEST);
-
-    const float catH = (136.0f - 16.0f) / 4.0f;
-    for (int i = 0; i < numCategories(); ++i) {
-        float bx = 6, by = 6 + i * (1 + catH);
-        bool sel = (s_curCat == i);
-        int icon = (s_filterMode == CRAFT_STONECUTTER) ? 5 : i;
-
-        drawNinePatch(s, GA_SS_SLOT_X + (sel ? 0.0f : 8.0f), GA_SS_SLOT_Y, 8, 8, 2, bx, by, catH, catH);
-
-        if (s.haveGui) {
-            unsigned int tint = WHITE;
-            const float sz = 24.0f, off = (catH - sz) / 2.0f;
-            textureBind(&s.guiAtlas);
-            spriteDraw(&s.guiAtlas, G(bx + off), G(by + off), G(sz), G(sz),
-                       GA_SS_CRAFTICONS_X + 24.0f * (icon / 2), GA_SS_CRAFTICONS_Y + (icon & 1) * 24.0f, 24, 24, tint);
+#if defined(PLATFORM_3DS)
+    {
+        static bool tapped = false;
+        const int n = (int)s_flat.size(), t = s_tab;
+        float mx, my;
+        if (inputPcPointer(&mx, &my)) tapped = true;
+        s_list.drag(n);
+        if (pressed & BTN_SQUARE) { if (!tapped) { s_panel = (s_panel + 1) % 2; uiSound(UI_SFX_FOCUS); } tapped = false; }
+        if (tapped && (pressed & BTN_CROSS)) {
+            tapped = false;
+            const int to = ctrTabAt(mx, my);
+            const CtrList::Tap what = to > -2 ? CtrList::NONE : s_list.tap(mx, my, n);
+            if (to == -1) { g_craftOpen = false; ctrGoTab(-1); return; }
+            if (to >= 0 && to != t) { setTab(to); uiSound(UI_SFX_FOCUS); }
+            if (what == CtrList::PICKED) uiSound(UI_SFX_FOCUS);
+            if (what == CtrList::OTHER && my < CTR_Y0 + 38) {
+                const int i = (int)((mx - CTR_X0 - CTR_BAR_X) / CTR_CELL);
+                if (i >= 0 && i < 9) g_level.player->inventory->selected = i;
+            }
+            if (what != CtrList::MAKE) pressed &= ~BTN_CROSS;
+            held &= ~BTN_CROSS;
         }
+        const int by = pressed & BTN_LTRIGGER ? -1 : pressed & BTN_RTRIGGER ? 1 : 0;
+        if (by) {
+            if (t + by < 0 || t + by >= s_nTabs) { g_craftOpen = false; ctrGoTab(-1); return; }
+            setTab(t + by); uiSound(UI_SFX_FOCUS);
+        }
+        if (s_list.keys(pressed, (int)s_flat.size())) uiSound(UI_SFX_FOCUS);
+        if (s_list.pick < (int)s_flat.size()) { s_h = s_flat[s_list.pick].first; s_v = s_flat[s_list.pick].second; }
     }
-
-    const float paneX = catH + 12.0f;
-    const float paneY = 8.0f;
-    const float paneW = 240.0f - paneX - 100.0f;
-    const float paneH = 136.0f - 16.0f;
-    drawNinePatch(s, GA_SS_PANE_X, GA_SS_PANE_Y, 8, 8, 2, paneX - 2, paneY - 2, paneW + 4, paneH + 4);
-
-    const float RowH = 22.0f;
-    const int   n = (int)s_cat[s_curCat].size();
-    const int   visRows = (int)(paneH / RowH);
+#else
+#if defined(MENU_POINTER)
 
     {
-        int maxScroll = n - visRows; if (maxScroll < 0) maxScroll = 0;
-        int scrollRow = s_cursor - visRows / 2; if (scrollRow < 0) scrollRow = 0;
-        if (scrollRow > maxScroll) scrollRow = maxScroll;
-        float target = scrollRow * RowH;
-        s_scrollY += (target - s_scrollY) * 0.35f;
-        if (s_scrollY < 0.3f && target == 0.0f) s_scrollY = 0.0f;
-    }
+        float mx, my;
+        const bool moved = inputPcPointer(&mx, &my);
+        const CraftLayout& l = L();
+        const float X = panelX(), Y = panelY(), W = panelW();
+        const float rowY = Y + tabDY() + P(BOX_Y);
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
 
-    sceGuScissor((int)G(paneX), (int)G(paneY), (int)G(paneW), (int)G(paneH));
-    for (int i = 0; i < n; ++i) {
-        float ry = paneY + i * RowH - s_scrollY;
-        if (ry < paneY - RowH || ry > paneY + paneH) continue;
-        CraftItem& ci = s_items[s_cat[s_curCat][i]];
-        bool sel = (i == s_cursor);
-
-        drawNinePatch(s, GA_SS_ROW_X + (sel ? 8.0f : 0.0f), GA_SS_ROW_Y, 8, 8, 2, paneX, ry, paneW, RowH);
-
-        if (haveFont) {
-            const char* name = getBlockName(ci.item.id, (unsigned char)(ci.item.data < 0 ? 0 : ci.item.data));
-
-            const float ns = 2.0f;
-            const float nw = G(paneW - 22.0f) / ns;
-
-            fontDrawTextClipped(&font, G(paneX + 2), G(ry + 5), name,
-                                ci.canCraft ? rgbActive : rgbInactive, ns, nw);
+        static bool justPicked = false, onScreen = false;
+        if (moved) onScreen = true;
+        const int hWas = s_h;
+#endif
+        for (int h = 0; h < l.maxH; ++h) {
+            const float bx = X + P(l.boxX0) + ROW_PITCH * h;
+            if (moved && h != s_h && mx >= bx && mx < bx + ROW_BOX && my >= rowY && my < rowY + ROW_BOX) {
+                s_h = h; s_v = 0; uiSound(UI_SFX_FOCUS);
+            }
         }
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
+        if (moved) justPicked = s_h != hWas;
+        if ((pressed & BTN_CROSS) && justPicked) { justPicked = false; pressed &= ~BTN_CROSS; held &= ~BTN_CROSS; }
+#endif
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
+        const bool onTabs = (pressed & BTN_CROSS) && onScreen;
+        if (pressed & BTN_CROSS) onScreen = false;
+#else
+        const bool onTabs = (pressed & BTN_CROSS) != 0;
+#endif
+#if defined(PLATFORM_ANDROID)
+        {
+            const int n = s_h < s_tabData.nSlots ? s_tabData.slot[s_h].n : 0;
+            const float bx = X + P(l.boxX0) + ROW_PITCH * s_h;
+            if (s_h != hWas) { s_vPos = 0.0f; inputTouchSlideBy(0.0f); }
+            if (inputTouchSlide(false, &s_vPos, n > 1 ? -1.0f : 0.0f, ROW_BOX, bx, rowY - ROW_BOX, ROW_BOX, 3.0f * ROW_BOX)) {
+                const int by = (int)floorf(s_vPos / ROW_BOX + 0.5f);
+                if (by && n > 1) { s_v = ((s_v + by) % n + n) % n; s_vPos -= by * ROW_BOX; uiSound(UI_SFX_FOCUS); }
+            } else s_vPos = 0.0f;
 
-        short aux = ci.item.data < 0 ? 0 : ci.item.data;
-        unsigned int tint = ci.canCraft ? WHITE : 0xFF808080u;
-        drawBlockIcon(ci.item.id, (unsigned char)aux, G(paneX + paneW - 18.0f), G(ry + 3), G(16), tint);
-
-        if (haveFont) {
-            char buf[16];
-            snprintf(buf, sizeof(buf), "%d", ci.inventoryCount);
-
-            const float ts = 1.0f;
-            float tw = fontTextWidth(&font, buf) * ts;
-            fontDrawTextShadow(&font, G(paneX + paneW - 2.0f) - tw, G(ry + RowH - 7.0f), buf,
-                               ci.canCraft ? rgbActive : rgbInactive, ts);
+            if (onTabs && n > 1 && mx >= bx && mx < bx + ROW_BOX) {
+                const int by = my >= rowY - 18.0f && my < rowY ? -1 : my >= rowY + ROW_BOX && my < rowY + ROW_BOX + 18.0f ? 1 : 0;
+                if (by) { inputTouchSlideBy(by * ROW_BOX); pressed &= ~BTN_CROSS; held &= ~BTN_CROSS; }
+            }
         }
-    }
+#endif
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
 
-    guiFillGradient(G(paneX), G(paneY), G(paneW), G(14), 0xBB000000u, 0x00000000u);
-    guiFillGradient(G(paneX), G(paneY + paneH - 14.0f), G(paneW), G(14), 0x00000000u, 0xBB000000u);
-    sceGuScissor(0, 0, 480, 272);
-
-    guiScrollbar(G(paneX + paneW + 2.0f), G(paneY), G(2.0f), G(paneH),
-                 G(n * RowH), G(s_scrollY));
-
-    const float craftW = 88.0f, craftH = 62.0f;
-    const float craftX = 240.0f - 100.0f + (100.0f - craftW) / 2.0f - 1.0f;
-    const float craftY = 20.0f;
-    CraftItem* cur = currentItem();
-
-    drawNinePatch(s, GA_SS_CRAFTBTN_X + (s_pressAnim > 0 ? 8.0f : 0.0f), GA_SS_CRAFTBTN_Y, 8, 67, 2, craftX, craftY, craftW, craftH);
-    if (s_pressAnim > 0) s_pressAnim--;
-
-    if (cur && haveFont) {
-
-        const float slotW = craftW / 2.0f, slotH = craftH / 2.0f;
-        const float slotBx = craftX + slotW / 2.0f - 8.0f;
-        const float slotBy = craftY + slotH / 2.0f - 9.0f;
-        for (int i = 0; i < cur->nNeeded; ++i) {
-            ReqItem& req = cur->needed[i];
-            float xx = slotBx + slotW * (i % 2);
-            float yy = slotBy + slotH * (i / 2);
-            short aux = req.item.data < 0 ? 0 : req.item.data;
-            drawBlockIcon(req.item.id, (unsigned char)aux, G(xx), G(yy), G(16),
-                          req.enough() ? WHITE : 0xFF707070u);
-            char buf[16];
-            snprintf(buf, sizeof(buf), "%d/%d", req.has, (int)req.item.count);
-
-            const float ts = 1.0f;
-            fontDrawTextShadow(&font, G(xx), G(yy + 17), buf,
-                               req.enough() ? rgbActive : rgbInactive, ts);
+        if (onTabs && inputTouchActive() && (pressed & BTN_CROSS)) {
+            const float top = Y + tabDY() + P(INSET_Y) + ROW_DY;
+            const bool low = my >= top && my < top + P(INSET_H);
+            const bool row = my >= rowY && my < rowY + ROW_BOX && mx >= X + P(l.boxX0) + ROW_PITCH * s_h &&
+                             mx < X + P(l.boxX0) + ROW_PITCH * s_h + ROW_BOX;
+            const bool left = low && mx >= X + PX(l.leftInset[0]) && mx < X + PX(l.leftInset[0]) + PX(l.leftInset[1]);
+            if (low && mx >= X + PX(l.rightInset[0]) && mx < X + PX(l.rightInset[0]) + PX(l.rightInset[1])) pressed |= BTN_SQUARE;
+            if (!row && !left) { pressed &= ~BTN_CROSS; held &= ~BTN_CROSS; }
         }
+#endif
+#if defined(PLATFORM_ANDROID)
 
-        const char* desc = getBlockDescription(cur->item.id, (unsigned char)(cur->item.data < 0 ? 0 : cur->item.data));
+        if (inputTouchActive()) {
+            const float top = Y + tabDY() + P(INSET_Y) + ROW_DY, bx = X + P(l.boxX0) + ROW_PITCH * s_h;
+            const bool on = (mx >= bx && mx < bx + ROW_BOX && my >= rowY && my < rowY + ROW_BOX) ||
+                            (mx >= X + PX(l.leftInset[0]) && mx < X + PX(l.leftInset[0]) + PX(l.leftInset[1]) && my >= top && my < top + P(INSET_H));
+            if (on) inputTouchHold(BTN_CROSS);
+        }
+#endif
+        if (onTabs)
+            for (int t = 0; t < l.nTabs; ++t) {
+                const float tx = X + PX(l.tabX[t]);
+                if (mx >= tx && mx < tx + tabW(t, W) && my >= Y && my < Y + tabH()) {
+                    if (t != s_tab) { setTab(t); uiSound(UI_SFX_FOCUS); }
+                    pressed &= ~BTN_CROSS;
+                    held &= ~BTN_CROSS;
+                }
+            }
+    }
+#endif
 
-        const float descScale = 1.0f;
-        fontDrawTextWrapped(&font, G(craftX), G(craftY + craftH + 4.0f), desc,
-                            rgbActive, descScale, craftW * 1.5f);
-        (void)rgbInactiveShadow;
+    if (pressed & BTN_LTRIGGER) { setTab(s_tab - 1); uiSound(UI_SFX_FOCUS); }
+    if (pressed & BTN_RTRIGGER) { setTab(s_tab + 1); uiSound(UI_SFX_FOCUS); }
+
+    const int maxH = L().maxH;
+    if (pressed & BTN_LEFT)  { s_h = (s_h + maxH - 1) % maxH; s_v = 0; uiSound(UI_SFX_FOCUS); }
+    if (pressed & BTN_RIGHT) { s_h = (s_h + 1) % maxH;        s_v = 0; uiSound(UI_SFX_FOCUS); }
+
+    if (s_h < s_tabData.nSlots && s_tabData.slot[s_h].n > 1) {
+        const int n = s_tabData.slot[s_h].n;
+        if (pressed & BTN_UP)   { s_v = (s_v + n - 1) % n; uiSound(UI_SFX_FOCUS); }
+        if (pressed & BTN_DOWN) { s_v = (s_v + 1) % n;     uiSound(UI_SFX_FOCUS); }
+    }
+#endif
+
+    if (pressed & BTN_CROSS) { craftSelected(); s_holdMs = 0; }
+    else if ((held & BTN_CROSS) && s_holdMs >= 0) {
+        int before = s_holdMs;
+        s_holdMs += g_renderer.FrameSteps() * 1000 / 60;
+        if (s_holdMs >= 300) {
+            int a = before < 300 ? -1 : (before - 300) / 100;
+            int b = (s_holdMs - 300) / 100;
+            for (int i = a; i < b; ++i) craftSelected();
+        }
+    } else {
+        s_holdMs = -1;
     }
 
-    if (!cur && haveFont) {
-        const char* lbl = "Craft";
-        float lw = fontTextWidth(&font, lbl) * UI_SCALE;
-        fontDrawTextShadow(&font, G(craftX) + (G(craftW) - lw) / 2.0f,
-                           G(craftY + craftH / 2.0f - 4.0f), lbl, rgbInactive, UI_SCALE);
-    }
+#if !defined(PLATFORM_3DS)
 
-    sceGuEnable(GU_DEPTH_TEST);
+    if (pressed & BTN_SQUARE) { s_panel = (s_panel + 1) % 3; uiSound(UI_SFX_FOCUS); }
+#endif
+
+    if (pressed & (BTN_CIRCLE | BTN_SELECT)) close();
 }
 
-static CraftScreen s_craftScreen;
-Screen& craftScreen() { return s_craftScreen; }
+void LceCraftScreen::renderBackground(MenuState& s) {
+    (void)s;
+    g_renderer.StateSetDepthTestEnable(false);
+}
+
+#if !defined(PLATFORM_3DS)
+static void nine(MenuState& s, const Cell& c, float corner, float x, float y, float w, float h,
+                 float destCorner, unsigned int tint = 0xFFFFFFFFu) {
+    const float U = UI_SCALE;
+    drawNinePatch(s, c.x, c.y, c.w, c.h, corner, x / U, y / U, w / U, h / U, destCorner / U, tint, &s.guiAtlas);
+}
+static void sprite(MenuState& s, const Cell& c, float x, float y, float w, float h, unsigned int tint = 0xFFFFFFFFu) {
+    textureBind(&s.guiAtlas);
+    spriteDraw(&s.guiAtlas, floorf(x), floorf(y), w, h, c.x, c.y, c.w, c.h, tint);
+}
+
+static void exclaim(MenuState& s, float x, float y, float box, bool big) {
+    static const Cell k3 = { LA_C_EXCLAIM_3X3 }, k2 = { LA_C_EXCLAIM_2X2 }, kO = { LA_C_EXCLAIM_OUT };
+    const Cell& ex = big ? kO : (box < 35.0f ? k3 : k2);
+    const float o = P((big ? 2.0f : 1.0f) * box / (big ? 42.0f : 38.0f));
+    textureBind(&s.guiAtlas);
+    spriteDraw(&s.guiAtlas, floorf(x + o), floorf(y + o), ex.w, ex.h, ex.x, ex.y, ex.w, ex.h, 0xFFFFFFFFu);
+}
+
+static void item(MenuState& s, const ItemInstance& it, float x, float y, float box, float icon,
+                 bool faded, bool count) {
+    if (it.isNull()) return;
+    ItemInstance shown(it.id, count ? it.count : 1, it.data < 0 ? 0 : it.data);
+    float ix = floorf(x + (box - icon) / 2.0f), iy = floorf(y + (box - icon) / 2.0f);
+    drawGuiItem(s.font, shown, ix, iy, icon, faded ? 0x84FFFFFFu : 0xFFFFFFFFu, count);
+}
+
+static void wrapped(MenuState& s, const char* text, float x, float y, float w, float h, bool centre) {
+    if (!s.haveFont || !text) return;
+    float tw = (float)fontTextWidth(&s.font, text);
+    if (tw <= w) { lceDrawLabel(s, x, y, w, centre ? h : 12.0f, text, centre ? LCE_ALIGN_CENTRE : LCE_ALIGN_LEFT); return; }
+    fontDrawTextWrapped(&s.font, x, y + 2.0f, text, 0xFF323232u, 1.0f, w, false);
+}
+
+#endif
+
+static const char* useDescription(const ItemInstance& res) {
+    int ids = 0;
+    if (res.id > 0 && res.id < 256) ids = Tile::tiles[res.id]->getUseDescriptionId();
+    else if (res.id >= 256 && Item::items[res.id]) ids = Item::items[res.id]->getUseDescriptionId(&res);
+    if (res.id == BLOCK_WOOL && res.data == 0) ids = IDS_DESC_WOOLSTRING;
+    const char* t = getString(ids);
+    return t ? t : getBlockDescription(res.id, (unsigned char)res.data);
+}
+
+static const float kShank = 9.0f;
+static float descWidth(MenuState& s, const char* t, int n) {
+    char buf[128]; int k = 0, icons = 0;
+    for (int i = 0; i < n && k < 127; i++) { if (t[i] == '\x01') icons++; else buf[k++] = t[i]; }
+    buf[k] = 0;
+    return (float)fontTextWidth(&s.font, buf) + icons * ((float)fontTextWidth(&s.font, " ") + kShank);
+}
+static void descLine(MenuState& s, const char* t, int n, float x, float y) {
+    const unsigned int col = 0xFF323232u;
+    char buf[128];
+    while (n > 0) {
+        int k = 0;
+        while (k < n && t[k] != '\x01' && k < 127) { buf[k] = t[k]; k++; }
+        buf[k] = 0;
+        if (k) { fontDrawText(&s.font, x, y, buf, col, 1.0f); x += fontTextWidth(&s.font, buf); }
+        if (k < n && t[k] == '\x01') {
+            x += fontTextWidth(&s.font, " ");
+
+            textureBind(&s.guiAtlas);
+            spriteDraw(&s.guiAtlas, x, floorf(y + (s.font.lineHeight - kShank) / 2.0f), kShank, kShank,
+                       LA_H_FOOD_FULL, 0xFFFFFFFFu);
+            x += kShank;
+            k++;
+        }
+        t += k; n -= k;
+    }
+}
+static void description(MenuState& s, const char* text, float x, float y, float w) {
+    if (!s.haveFont || !text) return;
+    y += 2.0f;
+    const char* line = text;
+    const char* end = text;
+    const char* p = text;
+    while (true) {
+        const char* q = p;
+        while (*q && *q != ' ' && *q != '\n') q++;
+        if (end != line && descWidth(s, line, (int)(q - line)) > w) {
+            descLine(s, line, (int)(end - line), x, y);
+            y += s.font.lineHeight;
+            line = p;
+        }
+        end = q;
+        if (*q == ' ') { p = q + 1; continue; }
+        descLine(s, line, (int)(end - line), x, y);
+        if (!*q) break;
+        y += s.font.lineHeight;
+        line = end = p = q + 1;
+    }
+}
+
+static const char* kGroupName[LCE_GROUP_COUNT] = {
+    "Structures", "Tools and Weapons", "Food", "Armor", "Mechanisms", "Transport", "Decorations" };
+
+#if defined(PLATFORM_3DS)
+void LceCraftScreen::renderContent(MenuState& s) {
+    if (!g_level.player || !s.haveGui) return;
+    ctrPanel(CTR_X0, CTR_Y0, 203);
+    ctrItemsScreen();
+    ctrHotbar(s, CTR_X0, CTR_Y0, g_level.player->inventory->selected);
+    ctrTabs(s, s_tab);
+    const int g = s_groups[s_tab], r = currentRecipe();
+    s_list.draw(s, g == LCE_GROUP_TOOL ? "Tools" : kGroupName[g], (int)s_flat.size(), recipeAt);
+    CtrTop up;
+    ctrTopBack(s);
+    if (r >= 0) {
+        const LceRecipeInfo& info = lceRecipes()[r];
+        CtrRecipe c;
+        for (int i = 0; i < 9; ++i) c.in[i] = info.grid[i];
+        c.out = info.recipe->getResultItem();
+        c.missing = info.missing; c.can = info.canMake;
+        c.cols = c.rows = info.size == Recipe::SIZE_3X3 ? 3 : 2;
+        const char* name = getBlockName(c.out.id, (unsigned char)c.out.data);
+        ctrTopRecipe(s, s_panel ? 0 : &c, name);
+        if (s_panel) {
+            drawGuiItem(s.font, c.out, 40 + 14, CTR_Y0 + 42, 32, 0xFFFFFFFFu, false);
+            ctrText(s, 40 + 56, CTR_Y0 + 50, name, 0xFF101010u, 330, LCE_ALIGN_LEFT);
+            description(s, useDescription(c.out), 40 + 16, CTR_Y0 + 82, 368);
+        }
+    } else ctrTopRecipe(s, 0, 0);
+    g_renderer.StateSetDepthTestEnable(true);
+}
+#else
+void LceCraftScreen::renderContent(MenuState& s) {
+    if (!g_level.player || !s.haveGui) return;
+    const CraftLayout& l = L();
+    const float X = panelX(), Y = panelY(), W = panelW();
+    static const Cell kSlot = { LA_SLOT }, kRed = { LA_C_SLOT_RED },
+        kInset = { LA_C_INSET }, kHi = { LA_C_HIGHLIGHT }, kTabOff = { LA_C_TAB_OFF },
+        kTabL = { LA_C_TAB_ON_LEFT }, kTabM = { LA_C_TAB_ON_MIDDLE }, kTabR = { LA_C_TAB_ON_RIGHT },
+        kVUp = { LA_C_VSCROLL_UP },
+        kVDown = { LA_C_VSCROLL_DOWN }, kArrow = { LA_ARROW_OFF };
+    static const Cell kIcon[LCE_GROUP_COUNT] = {
+        { LA_C_ICON_STRUCTURES }, { LA_C_ICON_TOOLS }, { LA_C_ICON_FOOD }, { LA_C_ICON_ARMOUR },
+        { LA_C_ICON_MECHANISMS }, { LA_C_ICON_TRANSPORT }, { LA_C_ICON_DECORATION } };
+    std::vector<LceRecipeInfo>& all = lceRecipes();
+
+    const Cell kBodyTop = { LA_C_BODY_TOP };
+
+    const float TC = 4.0f, TDC = 2.0f * TC, TH = tabH(), YB = Y + tabDY();
+    const Cell kTabOffLast = { LA_C_TAB_OFF_LAST };
+    for (int t = 0; t < l.nTabs; ++t)
+        nine(s, t == l.nTabs - 1 ? kTabOffLast : kTabOff, TC, X + PX(l.tabX[t]), Y, tabW(t, W), TH, TDC);
+
+    {
+        const float U = UI_SCALE, BY = Y + TH, BH = panelH() - TH;
+        drawNinePatch(s, LA_PANEL, LA_PANEL_CORNER, X / U, BY / U, W / U, BH / U,
+                      LA_PANEL_DRAW / U, 0xFFFFFFFFu, &s.guiAtlas);
+        textureBind(&s.guiAtlas);
+        const float C = LA_PANEL_CORNER, D = LA_PANEL_DRAW;
+        spriteDraw(&s.guiAtlas, X, BY, D, D, kBodyTop.x, kBodyTop.y, C, C, 0xFFFFFFFFu);
+        spriteDraw(&s.guiAtlas, X + D, BY, W - 2.0f * D, D,
+                   kBodyTop.x + C, kBodyTop.y, C, C, 0xFFFFFFFFu);
+        spriteDraw(&s.guiAtlas, X + W - D, BY, D, D,
+                   kBodyTop.x + 2.0f * C, kBodyTop.y, C, C, 0xFFFFFFFFu);
+    }
+    {
+
+        const Cell& on = s_tab == 0 ? kTabL : s_tab == l.nTabs - 1 ? kTabR : kTabM;
+        const float top = Y - floorf(2.0f * tabS() + 0.5f), bottom = Y + TH + 6.0f;
+        const float w = s_tab == l.nTabs - 1 ? tabW(s_tab, W) : tabW(s_tab, W) + 2.0f;
+        nine(s, on, TC, X + PX(l.tabX[s_tab]), top, w, bottom - top, TDC);
+    }
+
+    for (int t = 0; t < l.nTabs; ++t) {
+        const Cell& ic = kIcon[s_groups[t]];
+        const float faceL = 6.0f, faceR = tabW(t, W) - 4.0f, faceT = 6.0f, faceB = TH;
+        const float lift = (t == s_tab) ? floorf(2.0f * tabS() + 0.5f) : 0.0f;
+        sprite(s, ic, X + PX(l.tabX[t]) + floorf((faceL + faceR - ic.w) / 2.0f),
+               Y - lift + floorf((faceT + faceB - ic.h) / 2.0f), ic.w, ic.h);
+    }
+
+    lceDrawLabel(s, X + PX(l.groupName[0]), Y + TH + LCE_TITLE_Y, PX(l.groupName[2]), 8.0f,
+                 kGroupName[s_groups[s_tab]], LCE_ALIGN_CENTRE);
+
+    const float rowY = YB + P(BOX_Y);
+    for (int h = 0; h < l.maxH; ++h) {
+        float bx = X + P(l.boxX0) + ROW_PITCH * h;
+        nine(s, kSlot, LA_SLOT_CORNER, bx, rowY, ROW_BOX, ROW_BOX, 2);
+        if (h >= s_tabData.nSlots) continue;
+        const LceCraftSlot& sl = s_tabData.slot[h];
+        int r = sl.recipe[h == s_h ? s_v % sl.n : 0];
+#if defined(PLATFORM_ANDROID)
+        if (h == s_h && s_vPos) {
+            const int to = sl.recipe[((s_v + (s_vPos > 0.0f ? 1 : -1)) % sl.n + sl.n) % sl.n];
+            inputTouchClip(bx + 2.0f, rowY + 2.0f, ROW_BOX - 4.0f, ROW_BOX - 4.0f, s_vPos);
+            item(s, all[r].recipe->getResultItem(), bx, rowY, ROW_BOX, ROW_ICON, !all[r].canMake, false);
+            item(s, all[to].recipe->getResultItem(), bx, rowY + (s_vPos > 0.0f ? ROW_BOX : -ROW_BOX), ROW_BOX, ROW_ICON,
+                 !all[to].canMake, false);
+            inputTouchClipEnd();
+        } else
+#endif
+        item(s, all[r].recipe->getResultItem(), bx, rowY, ROW_BOX, ROW_ICON, !all[r].canMake, false);
+
+        if (h == s_h && sl.n > 1) {
+            sprite(s, kVUp, bx + floorf((ROW_BOX - kVUp.w) / 2.0f), rowY - 2.0f - kVUp.h, kVUp.w, kVUp.h);
+            sprite(s, kVDown, bx + floorf((ROW_BOX - kVDown.w) / 2.0f), rowY + ROW_BOX + 1.0f, kVDown.w, kVDown.h);
+        }
+    }
+
+    nine(s, kHi, 4, X + P(l.boxX0) + ROW_PITCH * s_h - 2.0f, rowY - 2.0f, ROW_BOX + 4.0f, ROW_BOX + 4.0f, 4);
+
+    nine(s, kInset, 2, X + PX(l.leftInset[0]), YB + P(INSET_Y) + ROW_DY, PX(l.leftInset[1]), P(INSET_H), 2);
+    nine(s, kInset, 2, X + PX(l.rightInset[0]), YB + P(INSET_Y) + ROW_DY, PX(l.rightInset[1]), P(INSET_H), 2);
+
+    const float gx = X + PX(l.gridX), gy = YB + P(l.gridY) + ROW_DY;
+
+    const int r = currentRecipe();
+    const LceRecipeInfo* info = r >= 0 ? &all[r] : 0;
+    if (info) {
+        ItemInstance res = info->recipe->getResultItem();
+        wrapped(s, getBlockName(res.id, (unsigned char)res.data), gx + PX(l.name[0]), gy + P(l.name[1]),
+                PX(l.name[2]), P(l.name[3]), true);
+    }
+    for (int y = 0; y < l.gridN; ++y)
+        for (int x = 0; x < l.gridN; ++x) {
+            int c = x + y * 3;
+            float cx = gx + PX(l.inX0) + P(l.inPitch) * x, cy = gy + P(l.inY0 + l.inPitch * y);
+            bool miss = info && ((info->missing >> c) & 1);
+            nine(s, miss ? kRed : kSlot, LA_SLOT_CORNER, cx, cy, P(l.inCell), P(l.inCell), l.gridN == 3 ? 1 : 2);
+            if (info) item(s, info->grid[c], cx, cy, P(l.inCell), P(l.inCell - 6), false, false);
+            if (miss) exclaim(s, cx, cy, l.inCell, false);
+        }
+    sprite(s, kArrow, gx + PX(l.arrowX), gy + P(l.arrowY) + 5.0f, 33.0f, 22.0f);
+    {
+        float ox = gx + PX(l.outX), oy = gy + P(l.outY);
+        bool red = info && !info->canMake;
+        nine(s, red ? kRed : kSlot, LA_SLOT_CORNER, ox, oy, P(50), P(50), 2);
+        if (info) item(s, info->recipe->getResultItem(), ox, oy, P(50), P(38), false, true);
+        if (red) exclaim(s, ox, oy, 50.0f, true);
+    }
+
+    const float invLabelY = YB + P(l.invY) + ROW_DY - LCE_LABEL_GAP;
+    if (s_panel == PANEL_INVENTORY) {
+        lceDrawLabel(s, gx + PX(l.invLabel[0]), invLabelY, PX(l.invLabel[2]), 8.0f,
+                     "Inventory", LCE_ALIGN_CENTRE);
+        Inventory* inv = g_level.player->inventory;
+        const float c = P(INV_CELL);
+        for (int i = 0; i < 36; ++i) {
+            int storage = i < 27 ? 9 + i : i - 27;
+
+            float cx = X + PX(l.rightInset[0]) + floorf((PX(l.rightInset[1]) - 9.0f * c) / 2.0f)
+                     + c * ((i < 27 ? i : i - 27) % 9);
+            float cy = (i < 27 ? YB + P(l.invY) + c * (i / 9) : YB + P(l.useY)) + ROW_DY;
+            nine(s, kSlot, LA_SLOT_CORNER, cx, cy, c, c, 1);
+            ItemInstance* it = inv->getItem(inv->firstGridSlot() + storage);
+            if (it && !it->isNull()) item(s, *it, cx, cy, c, 16.0f, false, true);
+        }
+    } else if (s_panel == PANEL_DESCRIPTION) {
+        if (r >= 0) {
+            ItemInstance res = all[r].recipe->getResultItem();
+            description(s, useDescription(res), gx + PX(l.html[0]), gy + P(l.html[1]), PX(l.html[2]));
+        }
+    } else if (r >= 0) {
+        lceDrawLabel(s, gx + PX(l.invLabel[0]), invLabelY, PX(l.invLabel[2]), 8.0f,
+                     "Ingredients", LCE_ALIGN_CENTRE);
+        const LceRecipeInfo& info = all[r];
+        for (int j = 0; j < info.n && j < 4; ++j) {
+            float cx = gx + PX(l.ingX), cy = gy + P(l.ingY0 + l.ingPitch * j), c = P(l.ingSize);
+            nine(s, kSlot, LA_SLOT_CORNER, cx, cy, c, c, 1);
+            ItemInstance need(info.id[j], info.need[j], info.aux[j]);
+            item(s, need, cx, cy, c, 16.0f, false, true);
+            lceDrawLabel(s, cx + c + 4.0f, cy, PX(l.html[2]) - c - 4.0f, c,
+                         getBlockName(need.id, (unsigned char)(need.data < 0 ? 0 : need.data)), LCE_ALIGN_LEFT);
+        }
+    }
+
+#if defined(PLATFORM_PC)
+
+    {
+        float mx, my;
+        inputPcPointer(&mx, &my);
+        inputPcOwnCursor();
+#if defined(PLATFORM_ANDROID)
+        if (!inputTouchActive())
+#endif
+        {
+        const struct { float x, y, w, h; } p = { LA_POINTER };
+        textureBind(&s.guiAtlas);
+        spriteDraw(&s.guiAtlas, floorf(mx - p.w / 2.0f), floorf(my - p.h / 2.0f), p.w, p.h,
+                   p.x, p.y, p.w, p.h, 0xFFFFFFFFu);
+        }
+    }
+#endif
+    g_renderer.StateSetDepthTestEnable(true);
+}
+#endif
+
+int lceCraftHints(ButtonHint* h) {
+    int n = 0, r = currentRecipe();
+    if (r >= 0 && lceRecipes()[r].canMake) h[n++] = menuFaceHint(true, "Create");
+    h[n++] = menuFaceHint(false, "Exit");
+#if defined(PLATFORM_3DS)
+    static const char* kNext[2] = { "Description", "Recipe" };
+#else
+    static const char* kNext[3] = { "Show Description", "Show Ingredients", "Show Inventory" };
+#endif
+    h[n++] = (ButtonHint){ BTN_ICON_SQUARE, BTN_SQUARE, kNext[s_panel] };
+    h[n++] = (ButtonHint){ menuShoulderIcon(false), BTN_LTRIGGER, "" };
+    h[n++] = (ButtonHint){ menuShoulderIcon(true),  BTN_RTRIGGER, "Change Group" };
+    return n;
+}
+
+static LceCraftScreen s_screen;
+Screen& craftScreen() { return s_screen; }

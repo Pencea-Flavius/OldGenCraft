@@ -5,7 +5,8 @@
 
 class MinecartItem : public Item {
 public:
-    explicit MinecartItem(short id) : Item(id) { maxStackSize = 1; }
+    MinecartItem(short id, int type) : Item(id), type(type) { maxStackSize = 1; }
+    int type;
     virtual bool useOn(ItemInstance* item, Player* player, World* world,
                        int x, int y, int z, int face,
                        float clickX, float clickY, float clickZ);

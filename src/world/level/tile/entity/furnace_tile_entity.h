@@ -30,6 +30,12 @@ public:
     virtual int getContainerSize() const { return NUM_ITEMS; }
     virtual int getMaxStackSize() const  { return Container::LARGE_MAX_STACK_SIZE; }
 
+    virtual std::string getName() const { return "Furnace"; }
+    virtual bool stillValid(Player* player) { return TileEntity::stillValid(player); }
+    virtual void setChanged() { TileEntity::setChanged(); }
+    virtual void startOpen() {}
+    virtual void stopOpen() {}
+
     bool isLit() const { return litTime > 0; }
 
     int getBurnProgress(int max) const { return tickCount * max / BURN_INTERVAL; }
@@ -44,6 +50,10 @@ public:
 
     static ItemInstance furnaceResult(short ingredientId);
 
+    static float recipeValue(short resultId);
+
+    static void awardTakeExperience(short resultId, int count);
+
     static bool isFuel(const ItemInstance& item);
     static bool isFurnaceItem(const ItemInstance& item);
     bool isSlotEmpty(int slot) const;
@@ -53,6 +63,7 @@ public:
 
     ItemInstance items[NUM_ITEMS];
     int litTime;
+    int litFuel = 0;
     int litDuration;
     int tickCount;
 };

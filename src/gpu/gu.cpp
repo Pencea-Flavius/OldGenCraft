@@ -36,6 +36,7 @@ unsigned int g_callCanaryBroken = 0;
 
 static void* g_callListUncached = 0;
 
+void chunkMeshFree(void* p);
 #define GU_DEFER_MAX 1024
 static void* g_deferBuf[2][GU_DEFER_MAX];
 static int   g_deferN[2] = { 0, 0 };
@@ -63,7 +64,7 @@ void guDeferFree(void* p) {
 
 static void guFlushDeferredFrees(void) {
     const int old = g_deferCur ^ 1;
-    for (int i = 0; i < g_deferN[old]; i++) free(g_deferBuf[old][i]);
+    for (int i = 0; i < g_deferN[old]; i++) chunkMeshFree(g_deferBuf[old][i]);
     g_deferN[old] = 0;
     g_deferCur    = old;
 }
@@ -152,18 +153,6 @@ static unsigned guFinishBytes(int site) {
 
 unsigned int g_canaryBroken = 0;
 unsigned int guFrameId(void) { return g_frameId; }
-
-int g_dither = 0;
-
-static int g_ditherWant = 0;
-
-void guSetDither(int wanted) {
-    g_ditherWant = wanted;
-    if (wanted && g_dither) sceGuEnable(GU_DITHER);
-    else                    sceGuDisable(GU_DITHER);
-}
-
-int guDitherWanted(void) { return g_ditherWant; }
 
 static unsigned int g_listUsed = 0;
 
@@ -291,24 +280,6 @@ unsigned int guVramFree(void) {
     return vramBytesFree();
 }
 
-static const ScePspIMatrix4 kDitherA = {
-    { -2,  1, -1,  2 },
-    { -1,  2, -2,  1 },
-    {  2, -1,  1, -2 },
-    {  1, -2,  2, -1 },
-};
-static const ScePspIMatrix4 kDitherB = {
-    { -2, -1,  2,  1 },
-    {  1,  2, -1, -2 },
-    { -1, -2,  1,  2 },
-    {  2,  1, -2, -1 },
-};
-
-static void guSetDitherPhase(int phase) {
-    (void)phase;
-    sceGuSetDither((ScePspIMatrix4*)&kDitherA);
-}
-
 static int s_guBootStatus = -1;
 
 static void guApplyPersistentState(void) {
@@ -333,8 +304,7 @@ static void guApplyPersistentState(void) {
     sceGuEnable(GU_CULL_FACE);
     sceGuEnable(GU_CLIP_PLANES);
 
-    guSetDitherPhase(g_listIdx);
-    guSetDither(1);
+    sceGuDisable(GU_DITHER);
 
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexMode(GU_PSM_8888, 0, 0, 0);
@@ -461,11 +431,7 @@ bool guStartFrame(unsigned int clearColor) {
 
     guSelectDrawBuffer();
 
-    guSetDitherPhase(g_listIdx);
-
     guApplyFrameBaseline();
-
-    guSetDither(0);
 
     sceGuScissor(0, 0, GU_SCR_WIDTH, GU_SCR_HEIGHT);
 
@@ -500,7 +466,7 @@ void guFinishFrame(void) {
     profEnd(PROF_GESYNC);
 }
 
-int g_fpsCap30 = 0;
+int g_fpsCap30 = 1;
 
 void guPresent(void) {
 
@@ -518,7 +484,8 @@ void guPresent(void) {
     sceKernelChangeThreadPriority(0, prio);
 
     extern volatile int g_powerSuspended;
-    if (late && !g_powerSuspended) g_postLate++;
+    extern volatile bool g_guDialogActive;
+    if (late && !g_powerSuspended && !g_guDialogActive) g_postLate++;
     g_drawIdx = (drawn == g_fb[1]) ? 1 : 0;
 
     {
@@ -601,16 +568,13 @@ void guResumeFromSleep(void) {
 }
 
 void guDialogBegin(unsigned int clearColor) {
-    guCheckLiveBuffer();
     g_listIdx ^= 1;
     sceGuStart(GU_DIRECT, guListCur());
 
     sceGuScissor(0, 0, GU_SCR_WIDTH, GU_SCR_HEIGHT);
-
     g_frameScratch = 0;
     g_listUsed     = 0;
     g_frameId++;
-
     guSelectDrawBuffer();
 
     guApplyPersistentState();
@@ -621,20 +585,12 @@ void guDialogBegin(unsigned int clearColor) {
 }
 
 void guDialogEnd(void) {
-
-    unsigned listBytes = guFinishBytes(GUF_DIALOG);
-    if (!listBytes) listBytes = g_listUsed;
-    profListBytes(listBytes);
-    if (listBytes > g_listPeakBytes) g_listPeakBytes = listBytes;
-    if (listBytes >= GU_LIST_BYTES) g_listOverruns++;
+    guFinishBytes(GUF_DIALOG);
     sceGuSync(0, 0);
-    guCheckListCanary();
-
     guFlushDeferredFrees();
 }
 
 void guDialogPresent(void) {
-
     guPresent();
 }
 
@@ -650,13 +606,13 @@ void guEndFrame(void) {
 #include <stdlib.h>
 #include <malloc.h>
 
-void* guDrawBufferVram(void) {
-    return (void*)((unsigned int)sceGeEdramGetAddr() + (unsigned int)g_fb[g_drawIdx]);
-}
-
-bool guSavePhotoPng(const char* path, int shrink) {
+bool guSavePhotoPng(const char* path, int shrink, int outW, int outH) {
     if (shrink < 1) shrink = 1;
-    const int outW = GU_SCR_WIDTH / shrink, outH = GU_SCR_HEIGHT / shrink;
+    if (outW <= 0 || outW * shrink > GU_SCR_WIDTH)  outW = GU_SCR_WIDTH / shrink;
+    if (outH <= 0 || outH * shrink > GU_SCR_HEIGHT) outH = GU_SCR_HEIGHT / shrink;
+
+    const int x0 = (GU_SCR_WIDTH  - outW * shrink) / 2;
+    const int y0 = (GU_SCR_HEIGHT - outH * shrink) / 2;
     const int shotBytes = GU_BUF_WIDTH * GU_SCR_HEIGHT * 2;
 
     unsigned short* shot = (unsigned short*)memalign(64, shotBytes);
@@ -699,7 +655,7 @@ bool guSavePhotoPng(const char* path, int shrink) {
         for (int x = 0; x < outW; x++) {
             unsigned int r = 0, g = 0, b = 0;
             for (int sy = 0; sy < shrink; sy++) {
-                const unsigned short* src = shotRd + (y * shrink + sy) * GU_BUF_WIDTH;
+                const unsigned short* src = shotRd + (y0 + y * shrink + sy) * GU_BUF_WIDTH + x0;
                 for (int sx = 0; sx < shrink; sx++) {
                     unsigned short p = src[x * shrink + sx];
                     r += (unsigned int)(( p        & 0x1F) << 3);
@@ -721,8 +677,6 @@ bool guSavePhotoPng(const char* path, int shrink) {
 }
 
 void guOrtho(void) {
-
-    guSetDither(1);
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
     sceGumOrtho(0, GU_SCR_WIDTH, GU_SCR_HEIGHT, 0, -1.0f, 1.0f);
@@ -735,7 +689,6 @@ void guOrtho(void) {
 void guPerspective(float fovDeg, float nearZ, float farZ) {
     const float aspect = (float)GU_SCR_WIDTH / (float)GU_SCR_HEIGHT;
 
-    guSetDither(1);
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
     sceGumPerspective(fovDeg, aspect, nearZ, farZ);

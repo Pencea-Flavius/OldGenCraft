@@ -6,9 +6,14 @@
 
 class HurtByTargetGoal : public TargetGoal {
 public:
-    HurtByTargetGoal(Mob* mob, float radius);
+
+    HurtByTargetGoal(Mob* mob, float radius, bool alertSameType = false);
     virtual bool canUse();
     virtual void start();
+    virtual void tick();
+private:
+    bool alertSameType;
+    int  oldHurtByMobId;
 };
 
 #endif

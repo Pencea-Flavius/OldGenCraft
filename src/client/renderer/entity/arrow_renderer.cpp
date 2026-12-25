@@ -1,13 +1,11 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/arrow_renderer.h"
 #include "world/entity/arrow.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "platform/path.h"
 #include "util/mth.h"
-#include <pspgu.h>
-#include <pspgum.h>
-#include <pspkernel.h>
+#include "world/level/world.h"
 #include <cmath>
 
 struct AVert { float u, v; unsigned int color; float x, y, z; };
@@ -19,8 +17,8 @@ static bool s_ok = false;
 static void ensureTex() {
     if (s_loaded) return;
     s_loaded = true;
-    s_ok = textureLoad16(assetPath("data/images/item/arrows.png"), &s_tex, GU_PSM_5551)
-        || textureLoad16("data/images/item/arrows.png", &s_tex, GU_PSM_5551);
+    s_ok = textureLoad16(assetPath("data/images/item/arrows.png"), &s_tex, TEX_FMT_5551)
+        || textureLoad16("data/images/item/arrows.png", &s_tex, TEX_FMT_5551);
 }
 
 static inline int quad(AVert* m, int n, unsigned int col,
@@ -39,11 +37,9 @@ static inline int quad(AVert* m, int n, unsigned int col,
 
 static void drawMesh(AVert* m, int n) {
 
-    void* v = guFrameCopy(m, n * sizeof(AVert));
+    void* v = g_renderer.FrameCopy(m, n * sizeof(AVert));
     if (!v) return;
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    n, 0, v);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, v, Renderer::VERTEX_TYPE_PCT);
 }
 
 void ArrowRenderer::render(Entity* entity, float x, float y, float z, float , float a) {
@@ -52,11 +48,8 @@ void ArrowRenderer::render(Entity* entity, float x, float y, float z, float , fl
 
     Arrow* arrow = (Arrow*)entity;
 
-    float br = arrow->getBrightness(a);
-    if (br < 0.35f) br = 0.35f;
-    if (br > 1) br = 1;
-    unsigned int c = (unsigned char)(br * 255);
-    unsigned int col = 0xFF000000u | (c << 16) | (c << 8) | c;
+    extern World g_world;
+    unsigned int col = lightColorAt(&g_world, Mth::floor(arrow->x), Mth::floor(arrow->y), Mth::floor(arrow->z), 0.35f);
 
     const float DEG = Mth::PI / 180.0f;
     float yawI   = arrow->yRotO + (arrow->yRot - arrow->yRotO) * a;
@@ -66,27 +59,27 @@ void ArrowRenderer::render(Entity* entity, float x, float y, float z, float , fl
     float u02 = 0.0f, u12 = 5 / 32.0f, v02 = 5 / 32.0f, v12 = 10 / 32.0f;
     const float ss = 0.9f / 16.0f;
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 tr = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
-    sceGumTranslate(&tr);
-    sceGumRotateY((yawI - 90.0f) * DEG);
-    sceGumRotateZ(pitchI * DEG);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 tr = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
+    g_renderer.MatrixTranslateV(&tr);
+    g_renderer.MatrixRotateY((yawI - 90.0f) * DEG);
+    g_renderer.MatrixRotateZ(pitchI * DEG);
 
     float shake = arrow->shakeTime - a;
     if (shake > 0) {
         float pw = -sinf(shake * 3.0f) * shake;
-        sceGumRotateZ(pw * DEG);
+        g_renderer.MatrixRotateZ(pw * DEG);
     }
 
-    sceGumRotateX(45.0f * DEG);
-    ScePspFVector3 sc = { ss, ss, ss };
-    sceGumScale(&sc);
-    ScePspFVector3 t2 = { -4, 0, 0 };
-    sceGumTranslate(&t2);
+    g_renderer.MatrixRotateX(45.0f * DEG);
+    RenderVec3 sc = { ss, ss, ss };
+    g_renderer.MatrixScaleV(&sc);
+    RenderVec3 t2 = { -4, 0, 0 };
+    g_renderer.MatrixTranslateV(&t2);
 
-    sceGuDisable(GU_CULL_FACE);
+    g_renderer.StateSetFaceCull(false);
     textureBind(&s_tex);
 
     static AVert fletch[6];
@@ -104,10 +97,10 @@ void ArrowRenderer::render(Entity* entity, float x, float y, float z, float , fl
         +8,+2,0, u1,v1,
         -8,+2,0, u0,v1);
     for (int i = 0; i < 4; i++) {
-        sceGumRotateX(90.0f * DEG);
+        g_renderer.MatrixRotateX(90.0f * DEG);
         drawMesh(shaft, sn);
     }
 
-    sceGuEnable(GU_CULL_FACE);
-    sceGumPopMatrix();
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.MatrixPop();
 }

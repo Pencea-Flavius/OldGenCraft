@@ -69,11 +69,11 @@ void externalServersSaveTo(const ExternalServerList* list, const char* path) {
 }
 
 void externalServersLoad(ExternalServerList* list) {
-    externalServersLoadFrom(list, assetPath(kFileName));
+    externalServersLoadFrom(list, savePath(kFileName));
 }
 
 void externalServersSave(const ExternalServerList* list) {
-    externalServersSaveTo(list, assetPath(kFileName));
+    externalServersSaveTo(list, savePath(kFileName));
 }
 
 bool externalServersAdd(ExternalServerList* list, const char* name, const char* addr, int port) {

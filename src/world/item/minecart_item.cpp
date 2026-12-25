@@ -29,7 +29,7 @@ bool MinecartItem::useOn(ItemInstance* , Player* player, World* world,
         return true;
     }
 
-    g_level.addEntity(new Minecart(&g_level, x + 0.5f, y + 0.5f, z + 0.5f));
+    g_level.addEntity(new Minecart(&g_level, x + 0.5f, y + 0.5f, z + 0.5f, type));
 
     if (player) player->inventory->consumeSelected();
     return true;

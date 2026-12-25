@@ -1,11 +1,11 @@
-Put your LCE skin packs here, one .pck per pack.
+Put your console edition skin packs here, one .pck per pack.
 
 These are the files the 7th-gen consoles (PS3 / Xbox 360 / Vita) shipped their
 DLC skins in. Both byte orders are read and nothing has to be renamed -- the
 pack names you see in the game come from inside the files themselves.
 
-    PSP/GAME/MCPSP/data/skinpacks/Skins1.pck
-    PSP/GAME/MCPSP/data/skinpacks/SkinPack5.pck
+    data/skinpacks/My Pack.pck
+    data/skinpacks/Another Pack.pck
     ...
 
 No packs ship with this port: they are Mojang/4J content and not mine to hand

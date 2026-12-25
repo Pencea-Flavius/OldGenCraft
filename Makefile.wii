@@ -1,0 +1,40 @@
+include sources.mk
+
+DEVKITPRO ?= /opt/devkitpro
+DEVKITPPC ?= $(DEVKITPRO)/devkitPPC
+PREFIX   = $(DEVKITPPC)/bin/powerpc-eabi-
+OGC      = $(DEVKITPRO)/libogc
+PORTLIBS = $(DEVKITPRO)/portlibs/ppc
+OUT      = build/wii
+ELF      = $(OUT)/mcwii.elf
+DOL      = $(OUT)/mcwii.dol
+WII_SRCS = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
+           src/platform/wii/sys_wii.cpp src/platform/wii/input_wii.cpp src/platform/wii/boot_wii.cpp \
+           src/platform/dialog_pad.cpp src/platform/wii/power_wii.cpp src/platform/wii/sound_wii.cpp \
+           src/render/gx/render_gx.cpp
+
+CXX      = $(PREFIX)g++
+MACH     = -DGEKKO -mrvl -mcpu=750 -meabi -mhard-float
+CXXFLAGS = -std=gnu++17 $(MACH) -O2 -fsigned-char -fno-exceptions -fno-asynchronous-unwind-tables \
+           -ffunction-sections -fdata-sections -Wall -MMD -MP -DPLATFORM_WII \
+           -Isrc -I$(OGC)/include -I$(PORTLIBS)/include $(EXTRA_CFLAGS)
+LDFLAGS  = $(MACH) -Wl,--gc-sections -L$(OGC)/lib/wii -L$(PORTLIBS)/lib
+LIBS     = -lmpg123 -lpng -lz -lwiiuse -lbte -lfat -logc -lm
+
+OBJS = $(WII_SRCS:%.cpp=$(OUT)/%.o)
+
+$(DOL): $(ELF)
+	$(DEVKITPRO)/tools/bin/elf2dol $< $@
+
+$(ELF): $(OBJS)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+$(OUT)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(OUT)/src $(ELF) $(DOL)
+
+.PHONY: clean
+-include $(OBJS:.o=.d)

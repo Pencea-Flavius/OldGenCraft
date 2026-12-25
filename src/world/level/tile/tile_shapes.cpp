@@ -19,6 +19,9 @@ void trapdoorShape(unsigned char data, float out[6]) {
             case 2: x0 = 1.0f - r;            break;
             default:           x1 = r;        break;
         }
+    } else if (data & 8) {
+        y0 = 1.0f - r;
+        y1 = 1.0f;
     }
     out[0] = x0; out[1] = y0; out[2] = z0; out[3] = x1; out[4] = y1; out[5] = z1;
 }
@@ -32,7 +35,7 @@ static bool stairLockAttached(const World* w, int x, int y, int z, unsigned char
     return false;
 }
 
-int stairShapeBoxes(const World* w, int gx, int y, int gz, unsigned char data, float out[3][6]) {
+int stairShapeBoxes(const World* w, int gx, int y, int gz, unsigned char data, float out[TILE_MAX_BOXES][6]) {
     int dir = data & STAIR_DIR_MASK;
     bool upsideDown = (data & STAIR_UPSIDEDOWN_BIT) != 0;
     int n = 0;
@@ -159,15 +162,120 @@ int stairShapeBoxes(const World* w, int gx, int y, int gz, unsigned char data, f
 }
 
 int tileShapeBoxes(const World* w, int x, int y, int z, unsigned char id,
-                   unsigned char data, float out[3][6]) {
+                   unsigned char data, float out[TILE_MAX_BOXES][6]) {
     if (id == BLOCK_AIR) return 0;
+
+    if (id == BLOCK_PORTAL) return 0;
+
+    if (id == BLOCK_REDSTONE_WIRE) {
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 1 / 16.0f, z + 1.0f);
+        return 1;
+    }
+    if (id == BLOCK_REPEATER_OFF || id == BLOCK_REPEATER_ON || id == BLOCK_COMPARATOR) {
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 2.0f / 16.0f, z + 1.0f);
+        return 1;
+    }
+    if (id == BLOCK_DAYLIGHT_SENSOR) {
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 6 / 16.0f, z + 1.0f);
+        return 1;
+    }
+    if (isPressurePlate(id)) {
+        const float o = 1 / 16.0f;
+        const float h = (data > 0) ? 0.5f / 16.0f : 1 / 16.0f;
+        SET(out[0], x + o, y + 0.0f, z + o, x + 1 - o, y + h, z + 1 - o);
+        return 1;
+    }
+    if (id == BLOCK_BUTTON_STONE || id == BLOCK_BUTTON_WOOD) {
+        const int dir = data & 7;
+        const float h0 = 6 / 16.0f, h1 = 10 / 16.0f, r = 3 / 16.0f;
+        const float d = (data & 8) ? 1 / 16.0f : 2 / 16.0f;
+        if      (dir == 1) SET(out[0], x + 0.0f,  y + h0, z + 0.5f - r, x + d,        y + h1, z + 0.5f + r);
+        else if (dir == 2) SET(out[0], x + 1 - d, y + h0, z + 0.5f - r, x + 1.0f,     y + h1, z + 0.5f + r);
+        else if (dir == 3) SET(out[0], x + 0.5f - r, y + h0, z + 0.0f,  x + 0.5f + r, y + h1, z + d);
+        else if (dir == 4) SET(out[0], x + 0.5f - r, y + h0, z + 1 - d, x + 0.5f + r, y + h1, z + 1.0f);
+        else
+            SET(out[0], x + 0.5f - 3 / 16.0f, y + 0.5f - 2 / 16.0f, z + 0.5f - 2 / 16.0f,
+                        x + 0.5f + 3 / 16.0f, y + 0.5f + 2 / 16.0f, z + 0.5f + 2 / 16.0f);
+        return 1;
+    }
+    if (id == BLOCK_PISTON || id == BLOCK_PISTON_STICKY) {
+        const float t = 4.0f / 16.0f;
+        float b[6] = { 0, 0, 0, 1, 1, 1 };
+        if (data & 8) switch (data & 7) {
+            case 0: b[1] = t; break;  case 1: b[4] = 1 - t; break;
+            case 2: b[2] = t; break;  case 3: b[5] = 1 - t; break;
+            case 4: b[0] = t; break;  case 5: b[3] = 1 - t; break;
+        }
+        SET(out[0], x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]);
+        return 1;
+    }
+    if (id == BLOCK_PISTON_HEAD) {
+        const float t = 4.0f / 16.0f;
+        const float s1 = (8.0f - 2.0f) / 16.0f, s2 = (8.0f + 2.0f) / 16.0f;
+        const float l1 = (8.0f - 4.0f) / 16.0f, l2 = (8.0f + 4.0f) / 16.0f;
+        float a[6], c[6];
+        switch (data & 7) {
+            case 0:  { float p[6] = { 0, 0, 0, 1, t, 1 }, q[6] = { s1, t, s1, s2, 1, s2 };
+                       for (int i = 0; i < 6; i++) { a[i] = p[i]; c[i] = q[i]; } break; }
+            case 1:  { float p[6] = { 0, 1 - t, 0, 1, 1, 1 }, q[6] = { s1, 0, s1, s2, 1 - t, s2 };
+                       for (int i = 0; i < 6; i++) { a[i] = p[i]; c[i] = q[i]; } break; }
+            case 2:  { float p[6] = { 0, 0, 0, 1, 1, t }, q[6] = { l1, s1, t, l2, s2, 1 };
+                       for (int i = 0; i < 6; i++) { a[i] = p[i]; c[i] = q[i]; } break; }
+            case 3:  { float p[6] = { 0, 0, 1 - t, 1, 1, 1 }, q[6] = { l1, s1, 0, l2, s2, 1 - t };
+                       for (int i = 0; i < 6; i++) { a[i] = p[i]; c[i] = q[i]; } break; }
+            case 4:  { float p[6] = { 0, 0, 0, t, 1, 1 }, q[6] = { s1, l1, t, s2, l2, 1 };
+                       for (int i = 0; i < 6; i++) { a[i] = p[i]; c[i] = q[i]; } break; }
+            default: { float p[6] = { 1 - t, 0, 0, 1, 1, 1 }, q[6] = { 0, s1, l1, 1 - t, s2, l2 };
+                       for (int i = 0; i < 6; i++) { a[i] = p[i]; c[i] = q[i]; } break; }
+        }
+        SET(out[0], x + a[0], y + a[1], z + a[2], x + a[3], y + a[4], z + a[5]);
+        SET(out[1], x + c[0], y + c[1], z + c[2], x + c[3], y + c[4], z + c[5]);
+        return 2;
+    }
+    if (id == BLOCK_PISTON_MOVING) return 0;
+    if (id == BLOCK_TRIPWIRE_HOOK) {
+        const int dir = data & 3;
+        const float r = 3 / 16.0f;
+        if      (dir == 3) SET(out[0], x + 0.0f, y + 0.2f, z + 0.5f - r, x + r * 2, y + 0.8f, z + 0.5f + r);
+        else if (dir == 1) SET(out[0], x + 1 - r * 2, y + 0.2f, z + 0.5f - r, x + 1.0f, y + 0.8f, z + 0.5f + r);
+        else if (dir == 0) SET(out[0], x + 0.5f - r, y + 0.2f, z + 0.0f, x + 0.5f + r, y + 0.8f, z + r * 2);
+        else               SET(out[0], x + 0.5f - r, y + 0.2f, z + 1 - r * 2, x + 0.5f + r, y + 0.8f, z + 1.0f);
+        return 1;
+    }
+    if (id == BLOCK_TRIPWIRE) {
+        const bool attached = (data & 4) != 0, suspended = (data & 2) != 0;
+        if (!suspended)     SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 1.5f / 16.0f, z + 1.0f);
+        else if (!attached) SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 8.0f / 16.0f, z + 1.0f);
+        else                SET(out[0], x + 0.0f, y + 1.0f / 16.0f, z + 0.0f, x + 1.0f, y + 2.5f / 16.0f, z + 1.0f);
+        return 1;
+    }
+    if (id == BLOCK_LEVER) {
+        const int dir = data & 7;
+        float r = 3 / 16.0f;
+        if      (dir == 1) SET(out[0], x + 0.0f, y + 0.2f, z + 0.5f - r, x + r * 2, y + 0.8f, z + 0.5f + r);
+        else if (dir == 2) SET(out[0], x + 1 - r * 2, y + 0.2f, z + 0.5f - r, x + 1.0f, y + 0.8f, z + 0.5f + r);
+        else if (dir == 3) SET(out[0], x + 0.5f - r, y + 0.2f, z + 0.0f, x + 0.5f + r, y + 0.8f, z + r * 2);
+        else if (dir == 4) SET(out[0], x + 0.5f - r, y + 0.2f, z + 1 - r * 2, x + 0.5f + r, y + 0.8f, z + 1.0f);
+        else if (dir == 5 || dir == 6) { r = 4 / 16.0f; SET(out[0], x + 0.5f - r, y + 0.0f, z + 0.5f - r, x + 0.5f + r, y + 0.6f, z + 0.5f + r); }
+        else                           { r = 4 / 16.0f; SET(out[0], x + 0.5f - r, y + 0.4f, z + 0.5f - r, x + 0.5f + r, y + 1.0f, z + 0.5f + r); }
+        return 1;
+    }
     if (id == BLOCK_TOPSNOW) {
-        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 0.125f, z + 1.0f);
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 0.125f * (1 + (data & 7)), z + 1.0f);
+        return 1;
+    }
+    if (isWaterlily(id)) {
+
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 0.015625f, z + 1.0f);
         return 1;
     }
     if (isCarpet(id)) {
 
         SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 0.0625f, z + 1.0f);
+        return 1;
+    } else if (id == BLOCK_NETHER_WART) {
+
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 0.25f, z + 1.0f);
         return 1;
     } else if (isCropTile(id)) {
 
@@ -192,6 +300,11 @@ int tileShapeBoxes(const World* w, int x, int y, int z, unsigned char id,
         else if (face == 4) SET(out[0], x + 1.0f - d0, y + h0, z + 0.0f, x + 1.0f, y + h1, z + 1.0f);
         else                SET(out[0], x + 0.0f, y + h0, z + 0.0f, x + d0, y + h1, z + 1.0f);
         return 1;
+    } else if (id == BLOCK_FLOWER_POT) {
+
+        const float half = (6.0f / 16.0f) / 2;
+        SET(out[0], x + 0.5f - half, y + 0.0f, z + 0.5f - half, x + 0.5f + half, y + 6.0f / 16.0f, z + 0.5f + half);
+        return 1;
     } else if (id == BLOCK_CAKE) {
 
         unsigned char data = worldData(w, x, y, z) & 7;
@@ -213,7 +326,7 @@ int tileShapeBoxes(const World* w, int x, int y, int z, unsigned char id,
         return 1;
     } else if (isStairs(id)) {
 
-        float b[3][6];
+        float b[TILE_MAX_BOXES][6];
         int nb = stairShapeBoxes(w, x, y, z, worldData(w, x, y, z), b);
         for (int i = 0; i < nb; i++)
             SET(out[i], x + b[i][0], y + b[i][1], z + b[i][2],
@@ -237,10 +350,10 @@ int tileShapeBoxes(const World* w, int x, int y, int z, unsigned char id,
         return 1;
     } else if (isFence(id)) {
 
-        bool fn = connectsFence(worldBlock(w, x, y, z - 1));
-        bool fs = connectsFence(worldBlock(w, x, y, z + 1));
-        bool fw = connectsFence(worldBlock(w, x - 1, y, z));
-        bool fe = connectsFence(worldBlock(w, x + 1, y, z));
+        bool fn = connectsFence(id, worldBlock(w, x, y, z - 1));
+        bool fs = connectsFence(id, worldBlock(w, x, y, z + 1));
+        bool fw = connectsFence(id, worldBlock(w, x - 1, y, z));
+        bool fe = connectsFence(id, worldBlock(w, x + 1, y, z));
         float fx0 = fw ? (float)x : x + 6.0f/16.0f;
         float fx1 = fe ? x + 1.0f : x + 10.0f/16.0f;
         float fz0 = fn ? (float)z : z + 6.0f/16.0f;
@@ -326,6 +439,39 @@ int tileShapeBoxes(const World* w, int x, int y, int z, unsigned char id,
         else if (data == 5) SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + r, y + 1.0f, z + 1.0f);
         else SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 1.0f, z + 1.0f);
         return 1;
+    } else if (isVine(id)) {
+
+        const float thickness = 1.0f / 16.0f;
+        int facings = data;
+        float minX = 1, minY = 1, minZ = 1, maxX = 0, maxY = 0, maxZ = 0;
+        bool hasWall = facings > 0;
+        if (facings & VINE_WEST)  { if (maxX < thickness) maxX = thickness; minX = 0; minY = 0; maxY = 1; minZ = 0; maxZ = 1; hasWall = true; }
+        if (facings & VINE_EAST)  { if (minX > 1 - thickness) minX = 1 - thickness; maxX = 1; minY = 0; maxY = 1; minZ = 0; maxZ = 1; hasWall = true; }
+        if (facings & VINE_NORTH) { if (maxZ < thickness) maxZ = thickness; minZ = 0; minX = 0; maxX = 1; minY = 0; maxY = 1; hasWall = true; }
+        if (facings & VINE_SOUTH) { if (minZ > 1 - thickness) minZ = 1 - thickness; maxZ = 1; minX = 0; maxX = 1; minY = 0; maxY = 1; hasWall = true; }
+        if (!hasWall && vineAcceptableNeighbor(worldBlock(w, x, y + 1, z))) {
+            if (minY > 1 - thickness) minY = 1 - thickness;
+            maxY = 1; minX = 0; maxX = 1; minZ = 0; maxZ = 1;
+        }
+
+        if (minX > maxX || minY > maxY || minZ > maxZ) { minX = minY = minZ = 0; maxX = maxY = maxZ = 1; }
+        SET(out[0], x + minX, y + minY, z + minZ, x + maxX, y + maxY, z + maxZ);
+        return 1;
+    } else if (isCocoa(id)) {
+
+        int dir = cocoaDir(data), age = cocoaAge(data);
+        float width = (float)(4 + age * 2), height = (float)(5 + age * 2);
+        float hWidth = width / 2.0f;
+        float b[6];
+        switch (dir) {
+            case 0:   b[0] = 8 - hWidth; b[1] = 12 - height; b[2] = 15 - width; b[3] = 8 + hWidth; b[4] = 12; b[5] = 15; break;
+            case 2:   b[0] = 8 - hWidth; b[1] = 12 - height; b[2] = 1;          b[3] = 8 + hWidth; b[4] = 12; b[5] = 1 + width; break;
+            case 1:   b[0] = 1;          b[1] = 12 - height; b[2] = 8 - hWidth; b[3] = 1 + width;  b[4] = 12; b[5] = 8 + hWidth; break;
+            default:  b[0] = 15 - width; b[1] = 12 - height; b[2] = 8 - hWidth; b[3] = 15;         b[4] = 12; b[5] = 8 + hWidth; break;
+        }
+        SET(out[0], x + b[0] / 16.0f, y + b[1] / 16.0f, z + b[2] / 16.0f,
+                    x + b[3] / 16.0f, y + b[4] / 16.0f, z + b[5] / 16.0f);
+        return 1;
     } else if (isTorch(id)) {
         float hw = 0.15f;
         if (data == 1) SET(out[0], x + 0.0f, y + 0.2f, z + 0.5f - hw, x + hw * 2.0f, y + 0.8f, z + 0.5f + hw);
@@ -354,10 +500,33 @@ int tileShapeBoxes(const World* w, int x, int y, int z, unsigned char id,
         const float ss = 6.0f/16.0f;
         SET(out[0], x + 0.5f - ss, y + 0.0f, z + 0.5f - ss, x + 0.5f + ss, y + 1.0f, z + 0.5f + ss);
         return 1;
-    } else if (id == BLOCK_CHEST) {
+    } else if (id == BLOCK_CHEST || id == BLOCK_TRAPPED_CHEST) {
 
         float b[6]; chestShapeBox(w, x, y, z, b);
         SET(out[0], x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]);
+        return 1;
+    } else if (id == BLOCK_ENDER_CHEST) {
+
+        SET(out[0], x + 1.0f/16, y + 0.0f, z + 1.0f/16, x + 15.0f/16, y + 14.0f/16, z + 15.0f/16);
+        return 1;
+    } else if (id == BLOCK_END_PORTAL_FRAME) {
+
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 13.0f/16, z + 1.0f);
+        return 1;
+    } else if (id == BLOCK_END_PORTAL) {
+
+        SET(out[0], x + 0.0f, y + 0.0f, z + 0.0f, x + 1.0f, y + 1.0f/16, z + 1.0f);
+        return 1;
+    } else if (id == BLOCK_SKULL) {
+
+        const float a = 4.0f / 16.0f, b = 12.0f / 16.0f;
+        switch (data & 7) {
+            case 2:  SET(out[0], x + a, y + a, z + 0.5f, x + b, y + b, z + 1.0f); break;
+            case 3:  SET(out[0], x + a, y + a, z + 0.0f, x + b, y + b, z + 0.5f); break;
+            case 4:  SET(out[0], x + 0.5f, y + a, z + a, x + 1.0f, y + b, z + b); break;
+            case 5:  SET(out[0], x + 0.0f, y + a, z + a, x + 0.5f, y + b, z + b); break;
+            default: SET(out[0], x + a, y + 0.0f, z + a, x + b, y + 0.5f, z + b); break;
+        }
         return 1;
     } else if (id == BLOCK_FARMLAND) {
 

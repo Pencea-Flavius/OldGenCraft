@@ -10,7 +10,7 @@ struct Motive {
 };
 
 enum {
-    MOTIVE_COUNT = 28,
+    MOTIVE_COUNT = 29,
 
     MOTIVE_DEFAULT = 0
 };

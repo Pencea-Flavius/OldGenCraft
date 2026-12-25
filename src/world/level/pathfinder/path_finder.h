@@ -22,7 +22,14 @@ public:
 
     bool avoidWater;
 
+    bool lastReached = false;
+
     bool passDoors;
+
+    static int isFree(Level* level, int x, int y, int z, const Node* size,
+                      bool avoidWater, bool passDoors, bool avoidRails = false);
+    static const int TYPE_FENCE = 1, TYPE_LAVA = 2, TYPE_WATER = 3,
+                     TYPE_BLOCKED = 4, TYPE_OPEN = 5, TYPE_WALKABLE = 6;
 
 private:
     bool  findPathTo(Path& path, Entity* e, float xt, float yt, float zt, float maxDist);
@@ -37,14 +44,14 @@ private:
     static const int MAX_NODES = 2048;
 
     static const int TABLE_SIZE = 4096;
-    static const int TYPE_FENCE = 1, TYPE_LAVA = 2, TYPE_WATER = 3,
-                     TYPE_BLOCKED = 4, TYPE_OPEN = 5, TYPE_WALKABLE = 6;
-
     Level*     level;
     BinaryHeap openSet;
     Node       _nodes[MAX_NODES];
     short      _table[TABLE_SIZE];
     int        _nodeIndex;
+
+    bool       avoidRails;
+    int        maxDrop;
     Node*      neighbors[32];
 };
 

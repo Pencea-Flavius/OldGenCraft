@@ -44,3 +44,10 @@ void playerDropSelected(bool all);
 
 struct CrosshairTarget { const char* useLabel; const char* breakLabel; };
 CrosshairTarget gameModeCrosshairTarget();
+#if defined(PLATFORM_ANDROID)
+
+unsigned int gameModeTouchButton(bool hold, bool* once = 0);
+int gameModeTouchRide();
+const char* gameModeTouchAction(unsigned int* btn);
+bool gameModeTouchBlocks();
+#endif

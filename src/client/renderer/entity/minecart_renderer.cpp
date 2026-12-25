@@ -1,16 +1,15 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/minecart_renderer.h"
 #include "client/renderer/entity/mob_model.h"
+#include "client/renderer/item_model.h"
 #include "world/entity/minecart.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "platform/path.h"
 #include "platform/dcache.h"
 #include "util/mth.h"
-#include <pspgu.h>
-#include <pspgum.h>
 #include <cmath>
 
 extern World g_world;
@@ -44,11 +43,37 @@ static void buildModel() {
     s_built = true;
 }
 
+static void flashCube(float alpha) {
+    struct PosVertex { float x, y, z; };
+    static const unsigned char CORNER[6] = { 0, 1, 2, 2, 1, 3 };
+    static PosVertex cube[36];
+    static bool built = false;
+    if (!built) {
+        for (int i = 0; i < 36; i++) {
+            const int face = i / 6, axis = face / 2, c = CORNER[i % 6];
+            float p[3];
+            p[axis] = (float)(face & 1);
+            p[(axis + 1) % 3] = (float)(c & 1);
+            p[(axis + 2) % 3] = (float)(c >> 1);
+            cube[i] = { p[0], p[1] + 150.0f, p[2] };
+        }
+        dcacheFlush(cube, sizeof(cube));
+        built = true;
+    }
+    g_renderer.StateSetTextureEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetColour(((unsigned int)(alpha * 255.0f) << 24) | 0x00FFFFFFu);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, 36, cube, Renderer::VERTEX_TYPE_P);
+    g_renderer.StateSetBlendEnable(false);
+    g_renderer.StateSetTextureEnable(true);
+}
+
 void MinecartRenderer::render(Entity* entity, float x, float y, float z, float rot, float a) {
     Minecart* cart = (Minecart*)entity;
     if (!s_tried) {
-        s_have = textureLoad16(assetPath("data/images/item/minecart.png"), &s_tex, GU_PSM_5551)
-              || textureLoad16("data/images/item/minecart.png", &s_tex, GU_PSM_5551);
+        s_have = textureLoad16(assetPath("data/images/item/minecart.png"), &s_tex, TEX_FMT_5551)
+              || textureLoad16("data/images/item/minecart.png", &s_tex, TEX_FMT_5551);
         s_tried = true;
     }
     buildModel();
@@ -78,55 +103,88 @@ void MinecartRenderer::render(Entity* entity, float x, float y, float z, float r
         }
     }
 
-    int br = lightRawAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
-    unsigned int col = brightColorFloored(br, ENTITY_LIGHT_FLOOR);
+    unsigned int col = lightColorAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
 
     if (s_have) textureBindNoMip(&s_tex);
-    else        sceGuDisable(GU_TEXTURE_2D);
+    else        g_renderer.StateSetTextureEnable(false);
 
-    sceGuDisable(GU_BLEND);
+    g_renderer.StateSetBlendEnable(false);
 
-    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuEnable(GU_ALPHA_TEST);
-    sceGuAlphaFunc(GU_GREATER, 0, 0xff);
+    g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
+    g_renderer.StateSetAlphaTestEnable(true);
+    g_renderer.StateSetAlphaFunc(Renderer::CMP_GREATER, 0, 0xff);
 
-    sceGuDisable(GU_CULL_FACE);
-    sceGuColor(col);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetColour(col);
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 tr = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
-    sceGumTranslate(&tr);
-    sceGumRotateY((180.0f - yaw) * DEG2RAD);
-    sceGumRotateZ(-pitch * DEG2RAD);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 tr = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
+    g_renderer.MatrixTranslateV(&tr);
+    g_renderer.MatrixRotateY((180.0f - yaw) * DEG2RAD);
+    g_renderer.MatrixRotateZ(-pitch * DEG2RAD);
 
     float ht = (float)cart->hurtTime - a;
     float dmg = cart->damage - a;
     if (dmg < 0.0f) dmg = 0.0f;
     if (ht > 0.0f)
-        sceGumRotateX(sinf(ht) * ht * dmg / 10.0f * (float)cart->hurtDir * DEG2RAD);
+        g_renderer.MatrixRotateX(sinf(ht) * ht * dmg / 10.0f * (float)cart->hurtDir * DEG2RAD);
 
-    ScePspFVector3 flip = { -1.0f / 16.0f, -1.0f / 16.0f, 1.0f / 16.0f };
-    sceGumScale(&flip);
+    if (cart->type != Minecart::RIDEABLE) {
 
-    for (int i = 0; i < MC_PARTS; i++) {
-        sceGumPushMatrix();
-        ScePspFVector3 p = { s_def[i].px, s_def[i].py, s_def[i].pz };
-        sceGumTranslate(&p);
-        if (s_def[i].yRot != 0.0f) sceGumRotateY(s_def[i].yRot);
-        if (s_def[i].xRot != 0.0f) sceGumRotateX(s_def[i].xRot);
-        sceGumDrawArray(GU_TRIANGLES,
-                        GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                        36, 0, s_part[i]);
-        sceGumPopMatrix();
+        static ItemModelRenderer s_models[6];
+
+        static const struct { unsigned char block, up; } CARGO[6] = {
+            { 0, 0 }, { BLOCK_CHEST, 8 }, { BLOCK_FURNACE, 6 }, { BLOCK_TNT, 6 }, { 0, 0 }, { BLOCK_HOPPER, 1 } };
+        const int kind = cart->type >= 0 && cart->type < 6 ? cart->type : 0;
+        ItemModelRenderer& model = s_models[kind];
+        if (CARGO[kind].block && model.build(CARGO[kind].block, 0, ItemModelRenderer::AS_BLOCK) && !model.isFlat()) {
+            g_renderer.MatrixPush();
+            const float ss = 12 / 16.0f;
+            RenderVec3 sc = { ss, ss, ss };
+            g_renderer.MatrixScaleV(&sc);
+            RenderVec3 up = { 0.0f, CARGO[kind].up / 16.0f, 0.0f };
+            g_renderer.MatrixTranslateV(&up);
+            const float left = kind == Minecart::TNT && cart->fuse >= 0 ? cart->fuse - a + 1.0f : 1000.0f;
+            if (left < 10.0f) {
+                float g = 1.0f - left / 10.0f;
+                g = g < 0.0f ? 0.0f : g > 1.0f ? 1.0f : g;
+                const float grow = 1.0f + g * g * g * g * 0.3f;
+                RenderVec3 gv = { grow, grow, grow };
+                g_renderer.MatrixScaleV(&gv);
+            }
+            g_renderer.MatrixRotateY(90.0f * DEG2RAD);
+            RenderVec3 un = { -0.5f, -150.5f, -0.5f }; g_renderer.MatrixTranslateV(&un);
+            g_renderer.StateSetColour(0xFFFFFFFFu);
+            model.draw(col, true);
+            if (left < 1000.0f && cart->fuse / 5 % 2 == 0) flashCube((1.0f - left / 100.0f) * 0.8f);
+            g_renderer.MatrixPop();
+
+            if (s_have) textureBindNoMip(&s_tex);
+            g_renderer.StateSetColour(col);
+        }
     }
 
-    sceGumPopMatrix();
+    RenderVec3 flip = { -1.0f / 16.0f, -1.0f / 16.0f, 1.0f / 16.0f };
+    g_renderer.MatrixScaleV(&flip);
 
-    sceGuColor(0xFFFFFFFFu);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    if (!s_have) sceGuEnable(GU_TEXTURE_2D);
+    for (int i = 0; i < MC_PARTS; i++) {
+        g_renderer.MatrixPush();
+        RenderVec3 p = { s_def[i].px, s_def[i].py, s_def[i].pz };
+        g_renderer.MatrixTranslateV(&p);
+        if (s_def[i].yRot != 0.0f) g_renderer.MatrixRotateY(s_def[i].yRot);
+        if (s_def[i].xRot != 0.0f) g_renderer.MatrixRotateX(s_def[i].xRot);
+
+        mobDrawPartLit(s_part[i], col);
+        g_renderer.MatrixPop();
+    }
+
+    g_renderer.MatrixPop();
+
+    g_renderer.StateSetColour(0xFFFFFFFFu);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    if (!s_have) g_renderer.StateSetTextureEnable(true);
 }

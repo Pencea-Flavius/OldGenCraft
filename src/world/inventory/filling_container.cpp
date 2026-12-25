@@ -1,6 +1,8 @@
+#include "world/inventory/inventory.h"
 #include "world/inventory/filling_container.h"
 #include "world/item/item.h"
 #include "world/item/crafting/recipe.h"
+#include "world/entity/player.h"
 
 FillingContainer::FillingContainer(int numTotalSlots, int numLinkedSlots, int containerType, bool isCreative)
     : Container(containerType),
@@ -9,6 +11,7 @@ FillingContainer::FillingContainer(int numTotalSlots, int numLinkedSlots, int co
       _isCreative(isCreative) {
     items.assign(numTotalSlots, nullptr);
     linkedSlots = new LinkedSlot[numLinkedSlots];
+    pinLinks();
 }
 
 FillingContainer::~FillingContainer() {
@@ -38,42 +41,14 @@ ItemInstance FillingContainer::removeItem(int slot, int count) {
 void FillingContainer::clearSlot(int slot) {
     if (slot < 0) return;
 
-    if (slot < numLinkedSlots) {
-
-        int invSlot = linkedSlots[slot].inventorySlot;
-        if (invSlot >= 0 && invSlot < (int)items.size()) {
-            delete items[invSlot];
-            items[invSlot] = nullptr;
-        }
-        linkedSlots[slot].inventorySlot = -1;
-    } else {
-        if (slot >= (int)items.size()) return;
-        delete items[slot];
-        items[slot] = nullptr;
-    }
-    compressLinkedSlotList(slot);
+    if (slot < numLinkedSlots) slot = linkedSlots[slot].inventorySlot;
+    if (slot >= (int)items.size()) return;
+    delete items[slot];
+    items[slot] = nullptr;
 }
 
-bool FillingContainer::linkEmptySlot(int inventorySlot) {
-
-    if (_isCreative) return false;
-    for (int i = 0; i < numLinkedSlots; ++i)
-        if (linkedSlots[i].inventorySlot == inventorySlot) return true;
-    for (int i = 0; i < numLinkedSlots; ++i)
-        if (!getLinked(i)) { linkedSlots[i].inventorySlot = inventorySlot; return true; }
-    return false;
-}
-
-void FillingContainer::compressLinkedSlotList(int slot) {
-
-    if (_isCreative) return;
-    int i = slot - 1, j = 0;
-    while (++i < numLinkedSlots) {
-        linkedSlots[i - j] = linkedSlots[i];
-        if (!getLinked(i)) ++j;
-    }
-    for (int k = i - j; k < i; ++k)
-        linkedSlots[k].inventorySlot = -1;
+void FillingContainer::pinLinks() {
+    for (int k = 0; k < numLinkedSlots; ++k) linkedSlots[k].inventorySlot = numLinkedSlots + k;
 }
 
 void FillingContainer::clearInventory() {
@@ -81,6 +56,10 @@ void FillingContainer::clearInventory() {
         delete items[i];
         items[i] = nullptr;
     }
+}
+
+bool FillingContainer::stillValid(Player* player) {
+    return !player->removed;
 }
 
 int FillingContainer::getFreeSlot() const {
@@ -94,7 +73,7 @@ void FillingContainer::reconfigure(int newTotalSlots, bool creative) {
     items.assign(newTotalSlots, nullptr);
     numTotalSlots = newTotalSlots;
     _isCreative   = creative;
-    for (int i = 0; i < numLinkedSlots; i++) linkedSlots[i].inventorySlot = -1;
+    pinLinks();
 }
 
 int FillingContainer::addItem(ItemInstance& item) {
@@ -114,7 +93,7 @@ int FillingContainer::addResource(ItemInstance* item) {
             int moved = item->count < space ? item->count : space;
             pile->count += moved;
             item->count -= moved;
-            linkEmptySlot(i);
+            pile->popTime = Inventory::POP_TIME_DURATION;
         }
     }
     return item->count;
@@ -122,7 +101,6 @@ int FillingContainer::addResource(ItemInstance* item) {
 
 bool FillingContainer::add(ItemInstance& item) {
     if (item.isNull()) return true;
-    if (_isCreative) return true;
 
     if (item.isStackable()) addResource(&item);
 
@@ -133,16 +111,15 @@ bool FillingContainer::add(ItemInstance& item) {
         if (max < 1) max = 1;
         int moved = item.count < max ? item.count : max;
         delete items[slot];
-        items[slot] = new ItemInstance(item.id, (short)moved, item.data);
-        linkEmptySlot(slot);
+        items[slot] = new ItemInstance(item);
+        items[slot]->count = (short)moved;
+        items[slot]->popTime = Inventory::POP_TIME_DURATION;
         item.count -= moved;
     }
     return true;
 }
 
 int FillingContainer::removeResource(const ItemInstance& item, bool requireExactAux) {
-    if (_isCreative) return 0;
-
     bool anyAux = !requireExactAux &&
                   (Recipe::isAnyAuxValue(&item) || item.data == Recipe::ANY_AUX_VALUE);
     int count = item.count;
@@ -152,7 +129,8 @@ int FillingContainer::removeResource(const ItemInstance& item, bool requireExact
         for (int i = numLinkedSlots; i < (int)items.size(); i++) {
             ItemInstance* it = items[i];
             if (it && it->id == item.id && it->count > 0 &&
-                (anyAux || it->data == item.data)) { slot = i; break; }
+                (anyAux || it->data == item.data) &&
+                (!requireExactAux || it->tagMatches(item))) { slot = i; break; }
         }
         if (slot < 0) return count;
 
@@ -165,17 +143,28 @@ int FillingContainer::removeResource(const ItemInstance& item, bool requireExact
     return 0;
 }
 
-bool FillingContainer::linkSlot(int selectionSlot, int inventorySlot, bool propagate) {
-    if (selectionSlot < 0 || selectionSlot >= numLinkedSlots) return false;
+bool FillingContainer::hasResource(int id) const {
+    for (int i = numLinkedSlots; i < (int)items.size(); i++)
+        if (items[i] && items[i]->id == id && items[i]->count > 0) return true;
+    return false;
+}
 
-    if (propagate) {
-        int i = 0;
-        for (; i < numLinkedSlots - 1; ++i)
-            if (linkedSlots[i].inventorySlot == inventorySlot) break;
-        for (; i > selectionSlot; --i)
-            linkedSlots[i].inventorySlot = linkedSlots[i - 1].inventorySlot;
+bool FillingContainer::removeResource(int id) {
+    for (int i = numLinkedSlots; i < (int)items.size(); i++) {
+        ItemInstance* it = items[i];
+        if (!it || it->id != id || it->count <= 0) continue;
+        if (--it->count <= 0) clearSlot(i);
+        return true;
     }
-    linkedSlots[selectionSlot].inventorySlot = inventorySlot;
+    return false;
+}
+
+bool FillingContainer::linkSlot(int selectionSlot, int inventorySlot) {
+    if (selectionSlot < 0 || selectionSlot >= numLinkedSlots) return false;
+    if (inventorySlot < numLinkedSlots || inventorySlot >= (int)items.size()) return false;
+    ItemInstance* t = items[numLinkedSlots + selectionSlot];
+    items[numLinkedSlots + selectionSlot] = items[inventorySlot];
+    items[inventorySlot] = t;
     return true;
 }
 

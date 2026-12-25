@@ -1,4 +1,5 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/tripod_camera_renderer.h"
 #include "world/entity/tripod_camera.h"
 #include "world/level/world.h"
@@ -6,11 +7,8 @@
 #include "world/entity/local_player.h"
 #include "world/level/chunk/chunk.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "platform/path.h"
 #include "util/mth.h"
-#include <pspgu.h>
-#include <pspgum.h>
 
 extern World g_world;
 
@@ -37,31 +35,31 @@ void TripodCameraRenderer::render(Entity* entity, float x, float y, float z,
                                   float , float ) {
     TripodCamera* cam = (TripodCamera*)entity;
     if (!s_tried) {
-        s_have = textureLoad16(assetPath("data/images/item/camera.png"), &s_tex, GU_PSM_5551)
-              || textureLoad16("data/images/item/camera.png", &s_tex, GU_PSM_5551);
+        s_have = textureLoad16(assetPath("data/images/item/camera.png"), &s_tex, TEX_FMT_5551)
+              || textureLoad16("data/images/item/camera.png", &s_tex, TEX_FMT_5551);
         s_tried = true;
     }
-    int br = lightRawAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
-    unsigned int c = brightColorFloored(br, ENTITY_LIGHT_FLOOR);
+
+    unsigned int c = lightColorAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
     float fy = y - cam->heightOffset;
 
     const bool wantFlash = cam->activated && cam->life < 8 && cam->life > 0;
-    ChunkVertex* vLegs  = (ChunkVertex*)guFrameAlloc(12 * sizeof(ChunkVertex));
-    ChunkVertex* vBox   = (ChunkVertex*)guFrameAlloc(36 * sizeof(ChunkVertex));
-    ChunkVertex* vFlash = wantFlash ? (ChunkVertex*)guFrameAlloc(6 * sizeof(ChunkVertex)) : 0;
+    ChunkVertex* vLegs  = (ChunkVertex*)g_renderer.FrameAlloc(12 * sizeof(ChunkVertex));
+    ChunkVertex* vBox   = (ChunkVertex*)g_renderer.FrameAlloc(36 * sizeof(ChunkVertex));
+    ChunkVertex* vFlash = wantFlash ? (ChunkVertex*)g_renderer.FrameAlloc(6 * sizeof(ChunkVertex)) : 0;
     if (!vLegs || !vBox) return;
 
     if (s_have) textureBindNoMip(&s_tex);
-    else        sceGuDisable(GU_TEXTURE_2D);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    sceGuDisable(GU_CULL_FACE);
+    else        g_renderer.StateSetTextureEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetFaceCull(false);
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 tr = { x - g_relBaseX, fy - g_relBaseY, z - g_relBaseZ };
-    sceGumTranslate(&tr);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 tr = { x - g_relBaseX, fy - g_relBaseY, z - g_relBaseZ };
+    g_renderer.MatrixTranslateV(&tr);
 
     {
         ChunkVertex* v = vLegs;
@@ -69,18 +67,16 @@ void TripodCameraRenderer::render(Entity* entity, float x, float y, float z,
         const float r = 0.45f;
         n = quad(v, n, c, -r,0,-r,  r,0,r,  r,1,r,  -r,1,-r,  48,16, 64,32);
         n = quad(v, n, c, -r,0,r,   r,0,-r, r,1,-r, -r,1,r,   48,16, 64,32);
-        sceGumDrawArray(GU_TRIANGLES,
-                        GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                        n, 0, v);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, v, Renderer::VERTEX_TYPE_PCT);
     }
 
     {
 
-        ScePspFVector3 piv = { 0.0f, 18.0f / 16.0f, 0.0f };
-        sceGumTranslate(&piv);
+        RenderVec3 piv = { 0.0f, 18.0f / 16.0f, 0.0f };
+        g_renderer.MatrixTranslateV(&piv);
     }
-    sceGumRotateY((180.0f - cam->yRot) * DEG2RAD);
-    sceGumRotateX(cam->xRot * 0.5f * DEG2RAD);
+    g_renderer.MatrixRotateY((180.0f - cam->yRot) * DEG2RAD);
+    g_renderer.MatrixRotateX(cam->xRot * 0.5f * DEG2RAD);
     {
         const float s = 1.0f / 16.0f;
         float x0 = -4*s, x1 = 4*s;
@@ -95,9 +91,7 @@ void TripodCameraRenderer::render(Entity* entity, float x, float y, float z,
         n = quad(v, n, c, x1,y0,z0, x1,y0,z1, x1,y1,z1, x1,y1,z0, 18,10, 28,18);
         n = quad(v, n, c, x0,y1,z0, x1,y1,z0, x1,y1,z1, x0,y1,z1, 10,0,  18,10);
         n = quad(v, n, c, x0,y0,z1, x1,y0,z1, x1,y0,z0, x0,y0,z0, 18,0,  26,10);
-        sceGumDrawArray(GU_TRIANGLES,
-                        GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                        n, 0, v);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, v, Renderer::VERTEX_TYPE_PCT);
 
         if (wantFlash && vFlash) {
             unsigned int fa = (unsigned int)(cam->life * 255 / 8);
@@ -106,13 +100,11 @@ void TripodCameraRenderer::render(Entity* entity, float x, float y, float z,
             ChunkVertex* fv = vFlash;
             const float fr = 0.55f;
             int fn = quad(fv, 0, fc, -fr,-fr,fz, fr,-fr,fz, fr,fr,fz, -fr,fr,fz, 48,0, 64,16);
-            sceGumDrawArray(GU_TRIANGLES,
-                            GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                            fn, 0, fv);
+            g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, fn, fv, Renderer::VERTEX_TYPE_PCT);
         }
     }
 
-    sceGumPopMatrix();
-    if (!s_have) sceGuEnable(GU_TEXTURE_2D);
-    sceGuEnable(GU_CULL_FACE);
+    g_renderer.MatrixPop();
+    if (!s_have) g_renderer.StateSetTextureEnable(true);
+    g_renderer.StateSetFaceCull(true);
 }

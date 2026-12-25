@@ -209,15 +209,30 @@ void place(Rail& r, bool hasSignal, bool first) {
 void railUpdateDir(World* w, int x, int y, int z, bool first) {
     Rail r = makeRail(w, x, y, z);
 
-    place(r, false, first);
+    place(r, worldHasNeighborSignal(w, x, y, z), first);
 }
 
-bool railSupportOk(World* w, int x, int y, int z) {
+int railCountPotentialConnections(World* w, int x, int y, int z) {
+    if (!isRail(worldBlock(w, x, y, z))) return 0;
+    const int D[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
+    int count = 0;
+    for (int i = 0; i < 4; i++) {
+        const int ax = x + D[i][0], az = z + D[i][1];
+        if (isRail(worldBlock(w, ax, y, az)) || isRail(worldBlock(w, ax, y + 1, az)) ||
+            isRail(worldBlock(w, ax, y - 1, az))) count++;
+    }
+    return count;
+}
+
+bool isTopSolidBlocking(World* w, int x, int y, int z) {
     unsigned char id = worldBlock(w, x, y, z);
     const Tile* t = Tile::tiles[id];
     if (!t) return false;
-    if (t->material->isSolid() && t->cube) return true;
+
+    if (t->material->blocksMotion() && !t->material->neverBuildable() && t->cube) return true;
     if (isStairs(id)) return (worldData(w, x, y, z) & STAIR_UPSIDEDOWN_BIT) != 0;
     if (isSlab(id))   return (worldData(w, x, y, z) & SLAB_TOP_SLOT_BIT) != 0;
+
+    if (id == BLOCK_TOPSNOW) return (worldData(w, x, y, z) & 7) == 7;
     return false;
 }

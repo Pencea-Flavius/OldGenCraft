@@ -4,21 +4,20 @@
 #include "world/level/chunk/chunk.h"
 #include "nbt/compound_tag.h"
 #include "nbt/list_tag.h"
-#include "world/level/tile/tile_gui_hooks.h"
 #include <stdlib.h>
 
 ChestTileEntity::ChestTileEntity()
-    : super(TE_CHEST),
-      container(CONTAINER_SIZE, 0, ContainerType::CONTAINER, false),
+    : super(TE_CHEST), Container(ContainerType::CONTAINER),
+      container(CONTAINER_SIZE, 0, ContainerType::CONTAINER, false), isBonusChest(false),
       pair(0), pairPending(false), pairX(0), pairZ(0),
-      openness(0.0f), oOpenness(0.0f), openCount(0),
-      openedBy(false), openCountdown(0) {
+      openness(0.0f), oOpenness(0.0f), openCount(0) {
     rendererId = TR_CHEST_RENDERER;
 }
 
 ChestTileEntity::~ChestTileEntity() {
     if (pair) {
         pair->pair = 0;
+        pair->modCount++;
         pair = 0;
     }
 }
@@ -31,9 +30,9 @@ static ChestTileEntity* ownerOf(ChestTileEntity* self, int& i) {
     return (m == self) ? self->pair : self;
 }
 
-ItemInstance* ChestTileEntity::getItem(int i) const {
+ItemInstance* ChestTileEntity::getItem(int i) {
     if (i < 0 || i >= getContainerSize()) return 0;
-    ChestTileEntity* o = ownerOf(const_cast<ChestTileEntity*>(this), i);
+    ChestTileEntity* o = ownerOf(this, i);
     return o->container.getItem(i);
 }
 
@@ -41,9 +40,32 @@ void ChestTileEntity::clearSlot(int i) {
     if (i < 0 || i >= getContainerSize()) return;
     ChestTileEntity* o = ownerOf(this, i);
     o->container.clearSlot(i);
+    setChanged();
+}
+
+void ChestTileEntity::setItem(int i, ItemInstance* item) {
+    if (i < 0 || i >= getContainerSize()) return;
+    ChestTileEntity* o = ownerOf(this, i);
+    o->container.setItem(i, item);
+    setChanged();
+}
+
+void ChestTileEntity::setChanged() {
+    modCount++;
+    if (pair) { pair->modCount++; pair->TileEntity::setChanged(); }
+    TileEntity::setChanged();
+}
+
+ItemInstance ChestTileEntity::removeItem(int i, int count) {
+    if (i < 0 || i >= getContainerSize()) return ItemInstance();
+    ChestTileEntity* o = ownerOf(this, i);
+    ItemInstance out = o->container.removeItem(i, count);
+    if (!out.isNull()) setChanged();
+    return out;
 }
 
 bool ChestTileEntity::add(ItemInstance& it) {
+    struct Changed { ChestTileEntity* c; ~Changed() { c->setChanged(); } } changed = { this };
     if (!pair) return container.add(it);
 
     ChestTileEntity* m = isMaster() ? this : pair;
@@ -64,6 +86,7 @@ bool ChestTileEntity::isMaster() const {
 
 void ChestTileEntity::pairWith(ChestTileEntity* other) {
     pair = other;
+    modCount++;
     pairPending = false;
     pairX = other->x; pairZ = other->z;
 }
@@ -71,7 +94,9 @@ void ChestTileEntity::pairWith(ChestTileEntity* other) {
 void ChestTileEntity::unpair() {
     if (!pair) return;
     pair->pair = 0;
+    pair->modCount++;
     pair = 0;
+    modCount++;
 }
 
 bool ChestTileEntity::canPairWith(TileEntity* te) const {
@@ -81,6 +106,7 @@ bool ChestTileEntity::canPairWith(TileEntity* te) const {
     const ChestTileEntity* other = (const ChestTileEntity*)te;
     if (other->pair) return false;
     if (!level) return false;
+    if (level->getTile(x, y, z) != level->getTile(te->x, te->y, te->z)) return false;
     int d = level->getData(x, y, z);
     if (d != level->getData(te->x, te->y, te->z)) return false;
     d = faceFromMcpe(d);
@@ -100,7 +126,9 @@ float ChestTileEntity::getModelOffsetX() const {
 void ChestTileEntity::resolvePendingPair() {
     if (!pairPending || pair || !level) return;
 
-    if (level->getTile(pairX, y, pairZ) != BLOCK_CHEST) { pairPending = false; return; }
+    if (!level->isLoadedAt((float)pairX, (float)pairZ)) return;
+
+    if (level->getTile(pairX, y, pairZ) != level->getTile(x, y, z)) { pairPending = false; return; }
     TileEntity* t = level->getTileEntity(pairX, y, pairZ);
     if (!t || t->type != TE_CHEST) return;
     ChestTileEntity* other = (ChestTileEntity*)t;
@@ -123,18 +151,21 @@ ChestTileEntity* ChestTileEntity::openStateOwner() {
     return (pair && !isMaster()) ? pair : this;
 }
 
-void ChestTileEntity::openBy() {
-    ChestTileEntity* m = openStateOwner();
-    if (m->openedBy) return;
-    m->openCountdown = OPEN_DELAY;
-    m->openedBy = true;
-    m->startOpen();
-}
-
-void ChestTileEntity::startOpen() { openStateOwner()->openCount++; }
+void ChestTileEntity::startOpen() { openStateOwner()->openCount++; viewersChanged(); }
 void ChestTileEntity::stopOpen()  {
     ChestTileEntity* m = openStateOwner();
     if (m->openCount > 0) m->openCount--;
+    viewersChanged();
+}
+
+void ChestTileEntity::viewersChanged() {
+    ChestTileEntity* half[2] = { this, pair };
+    for (int i = 0; i < 2; i++) {
+        ChestTileEntity* c = half[i];
+        if (!c || !c->level || c->level->getTile(c->x, c->y, c->z) != BLOCK_TRAPPED_CHEST) continue;
+        worldUpdateNeighborsAt(c->level->w, c->x, c->y, c->z, BLOCK_TRAPPED_CHEST);
+        worldUpdateNeighborsAt(c->level->w, c->x, c->y - 1, c->z, BLOCK_TRAPPED_CHEST);
+    }
 }
 
 int ChestTileEntity::stepOpenness() {
@@ -157,12 +188,6 @@ int ChestTileEntity::stepOpenness() {
 void ChestTileEntity::tick() {
     resolvePendingPair();
 
-    if (openedBy && --openCountdown <= 0) {
-        openedBy = false;
-        if (!chestGuiSuppressed()) guiOpenChest(this);
-        stopOpen();
-    }
-
     int snd = stepOpenness();
     if (snd && level) {
         float pitch = (rand() / (float)RAND_MAX) * 0.1f + 0.9f;
@@ -181,13 +206,12 @@ bool ChestTileEntity::save(CompoundTag* tag) {
         if (it && !it->isNull()) {
             CompoundTag* c = new CompoundTag();
             c->putByte("Slot", (char)i);
-            c->putShort("id", it->id);
-            c->putByte("Count", (char)it->count);
-            c->putShort("Damage", it->data);
+            it->save(c);
             items->add(c);
         }
     }
     tag->put("Items", items);
+    tag->putBoolean("bonus", isBonusChest);
 
     if (pair) {
         tag->putInt("pairx", pair->x);
@@ -199,15 +223,14 @@ bool ChestTileEntity::save(CompoundTag* tag) {
 void ChestTileEntity::load(CompoundTag* tag) {
     super::load(tag);
     container.clearInventory();
+    isBonusChest = tag->getBoolean("bonus");
     ListTag* items = tag->getList("Items");
     for (int i = 0; i < items->size(); i++) {
         CompoundTag* c = (CompoundTag*)items->get(i);
         if (!c) continue;
         int slot = (unsigned char)c->getByte("Slot");
         if (slot < 0 || slot >= CONTAINER_SIZE) continue;
-        ItemInstance stack(c->getShort("id"),
-                           (unsigned char)c->getByte("Count"),
-                           c->getShort("Damage"));
+        ItemInstance stack = ItemInstance::fromTag(c);
         container.setItem(slot, &stack);
     }
 

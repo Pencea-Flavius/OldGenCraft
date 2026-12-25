@@ -9,24 +9,18 @@ public:
     Cow(Level* level);
     virtual int  getEntityTypeId() const;
     virtual int  getMaxHealth() { return 10; }
-    virtual void dropDeathLoot();
-
-    virtual void aiStep();
+    virtual void dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel);
 
     virtual bool  useNewAi() { return true; }
     virtual bool  isFood(ItemInstance* item);
-    virtual Animal* getBreedOffspring(Animal* partner);
+    virtual AgableMob* getBreedOffspring(AgableMob* partner);
     virtual bool playerInteract();
 
-    bool canBeMilked() const { return milkedTicks > 20; }
-
     virtual const char* getAmbientSound() { return "mob.cow"; }
+    virtual const char* getStepSound()    { return "mob.cow.step"; }
     virtual const char* getHurtSound()    { return "mob.cowhurt"; }
     virtual const char* getDeathSound()   { return "mob.cowhurt"; }
     virtual float getSoundVolume() { return 0.4f; }
-
-private:
-    int milkedTicks;
 };
 
 #endif

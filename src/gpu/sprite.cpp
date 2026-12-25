@@ -1,9 +1,8 @@
+#include "render/render_manager.h"
 #include "gpu/sprite.h"
-#include "gpu/gu.h"
+#include <math.h>
 
 #include "gpu/texture.h"
-
-#include <pspgu.h>
 
 unsigned char g_uiAlpha = 255;
 
@@ -24,18 +23,16 @@ void spriteDraw(const Texture* tex,
                 unsigned int color) {
     (void)tex;
 
-    TexVertex* v = (TexVertex*)guFrameAllocPriority(2 * sizeof(TexVertex));
+    TexVertex* v = (TexVertex*)g_renderer.FrameAllocPriority(2 * sizeof(TexVertex));
     if (!v) return;
 
     const unsigned int c = uiAlphaApply(color);
     v[0].u = uvLo(sx, sw); v[0].v = uvLo(sy, sh);
-    v[0].color = c;     v[0].x = dx;      v[0].y = dy;      v[0].z = 0.0f;
+    v[0].color = c;     v[0].x = dx;      v[0].y = dy;      v[0].z = 0;
     v[1].u = uvHi(sx, sw); v[1].v = uvHi(sy, sh);
-    v[1].color = c;     v[1].x = dx + dw; v[1].y = dy + dh; v[1].z = 0.0f;
+    v[1].color = c;     v[1].x = dx + dw; v[1].y = dy + dh; v[1].z = 0;
 
-    sceGuDrawArray(GU_SPRITES,
-                   GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
-                   2, 0, v);
+    g_renderer.DrawVerticesScreen(Renderer::PRIMITIVE_TYPE_SPRITES, 2, v, Renderer::VERTEX_TYPE_PCT_2D);
 }
 
 void spriteDrawRot(const Texture* tex,
@@ -52,7 +49,7 @@ void spriteDrawRot(const Texture* tex,
     const float cu[4] = { u0, u1, u1, u0 };
     const float cv[4] = { v0, v0, v1, v1 };
 
-    TexVertex* v = (TexVertex*)guFrameAllocPriority(4 * sizeof(TexVertex));
+    TexVertex* v = (TexVertex*)g_renderer.FrameAllocPriority(4 * sizeof(TexVertex));
     if (!v) return;
     const unsigned int c = uiAlphaApply(color);
     for (int i = 0; i < 4; i++) {
@@ -62,9 +59,7 @@ void spriteDrawRot(const Texture* tex,
         v[i].y = oy + cx[i] * sn + cy[i] * cs;
         v[i].z = 0.0f;
     }
-    sceGuDrawArray(GU_TRIANGLE_FAN,
-                   GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
-                   4, 0, v);
+    g_renderer.DrawVerticesScreen(Renderer::PRIMITIVE_TYPE_TRIANGLE_FAN, 4, v, Renderer::VERTEX_TYPE_PCT_2D);
 }
 
 void spriteDrawFull(const Texture* tex, float dx, float dy, unsigned int color) {
@@ -74,11 +69,13 @@ void spriteDrawFull(const Texture* tex, float dx, float dy, unsigned int color) 
 
 void spriteDrawTiled(const Texture* tex,
                      float dx, float dy, float dw, float dh,
-                     float tileScreenPx, unsigned int color) {
-    sceGuTexWrap(GU_REPEAT, GU_REPEAT);
+                     float tileScreenPx, unsigned int color, float scrollY) {
+    g_renderer.StateSetTextureWrap(false);
 
     float sw = dw * ((float)tex->realW / tileScreenPx);
     float sh = dh * ((float)tex->realH / tileScreenPx);
-    spriteDraw(tex, dx, dy, dw, dh, 0.0f, 0.0f, sw, sh, color);
-    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+
+    float sy = fmodf(scrollY, tileScreenPx) * ((float)tex->realH / tileScreenPx);
+    spriteDraw(tex, dx, dy, dw, dh, 0.0f, sy, sw, sh, color);
+    g_renderer.StateSetTextureWrap(true);
 }

@@ -8,7 +8,7 @@
 class CompoundTag;
 class ItemInstance;
 
-class ChestTileEntity : public TileEntity {
+class ChestTileEntity : public TileEntity, public Container {
     typedef TileEntity super;
 public:
     static const int CONTAINER_SIZE = 27;
@@ -22,6 +22,8 @@ public:
 
     FillingContainer container;
 
+    bool isBonusChest;
+
     ChestTileEntity* pair;
 
     bool pairPending;
@@ -33,9 +35,17 @@ public:
     float getModelOffsetX() const;
 
     bool isMaster() const;
-    int  getContainerSize() const { return pair ? 2 * CONTAINER_SIZE : CONTAINER_SIZE; }
 
-    ItemInstance* getItem(int i) const;
+    int  getContainerSize() const { return pair ? 2 * CONTAINER_SIZE : CONTAINER_SIZE; }
+    int  getMaxStackSize() const  { return Container::LARGE_MAX_STACK_SIZE; }
+    ItemInstance* getItem(int i);
+    void          setItem(int i, ItemInstance* item);
+    ItemInstance  removeItem(int i, int count);
+
+    std::string   getName() const { return pair ? "Large Chest" : "Chest"; }
+    bool          stillValid(Player* player) { return TileEntity::stillValid(player); }
+    void          viewersChanged();
+    void          setChanged();
     void          clearSlot(int i);
     bool          add(ItemInstance& it);
 
@@ -47,17 +57,12 @@ public:
 
     ChestTileEntity* openStateOwner();
 
-    static const int OPEN_DELAY = 6;
-    void openBy();
     bool canOpen() const;
     bool _canOpenThis() const;
-    bool openedBy;
-    int  openCountdown;
 
     enum { LID_SOUND_NONE = 0, LID_SOUND_OPEN = 1, LID_SOUND_CLOSE = 2 };
     int stepOpenness();
 
-private:
     void resolvePendingPair();
 };
 

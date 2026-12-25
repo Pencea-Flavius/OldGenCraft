@@ -2,7 +2,10 @@
 #ifndef MCPSP_WORLD_CHUNK_H
 #define MCPSP_WORLD_CHUNK_H
 
+#include "world/level/dimension.h"
+#include "platform/platform.h"
 #include "world/level/tile/tile.h"
+#include <math.h>
 
 #define CHUNK_SX 16
 #define CHUNK_SZ 16
@@ -41,6 +44,8 @@ enum { BLOCK_AIR = 0,
        BLOCK_BRICKS = 45, BLOCK_TNT = 46, BLOCK_BOOKSHELF = 47,
        BLOCK_MOSSY_COBBLE = 48, BLOCK_OBSIDIAN = 49, BLOCK_TORCH = 50,
        BLOCK_FIRE = 51,
+
+       BLOCK_MOB_SPAWNER = 52,
        BLOCK_STAIRS_PLANKS = 53, BLOCK_CHEST = 54,
        BLOCK_ORE_DIAMOND = 56,
        BLOCK_DIAMOND_BLOCK = 57, BLOCK_CRAFTING_TABLE = 58,
@@ -54,6 +59,19 @@ enum { BLOCK_AIR = 0,
        BLOCK_RAIL = 66,
        BLOCK_STAIRS_COBBLESTONE = 67, BLOCK_WALL_SIGN = 68, BLOCK_DOOR_IRON = 71,
        BLOCK_ORE_REDSTONE = 73, BLOCK_ORE_REDSTONE_LIT = 74,
+       BLOCK_JUKEBOX = 84,
+
+       BLOCK_DISPENSER = 23, BLOCK_NOTEBLOCK = 25, BLOCK_DETECTOR_RAIL = 28,
+       BLOCK_PISTON_STICKY = 29, BLOCK_PISTON = 33, BLOCK_PISTON_HEAD = 34,
+       BLOCK_PISTON_MOVING = 36,
+       BLOCK_REDSTONE_WIRE = 55,
+       BLOCK_LEVER = 69,
+       BLOCK_PRESSURE_PLATE_STONE = 70, BLOCK_PRESSURE_PLATE_WOOD = 72,
+       BLOCK_REDSTONE_TORCH_OFF = 75, BLOCK_REDSTONE_TORCH_ON = 76,
+       BLOCK_BUTTON_STONE = 77, BLOCK_BUTTON_WOOD = 143,
+       BLOCK_REPEATER_OFF = 93, BLOCK_REPEATER_ON = 94,
+       BLOCK_REDSTONE_LAMP = 123, BLOCK_REDSTONE_LAMP_LIT = 124,
+       BLOCK_TRIPWIRE_HOOK = 131, BLOCK_TRIPWIRE = 132,
        BLOCK_TOPSNOW = 78,
        BLOCK_ICE = 79, BLOCK_SNOW_BLOCK = 80,
        BLOCK_CACTUS = 81,
@@ -66,15 +84,50 @@ enum { BLOCK_AIR = 0,
        BLOCK_TRAPDOOR = 96,
        BLOCK_STONE_BRICKS = 98,
 
+       BLOCK_MONSTER_EGG = 97,
+
        BLOCK_IRON_BARS = 101,
        BLOCK_GLASS_PANE = 102, BLOCK_MELON = 103, BLOCK_MELON_STEM = 105,
 
        BLOCK_PUMPKIN = 86, BLOCK_PUMPKIN_LIT = 91,
 
        BLOCK_PUMPKIN_STEM = 104,
+
+       BLOCK_VINE = 106,
+
+       BLOCK_COCOA = 127,
        BLOCK_FENCE_GATE = 107, BLOCK_STAIRS_BRICK = 108, BLOCK_STAIRS_STONE_BRICK = 109,
        BLOCK_NETHER_BRICK = 112, BLOCK_STAIRS_NETHER_BRICK = 114,
        BLOCK_STAIRS_SANDSTONE = 128,
+
+       BLOCK_HUGE_MUSHROOM_BROWN = 99, BLOCK_HUGE_MUSHROOM_RED = 100,
+
+       BLOCK_MYCELIUM = 110,
+
+       BLOCK_WATERLILY = 111,
+
+       BLOCK_ORE_EMERALD = 129,
+
+       BLOCK_SOUL_SAND = 88,
+
+       BLOCK_NETHER_FENCE = 113,
+
+       BLOCK_ORE_QUARTZ = 153,
+
+       BLOCK_NETHER_WART = 115,
+
+       BLOCK_ENCHANTMENT_TABLE = 116,
+
+       BLOCK_BREWING_STAND = 117,
+       BLOCK_CAULDRON = 118,
+
+       BLOCK_END_PORTAL = 119,
+       BLOCK_END_PORTAL_FRAME = 120,
+       BLOCK_END_STONE = 121,
+       BLOCK_DRAGON_EGG = 122,
+       BLOCK_ENDER_CHEST = 130,
+
+       BLOCK_PORTAL = 90,
 
        BLOCK_HAY_BLOCK = 170,
 
@@ -82,31 +135,44 @@ enum { BLOCK_AIR = 0,
 
        BLOCK_COAL_BLOCK = 173,
 
+       BLOCK_EMERALD_BLOCK = 133,
+
        BLOCK_BEETROOT = 244,
 
        BLOCK_STAIRS_SPRUCE = 134, BLOCK_STAIRS_BIRCH = 135, BLOCK_STAIRS_JUNGLE = 136,
 
+       BLOCK_BEACON = 138,
        BLOCK_COBBLE_WALL = 139,
 
+       BLOCK_FLOWER_POT = 140,
+
        BLOCK_CARROTS = 141, BLOCK_POTATOES = 142,
+
+       BLOCK_SKULL = 144,
+
+       BLOCK_ANVIL = 145,
        BLOCK_QUARTZ_BLOCK = 155,
        BLOCK_STAIRS_QUARTZ = 156,
 
-       BLOCK_WOOD_SLAB_DOUBLE = 157, BLOCK_WOOD_SLAB = 158,
+       BLOCK_ACTIVATOR_RAIL = 125, BLOCK_DROPPER = 126,
+       BLOCK_TRAPPED_CHEST = 146,
+       BLOCK_PRESSURE_PLATE_GOLD = 147, BLOCK_PRESSURE_PLATE_IRON = 148,
+       BLOCK_COMPARATOR = 149,
+       BLOCK_DAYLIGHT_SENSOR = 151,
+       BLOCK_REDSTONE_BLOCK = 152,
+       BLOCK_HOPPER = 154,
 
-       BLOCK_STONECUTTER = 245, BLOCK_GLOWING_OBSIDIAN = 246, BLOCK_NETHER_REACTOR = 247,
-
-       BLOCK_UPDATE1 = 248, BLOCK_UPDATE2 = 249 };
+       BLOCK_WOOD_SLAB_DOUBLE = 157, BLOCK_WOOD_SLAB = 158 };
 enum { WOOL_COLORS = 16 };
-
-static inline bool isUpdateBlock(unsigned char id) { return id == BLOCK_UPDATE1 || id == BLOCK_UPDATE2; }
 
 enum { STAIR_DIR_MASK = 3, STAIR_DIR_EAST=0, STAIR_DIR_WEST=1, STAIR_DIR_SOUTH=2, STAIR_DIR_NORTH=3,
        STAIR_UPSIDEDOWN_BIT = 4 };
 
 enum { SLAB_TOP_SLOT_BIT = 8 };
+
 enum { DSLAB_STONE = 0, DSLAB_SAND = 1, DSLAB_WOOD = 2, DSLAB_COBBLE = 3,
-       DSLAB_BRICK = 4, DSLAB_SMOOTHBRICK = 5, DSLAB_QUARTZ = 6, DSLAB_MAT_MASK = 7 };
+       DSLAB_BRICK = 4, DSLAB_SMOOTHBRICK = 5, DSLAB_NETHERBRICK = 6, DSLAB_QUARTZ = 7,
+       DSLAB_MAT_MASK = 7 };
 
 enum { LOG_OAK = 0, LOG_SPRUCE = 1, LOG_BIRCH = 2, LOG_JUNGLE = 3, LOG_TYPE_MASK = 3 };
 enum { LOG_AXIS_Y = 0, LOG_AXIS_X = 4, LOG_AXIS_Z = 8, LOG_AXIS_MASK = 0xC };
@@ -116,8 +182,22 @@ enum { PLANK_OAK = 0, PLANK_SPRUCE = 1, PLANK_BIRCH = 2, PLANK_JUNGLE = 3,
 enum { SS_DEFAULT = 0, SS_CHISELED = 1, SS_SMOOTH = 2 };
 
 enum { TG_DEAD_SHRUB = 0, TG_TALL_GRASS = 1, TG_FERN = 2 };
+
+enum { POT_EMPTY = 0, POT_FLOWER_RED = 1, POT_FLOWER_YELLOW = 2,
+       POT_SAPLING_DEFAULT = 3, POT_SAPLING_EVERGREEN = 4, POT_SAPLING_BIRCH = 5,
+       POT_SAPLING_JUNGLE = 6, POT_MUSHROOM_RED = 7, POT_MUSHROOM_BROWN = 8,
+       POT_CACTUS = 9, POT_DEAD_BUSH = 10, POT_FERN = 11 };
 enum { QZ_DEFAULT = 0, QZ_CHISELED = 1, QZ_PILLAR = 2 };
-enum { SB_NORMAL = 0, SB_MOSSY = 1, SB_CRACKED = 2 };
+enum { SB_NORMAL = 0, SB_MOSSY = 1, SB_CRACKED = 2, SB_CHISELED = 3 };
+
+enum { MONSTER_HOST_ROCK = 0, MONSTER_HOST_COBBLE = 1, MONSTER_HOST_STONEBRICK = 2 };
+static inline bool monsterEggIsHost(unsigned char id) {
+    return id == BLOCK_STONE || id == BLOCK_COBBLESTONE || id == BLOCK_STONE_BRICKS;
+}
+static inline int monsterEggDataForHost(unsigned char id) {
+    return id == BLOCK_COBBLESTONE ? MONSTER_HOST_COBBLE
+         : id == BLOCK_STONE_BRICKS ? MONSTER_HOST_STONEBRICK : MONSTER_HOST_ROCK;
+}
 
 enum { WALL_COBBLE = 0, WALL_MOSSY = 1 };
 
@@ -138,26 +218,44 @@ static inline bool isPane(unsigned char id)   { return id == BLOCK_GLASS_PANE ||
 
 static inline bool isCarpet(unsigned char id) { return id == BLOCK_CARPET; }
 
+static inline bool isWaterlily(unsigned char id) { return id == BLOCK_WATERLILY; }
+
 static inline bool isHayBlock(unsigned char id) { return id == BLOCK_HAY_BLOCK; }
 
 #define PANE_EDGE_COL 4
 #define PANE_EDGE_ROW 9
-static inline bool isFence(unsigned char id)  { return id == BLOCK_FENCE; }
+static inline bool isFence(unsigned char id)  { return id == BLOCK_FENCE || id == BLOCK_NETHER_FENCE; }
 static inline bool isWall(unsigned char id)   { return id == BLOCK_COBBLE_WALL; }
 static inline bool isFenceGate(unsigned char id){ return id == BLOCK_FENCE_GATE; }
 static inline bool isDoor(unsigned char id)   { return id == BLOCK_DOOR_WOOD || id == BLOCK_DOOR_IRON; }
 static inline bool isBed(unsigned char id)    { return id == BLOCK_BED; }
 static inline bool isTrapdoor(unsigned char id) { return id == BLOCK_TRAPDOOR; }
 static inline bool isLadder(unsigned char id) { return id == BLOCK_LADDER; }
+static inline bool isVine(unsigned char id)   { return id == BLOCK_VINE; }
+static inline bool isCocoa(unsigned char id)  { return id == BLOCK_COCOA; }
 
-static inline bool isRail(unsigned char id) { return id == BLOCK_RAIL || id == BLOCK_GOLDEN_RAIL; }
+enum { VINE_SOUTH = 1, VINE_WEST = 2, VINE_NORTH = 4, VINE_EAST = 8 };
 
-static inline bool railUsesDataBit(unsigned char id) { return id == BLOCK_GOLDEN_RAIL; }
+static inline int cocoaAge(unsigned char data) { return (data & 0xC) >> 2; }
+static inline int cocoaDir(unsigned char data) { return data & 3; }
+
+static inline bool isPressurePlate(unsigned char id) {
+    return id == BLOCK_PRESSURE_PLATE_STONE || id == BLOCK_PRESSURE_PLATE_WOOD ||
+           id == BLOCK_PRESSURE_PLATE_GOLD || id == BLOCK_PRESSURE_PLATE_IRON;
+}
+static inline bool isRail(unsigned char id) { return id == BLOCK_RAIL || id == BLOCK_GOLDEN_RAIL || id == BLOCK_DETECTOR_RAIL || id == BLOCK_ACTIVATOR_RAIL; }
+
+static inline bool railUsesDataBit(unsigned char id) { return id == BLOCK_GOLDEN_RAIL || id == BLOCK_DETECTOR_RAIL || id == BLOCK_ACTIVATOR_RAIL; }
 
 static inline int railDir(unsigned char id, unsigned char data) {
     return railUsesDataBit(id) ? (data & 7) : (data & 15);
 }
-static inline bool isTorch(unsigned char id)  { return id == BLOCK_TORCH; }
+
+static inline bool isDynRedstone(unsigned char id) {
+    return id == BLOCK_REDSTONE_WIRE || id == BLOCK_REDSTONE_TORCH_OFF || id == BLOCK_REDSTONE_TORCH_ON ||
+           id == BLOCK_REPEATER_OFF || id == BLOCK_REPEATER_ON || id == BLOCK_COMPARATOR;
+}
+static inline bool isTorch(unsigned char id)  { return id == BLOCK_TORCH || id == BLOCK_REDSTONE_TORCH_OFF || id == BLOCK_REDSTONE_TORCH_ON; }
 static inline bool isSign(unsigned char id)   { return id == BLOCK_SIGN || id == BLOCK_WALL_SIGN; }
 
 static inline bool isWaterId(unsigned char id) { return id == BLOCK_WATER || id == BLOCK_CALM_WATER; }
@@ -168,7 +266,7 @@ static inline bool nearBlocksView(unsigned char id) {
     return id != BLOCK_AIR && !isLiquidId(id);
 }
 
-static inline int liquidTickDelay(unsigned char id) { return isWaterId(id) ? 5 : 30; }
+static inline int liquidTickDelay(unsigned char id) { return isWaterId(id) ? 5 : dimUltraWarm() ? 10 : 30; }
 
 static inline float liquidTileHeight(int d) {
     if (d >= 8) d = 0;
@@ -185,8 +283,6 @@ static inline unsigned char calmOf(unsigned char id) {
 static inline unsigned char dynOf(unsigned char id) {
     return id == BLOCK_CALM_WATER ? BLOCK_WATER : id == BLOCK_CALM_LAVA ? BLOCK_LAVA : id;
 }
-
-static inline bool isHeavyTile(unsigned char id) { return id == BLOCK_SAND || id == BLOCK_GRAVEL; }
 
 static inline bool isReplaceable(unsigned char id) { return Tile::tiles[id]->replaceable; }
 
@@ -205,14 +301,13 @@ static inline bool autoJumpable(unsigned char id, unsigned char data) {
     if (isTrapdoor(id) || isSign(id))   return false;
     if (id == BLOCK_COBWEB)             return false;
     if (isCarpet(id))                   return false;
+
+    if (id == BLOCK_REPEATER_OFF || id == BLOCK_REPEATER_ON || id == BLOCK_COMPARATOR) return false;
     return true;
 }
 
-static inline bool isTrapdoorAttachable(unsigned char id) {
-    if (id == 0) return false;
-    if (isSolidBlocking(id) && isCubeShaped(id)) return true;
-    if (id == BLOCK_GLOWSTONE || isSlab(id) || isStairs(id)) return true;
-    return false;
+static inline bool vineAcceptableNeighbor(unsigned char id) {
+    return id != 0 && isCubeShaped(id) && isSolidPhys(id);
 }
 
 static inline int lightOpacity(unsigned char id) { return Tile::tiles[id]->lightBlock; }
@@ -223,8 +318,10 @@ static inline unsigned char rotFaceMask(unsigned char id) { return Tile::tiles[i
 extern unsigned int g_brightColor[16];
 extern float g_brightRamp[16];
 
-#define BRIGHT_GAMMA_MAX 0.6f
+#define BRIGHT_GAMMA_MAX 1.0f
 extern float g_brightGamma;
+
+extern float g_nightVision;
 
 static inline float brightGammaApply(float b, float gamma) {
     if (gamma <= 0.0f) return b;
@@ -235,7 +332,7 @@ static inline float brightGammaApply(float b, float gamma) {
 
 void chunkInitBrightRamp(void);
 
-#define ENTITY_LIGHT_FLOOR     0.35f
+#define ENTITY_LIGHT_FLOOR     0.0f
 #define TILE_ENTITY_LIGHT_FLOOR 0.4f
 static inline unsigned int brightColorFloored(int raw, float floorB) {
     if (raw < 0)  raw = 0;
@@ -260,19 +357,30 @@ static inline unsigned char stemFruit(unsigned char id) {
     return id == BLOCK_PUMPKIN_STEM ? BLOCK_PUMPKIN : BLOCK_MELON;
 }
 
+static inline bool isRowsShaped(unsigned char id) { return isCropTile(id) || id == BLOCK_NETHER_WART; }
 static inline bool isCrossShaped(unsigned char id) {
     return id == BLOCK_FLOWER || id == BLOCK_ROSE ||
            id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED ||
            id == BLOCK_REEDS || id == BLOCK_SAPLING ||
-           isCropTile(id) || isStemTile(id) ||
+           isRowsShaped(id) || isStemTile(id) ||
            id == BLOCK_TALLGRASS ||
            id == BLOCK_COBWEB;
 }
+
+#ifdef PLATFORM_PC
+static inline bool isOneSidedPlant(unsigned char) { return false; }
+#else
+static inline bool isOneSidedPlant(unsigned char id) { return id == BLOCK_TALLGRASS || isRowsShaped(id); }
+#endif
 
 static inline bool isLeaf(unsigned char id) { return id == BLOCK_LEAVES; }
 static inline bool isLog(unsigned char id) { return id == BLOCK_LOG; }
 static inline bool isWool(unsigned char id) { return id == BLOCK_WOOL; }
 static inline bool isGlass(unsigned char id) { return id == BLOCK_GLASS; }
+
+static inline bool isCutoutCube(unsigned char id) {
+    return id == BLOCK_CACTUS || isGlass(id) || id == BLOCK_MOB_SPAWNER;
+}
 
 enum { LEAF_TYPE_MASK = 3, LEAF_OAK = 0, LEAF_SPRUCE = 1, LEAF_BIRCH = 2,
        LEAF_JUNGLE = 3,
@@ -280,7 +388,7 @@ enum { LEAF_TYPE_MASK = 3, LEAF_OAK = 0, LEAF_SPRUCE = 1, LEAF_BIRCH = 2,
 
 static inline bool isOpaque(unsigned char id) { return Tile::tiles[id]->opaque; }
 
-static inline bool connectsFence(unsigned char nb) { return isFence(nb) || isFenceGate(nb) || isOpaque(nb); }
+static inline bool connectsFence(unsigned char self, unsigned char nb) { return nb == self || isFenceGate(nb) || isOpaque(nb); }
 
 static inline bool connectsWall(unsigned char nb) {
     return isWall(nb) || isFenceGate(nb) || Tile::tiles[nb]->wallConnect;
@@ -296,10 +404,58 @@ static inline unsigned int mulColor(unsigned int a, unsigned int b) {
     unsigned int r = div255(((a)       & 0xFF) * ((b)       & 0xFF));
     unsigned int g = div255(((a >> 8)  & 0xFF) * ((b >> 8)  & 0xFF));
     unsigned int bl= div255(((a >> 16) & 0xFF) * ((b >> 16) & 0xFF));
-    return 0xFF000000u | (bl << 16) | (g << 8) | r;
+    unsigned int al= div255((a >> 24) * (b >> 24));
+    return (al << 24) | (bl << 16) | (g << 8) | r;
+}
+
+#define LIGHT_KEY_LIT 0xFF
+extern unsigned int g_brightColor[16];
+static inline unsigned int lightKeyColor(int key) {
+    return key == LIGHT_KEY_LIT ? g_brightColor[15] : (((unsigned int)key << 24) | 0x00FFFFFFu);
+}
+
+static inline int lightKeyEmit(int key, int emit) {
+    return (key & 15) < emit ? ((key & 0xF0) | emit) : key;
+}
+
+extern signed char g_keyNormal[256][3];
+
+static inline void lightKeyNormal(float rampSky, float rampBlock, float floorB, signed char out[3]) {
+    const float s = rampSky - floorB, bl = rampBlock - floorB, top = 1.0f - floorB;
+    float a = (s + bl) * 0.5f, b = bl * 0.5f;
+    if (s + bl > top) {
+        const float night = 0.1f, dark = s * night + bl;
+        a = top * 0.5f;
+        b = ((dark < top ? dark : top) - top * night) / (1.0f - night) * 0.5f;
+    }
+    const float c2 = 1.0f - a * a - b * b;
+    const float c = c2 > 0.0f ? sqrtf(c2) : 0.0f;
+    out[0] = (signed char)(b * 127.0f + 0.5f);
+    out[1] = (signed char)(a * 127.0f + 0.5f);
+    out[2] = (signed char)(c * 127.0f + 0.5f);
+}
+
+struct ChunkVertex;
+
+static inline unsigned short color8888To5650(unsigned int c) {
+    unsigned int r = div255((c & 0xFF) * 31u + 127u);
+    unsigned int g = div255(((c >> 8) & 0xFF) * 63u + 127u);
+    unsigned int b = div255(((c >> 16) & 0xFF) * 31u + 127u);
+    return (unsigned short)(r | (g << 5) | (b << 11));
+}
+static inline unsigned int color5650To8888(unsigned short c) {
+    unsigned int r = c & 31, g = (c >> 5) & 63, b = c >> 11;
+    r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
+    return 0xFF000000u | (b << 16) | (g << 8) | r;
 }
 
 #define TILE_UV (1.0f / 16.0f)
+
+#ifdef PLATFORM_PC
+#define UV_INSET(d) (TILE_UV / 256.0f)
+#else
+#define UV_INSET(d) (TILE_UV / (d))
+#endif
 
 enum { F_LEFT, F_RIGHT, F_DOWN, F_TOP, F_BACK, F_FORWARD };
 
@@ -340,12 +496,37 @@ struct ChunkVertex {
 
 int emitLiquid(const World* w, int gx, int y, int gz, unsigned char id, ChunkVertex* out, int n);
 
+int boxBoundaryMask(float x0, float y0, float z0, float x1, float y1, float z1);
+
+extern int g_meshFixedTex;
+
+enum { MESH_BLOCK_SHAPE_MAX = 384 };
+int meshBlockShape(const World* w, int x, int y, int z, ChunkVertex* out);
+
+enum { MESH_FLIP_NONE = 0, MESH_FLIP_CW = 1, MESH_FLIP_CCW = 2, MESH_FLIP_180 = 3 };
+extern int g_meshUvFlip[6];
+
+extern float g_meshUvInset;
 int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
                    float x0, float y0, float z0, float x1, float y1, float z1,
                    int boundaryMask, int hiddenFaces, ChunkVertex* out, int n, bool fixUV = true,
-                   bool fullTileUV = false, int edgeFaceMask = 0);
+                   bool fullTileUV = false, int edgeFaceMask = 0, float yShift = 0.0f);
 int emitSlab(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
+
+int emitEnchantTable(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                     ChunkVertex* out, int n, bool inWorld);
+int emitAnvil(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+              ChunkVertex* out, int n, bool inWorld);
+
+int emitEgg(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+            ChunkVertex* out, int n);
+
+int emitPortalFrame(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                    ChunkVertex* out, int n, bool inWorld);
 int emitCarpet(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
+int emitWaterlily(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
+
+int emitPortal(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
 int emitStairs(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
 
 int emitPane(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
@@ -355,12 +536,26 @@ int emitDoor(const World* w, int gx, int y, int gz, unsigned char id, unsigned c
 int emitTrapdoor(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
 int emitFenceGate(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
 int emitCake(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
+
+int emitCauldron(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                 ChunkVertex* out, int n, unsigned int bright);
+int emitBrewingStand(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                     ChunkVertex* out, int n, unsigned int bright);
+
+int emitFlowerPot(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                  ChunkVertex* out, int n, unsigned int bright);
 int emitTorch(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
+
+extern const int REDSTONE_MAX_VERTS;
+int emitRedstone(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                 ChunkVertex* out, int n, unsigned int bright);
 int emitBed(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n);
 int emitMelonStem(const World* w, ChunkVertex* out, int n, int gx, int y, int gz, unsigned char id, unsigned char data, unsigned int bright);
 
-int emitCross(ChunkVertex* out, int n, int gx, int y, int gz, unsigned char id, unsigned char data, unsigned int bright, bool jitter = true);
-int emitCropRows(ChunkVertex* out, int n, int gx, int y, int gz, unsigned char id, unsigned char data, unsigned int bright);
+int emitCross(ChunkVertex* out, int n, int gx, int y, int gz, unsigned char id, unsigned char data, unsigned int bright, bool jitter = true, const World* w = 0, bool twoSided = true);
+
+unsigned int biomeTint(const World* w, unsigned char id, unsigned char data, int f, int x, int z, unsigned int tint);
+int emitCropRows(ChunkVertex* out, int n, int gx, int y, int gz, unsigned char id, unsigned char data, unsigned int bright, bool twoSided = true);
 
 #define POS_ENC 256
 #define POS_MODEL_SCALE (32768.0f / POS_ENC)
@@ -368,6 +563,23 @@ int emitCropRows(ChunkVertex* out, int n, int gx, int y, int gz, unsigned char i
 extern float g_relBaseX, g_relBaseY, g_relBaseZ;
 
 extern int g_chunkDrawQuarter;
+
+extern float g_skyDarkenF;
+void chunkLightBegin(bool flash);
+void chunkLightEnd(void);
+void chunkLightQuarter(int q);
+
+struct LitVertex { float u, v; unsigned int color; signed char nx, ny, nz, npad; float x, y, z; };
+void meshToLit(LitVertex* d, const ChunkVertex* src, int n);
+void meshDrawLitRaw(const LitVertex* v, int n, bool flash);
+void meshDrawLit(const ChunkVertex* v, int n, bool flash);
+
+void lightSkyTerm(bool flash, float out[3]);
+unsigned int lightKeyRGB(int key, float floorMin);
+
+static inline unsigned int lightRGBLuma(unsigned int c) {
+    return ((c & 0xFF) * 77u + ((c >> 8) & 0xFF) * 150u + ((c >> 16) & 0xFF) * 29u) >> 8;
+}
 static inline short posQ(float v) { return (short)(v * POS_ENC + (v < 0 ? -0.5f : 0.5f)); }
 
 static inline short uvQ(float t) {
@@ -379,11 +591,31 @@ static inline short uvQ(float t) {
 
 struct DrawVertex {
     short u, v;
-    unsigned int color;
-    short x, y, z, w;
+    unsigned short color;
+    signed char nx, ny, nz, npad;
+    short x, y, z;
 };
+static_assert(sizeof(DrawVertex) == 16, "the GE stride and the mesh budget both assume 16 bytes");
 
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+
+static inline int quadVerts(int triVerts) { return triVerts / 6 * 4; }
+static inline const DrawVertex& chunkTriVert(const DrawVertex* vb, int i) {
+    static const unsigned char corner[6] = { 0, 1, 2, 2, 3, 0 };
+    return vb[i / 6 * 4 + corner[i % 6]];
+}
+#else
+static inline int quadVerts(int triVerts) { return triVerts; }
+static inline const DrawVertex& chunkTriVert(const DrawVertex* vb, int i) { return vb[i]; }
+#endif
+
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#include "render/gx/chunk_facing.h"
+#endif
 struct ChunkSection {
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+    ChunkFacing face[3];
+#endif
     DrawVertex*  mesh;
     int          vertexCount;
     DrawVertex*  water;
@@ -395,6 +627,8 @@ struct ChunkSection {
     int          noMipCount;
 
     int          noMipLavaStart;
+
+    int          noMipPlantStart;
 
     int          ox, oy, oz;
     float        by0, by1;
@@ -410,6 +644,14 @@ struct ChunkSection {
     bool          skyLit;
 
     unsigned short gen;
+
+    unsigned short shapeGen;
+
+    int          meshCap, waterCap, leavesCap, noMipCap;
+
+    mutable unsigned int drawFrame;
+
+    unsigned int oomFrame;
 };
 
 struct ChunkMesh {
@@ -418,16 +660,18 @@ struct ChunkMesh {
     float        cx, cz;
 
     bool         drawn;
+
+    bool         allHidden;
 };
 
 bool worldColumnDrawn(const World* w, float x, float z);
 
-int meshPass(const World* w, int ox, int oz, int y0, int y1, ChunkVertex* out, int layer, int cap = 0x7fffffff, bool leavesOpaque = true, bool leavesCull = true, int* nLava = 0);
+int meshPass(const World* w, int ox, int oz, int y0, int y1, ChunkVertex* out, int layer, int cap = 0x7fffffff, bool leavesOpaque = true, bool leavesCull = true, int* nLava = 0, int* nPlant = 0);
 
 int meshSection(const World* w, int ox, int oz, int y0, int y1,
                 ChunkVertex* out0, ChunkVertex* out1, ChunkVertex* out2, ChunkVertex* out3,
                 int cap0, int cap1, int cap2, int cap3, int* n0, int* n1, int* n2, int* n3,
-                int* nLava, bool leavesOpaque, bool leavesCull);
+                int* nLava, bool leavesOpaque, bool leavesCull, int* nPlant = 0);
 
 DrawVertex* chunkPack(const ChunkVertex* src, int n, int ox, int oy, int oz,
                       float* ylo = 0, float* yhi = 0);
@@ -440,18 +684,55 @@ bool sectionCannotEmit(const World* w, int ox, int oz, int si);
 
 void chunkBuildSection(ChunkMesh* c, const World* w, int si);
 
+void chunkMeshWorkerStart();
+void chunkMeshWorkerStop();
+bool chunkMeshAsyncOn();
+void chunkMeshAsyncSetWanted(bool on);
+bool chunkMeshAsyncIdle();
+bool chunkMeshAsyncPins(int cx, int cz);
+
+bool chunkMeshAsyncBuilding(const ChunkMesh* c, int si);
+void chunkMeshAsyncDispatch(ChunkMesh* c, const World* w, int si);
+int  chunkMeshAsyncCollect(const World* w);
+
 void chunkMeshHeapProbe();
 
+bool chunkMeshHeapLow();
+bool chunkMeshHeapTight();
+
+extern bool g_meshEditBuild;
+
+#ifdef PLATFORM_PC
+#define SEAM_OVERSCALE_OPAQUE 1.0f
+#define SEAM_OVERSCALE_TRANS  1.0f
+#else
 #define SEAM_OVERSCALE_OPAQUE (32768.0f / 32753.0f)
 #define SEAM_OVERSCALE_TRANS  (32768.0f / 32763.0f)
+#endif
 
 void chunkSetModelOrigin(int ox, int oy, int oz, float scaleMul);
 void chunkDrawSection(const ChunkSection* s);
 void chunkDrawWaterSection(const ChunkSection* s);
 void chunkDrawLeavesSection(const ChunkSection* s);
 
-enum { NOMIP_ALL = 0, NOMIP_NO_LAVA = 1, NOMIP_LAVA = 2 };
+enum { NOMIP_ALL = 0, NOMIP_NO_LAVA = 1, NOMIP_LAVA = 2, NOMIP_PLANTS = 3 };
 void chunkDrawNoMipSection(const ChunkSection* s, int part = NOMIP_ALL);
 void chunkFreeMesh(ChunkMesh* c);
+
+void chunkRetireMesh(ChunkMesh* c);
+
+void chunkSectionFreeLayers(ChunkSection* s);
+void chunkMeshFree(void* p);
+void chunkMeshPoolInit(void* mem, unsigned bytes);
+unsigned chunkMeshPoolBytes();
+unsigned chunkMeshPoolLargest();
+void chunkMeshPoolForget();
+unsigned chunkMeshPoolWant();
+
+bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n);
+
+static inline unsigned int chunkSectionBytes(const ChunkSection* s) {
+    return (unsigned int)(s->meshCap + s->waterCap + s->leavesCap + s->noMipCap) * (unsigned int)sizeof(DrawVertex);
+}
 
 #endif

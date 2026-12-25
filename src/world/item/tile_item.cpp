@@ -1,3 +1,4 @@
+#include "client/achievements.h"
 #include "world/inventory/inventory.h"
 #include "world/item/tile_item.h"
 #include "world/item/item_instance.h"
@@ -19,9 +20,10 @@ bool placeTileResolved(World* w, int nx, int ny, int nz, int tileId, int data, P
     if (!worldSetBlockAndData(w, nx, ny, nz, (unsigned char)tileId, (unsigned char)data)) return false;
     Tile* tile = Tile::tiles[tileId & 0xFF];
     tile->setPlacedBy(w, nx, ny, nz, placer);
+
     const SoundType& s = g_tileSounds[tile->soundType];
-    if (s.stepSound)
-        g_level.playSound(nx + 0.5f, ny + 0.5f, nz + 0.5f, s.stepSound,
+    if (s.placeSound)
+        g_level.playSound(nx + 0.5f, ny + 0.5f, nz + 0.5f, s.placeSound,
                           (s.volume + 1.0f) / 2.0f, s.pitch * 0.8f);
     worldNotifyNeighborsChanged(w, nx, ny, nz);
     worldUpdateLights(w);
@@ -33,9 +35,19 @@ bool TileItem::useOn(ItemInstance* item, Player* player, World* world, int x, in
                      float clickX, float clickY, float clickZ) {
     if (!item || item->isNull()) return false;
 
+    const bool onSnow = worldBlock(world, x, y, z) == BLOCK_TOPSNOW;
+    const int layers = onSnow ? worldData(world, x, y, z) & 7 : 0;
+    if (onSnow && tileId == BLOCK_TOPSNOW && layers < 7) {
+
+        if (!g_level.isUnobstructed(AABB(x, y, z, x + 1, y + (layers + 1) * 0.125f, z + 1))) return false;
+        if (!placeTileResolved(world, x, y, z, tileId, layers + 1, player)) return false;
+        if (player) player->inventory->consumeSelected();
+        return true;
+    }
+
     int nx = x, ny = y, nz = z;
 
-    if (!isReplaceable(worldBlock(world, x, y, z))) {
+    if (!isReplaceable(worldBlock(world, x, y, z)) || layers) {
         nx += kFaceNeighbor[face][0];
         ny += kFaceNeighbor[face][1];
         nz += kFaceNeighbor[face][2];
@@ -49,6 +61,7 @@ bool TileItem::useOn(ItemInstance* item, Player* player, World* world, int x, in
 
     if (!tileMayPlace(world, (unsigned char)tileId, nx, ny, nz, face, data)) return false;
     if (!placeTileResolved(world, nx, ny, nz, tileId, data, player)) return false;
+    if (tileId == BLOCK_FLOWER_POT) achievementsOnPlaced(item->id);
 
     if (player) player->inventory->consumeSelected();
     return true;
@@ -61,6 +74,7 @@ bool SlabItem::mergeAt(ItemInstance* item, Player* player, World* w, int x, int 
     if (!tileUnobstructedAt(w, (unsigned char)doubleId, x, y, z))
         return true;
     if (worldSetBlockAndData(w, x, y, z, (unsigned char)doubleId, (unsigned char)slabType)) {
+
         const SoundType& snd = g_tileSounds[dbl->soundType];
         if (snd.stepSound)
             g_level.playSound(x + 0.5f, y + 0.5f, z + 0.5f, snd.stepSound,
@@ -107,17 +121,17 @@ static int placementQuadrant(Player* p) {
     return ((int)floorf(yaw * 4.0f / 360.0f + 0.5f)) & 3;
 }
 
-static void doorPlace(World* w, int x, int y, int z, int dir, short tileId) {
+void doorPlaceTiles(World* w, int x, int y, int z, int dir, short tileId) {
     int xra = 0, zra = 0;
     if (dir == 0) zra = +1;
     if (dir == 1) xra = -1;
     if (dir == 2) zra = -1;
     if (dir == 3) xra = +1;
 
-    int solidLeft  = (isSolidPhys(worldBlock(w, x - xra, y, z - zra))     ? 1 : 0)
-                   + (isSolidPhys(worldBlock(w, x - xra, y + 1, z - zra)) ? 1 : 0);
-    int solidRight = (isSolidPhys(worldBlock(w, x + xra, y, z + zra))     ? 1 : 0)
-                   + (isSolidPhys(worldBlock(w, x + xra, y + 1, z + zra)) ? 1 : 0);
+    int solidLeft  = (isOpaque(worldBlock(w, x - xra, y, z - zra))     ? 1 : 0)
+                   + (isOpaque(worldBlock(w, x - xra, y + 1, z - zra)) ? 1 : 0);
+    int solidRight = (isOpaque(worldBlock(w, x + xra, y, z + zra))     ? 1 : 0)
+                   + (isOpaque(worldBlock(w, x + xra, y + 1, z + zra)) ? 1 : 0);
     bool doorLeft  = (worldBlock(w, x - xra, y, z - zra) == tileId)
                   || (worldBlock(w, x - xra, y + 1, z - zra) == tileId);
     bool doorRight = (worldBlock(w, x + xra, y, z + zra) == tileId)
@@ -129,10 +143,14 @@ static void doorPlace(World* w, int x, int y, int z, int dir, short tileId) {
 
     worldSetBlockAndData(w, x, y, z, (unsigned char)tileId, (unsigned char)dir);
     worldSetBlockAndData(w, x, y + 1, z, (unsigned char)tileId, (unsigned char)(8 | (flip ? 1 : 0)));
+}
+
+static void doorPlace(World* w, int x, int y, int z, int dir, short tileId) {
+    doorPlaceTiles(w, x, y, z, dir, tileId);
 
     const SoundType& snd = g_tileSounds[Tile::tiles[tileId & 0xFF]->soundType];
-    if (snd.stepSound)
-        g_level.playSound(x + 0.5f, y + 0.5f, z + 0.5f, snd.stepSound,
+    if (snd.placeSound)
+        g_level.playSound(x + 0.5f, y + 0.5f, z + 0.5f, snd.placeSound,
                           (snd.volume + 1.0f) / 2.0f, snd.pitch * 0.8f);
 
     worldNotifyNeighborsChanged(w, x, y, z);
@@ -206,10 +224,40 @@ bool FlintAndSteelItem::useOn(ItemInstance*, Player* player, World* w, int x, in
     if (worldBlock(w, fx, fy, fz) == BLOCK_AIR && fireMayPlace(w, fx, fy, fz)) {
         firePlace(w, fx, fy, fz);
 
+        if (worldBlock(w, fx, fy, fz) == BLOCK_PORTAL) achievementAward(ACH_IN_TO_THE_NETHER);
+
         g_level.playSound(fx + 0.5f, fy + 0.5f, fz + 0.5f, "fire.ignite", 1.0f,
                           (rand() / (float)RAND_MAX) * 0.4f + 0.8f);
     }
 
     if (player) player->inventory->hurtSelected(1);
+    return true;
+}
+
+bool FireChargeItem::useOn(ItemInstance*, Player* player, World* w, int x, int y, int z, int face,
+                           float, float, float) {
+    x += kFaceNeighbor[face][0];
+    y += kFaceNeighbor[face][1];
+    z += kFaceNeighbor[face][2];
+    if (worldBlock(w, x, y, z) == BLOCK_AIR) {
+        g_level.playSound(x + 0.5f, y + 0.5f, z + 0.5f, "fire.ignite", 1.0f,
+                          (rand() / (float)RAND_MAX) * 0.4f + 0.8f);
+        if (fireMayPlace(w, x, y, z)) firePlace(w, x, y, z);
+    }
+    if (player) player->inventory->consumeSelected();
+    return true;
+}
+
+unsigned short TileItem::getUseDescriptionId(const ItemInstance*) const {
+    return id < 256 ? Tile::tiles[tileId]->getUseDescriptionId() : useDescriptionId;
+}
+
+bool WaterLilyItem::useOn(ItemInstance* item, Player* player, World* world, int x, int y, int z, int,
+                          float, float, float) {
+    if (!item || item->isNull()) return false;
+    if (!isWaterId(worldBlock(world, x, y, z)) || worldData(world, x, y, z) != 0) return false;
+    if (worldBlock(world, x, y + 1, z) != BLOCK_AIR) return false;
+    if (!placeTileResolved(world, x, y + 1, z, tileId, 0, player)) return false;
+    if (player) player->inventory->consumeSelected();
     return true;
 }

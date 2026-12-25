@@ -3,9 +3,16 @@
 #include "world/entity/mob.h"
 #include "world/entity/local_player.h"
 #include "world/level/level.h"
+#include "world/entity/entity_types.h"
 
 LookAtPlayerGoal::LookAtPlayerGoal(Mob* mob, float maxDistance, float startChance)
-:   mob(mob), maxDistance(maxDistance), startChance(startChance),
+:   mob(mob), lookAtType(EntityTypes::IdLocalPlayer), maxDistance(maxDistance), startChance(startChance),
+    targetId(0), ticksLeft(0) {
+    setRequiredControlFlags(CONTROL_LOOK);
+}
+
+LookAtPlayerGoal::LookAtPlayerGoal(Mob* mob, int lookAtType, float maxDistance, float startChance)
+:   mob(mob), lookAtType(lookAtType), maxDistance(maxDistance), startChance(startChance),
     targetId(0), ticksLeft(0) {
     setRequiredControlFlags(CONTROL_LOOK);
 }
@@ -16,8 +23,10 @@ Entity* LookAtPlayerGoal::target() const {
 
 bool LookAtPlayerGoal::canUse() {
     if (Entity::sharedRandom.nextFloat() >= startChance) return false;
-    LocalPlayer* p = mob->level->getNearestPlayer(mob, maxDistance);
-    targetId = p ? p->entityId : 0;
+    Entity* t;
+    if (lookAtType == EntityTypes::IdLocalPlayer) t = mob->level->getNearestPlayer(mob, maxDistance);
+    else t = mob->level->getClosestEntityOfClass(lookAtType, mob->bb.grow(maxDistance, 3, maxDistance), mob);
+    targetId = t ? t->entityId : 0;
     return targetId != 0;
 }
 

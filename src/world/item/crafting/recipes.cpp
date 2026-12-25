@@ -2,6 +2,7 @@
 #include "world/item/crafting/recipes.h"
 #include "world/item/item.h"
 #include "world/item/bucket_item.h"
+#include "world/item/dye_powder_item.h"
 #include <cstring>
 
  Recipes* Recipes::instance = nullptr;
@@ -16,7 +17,7 @@ Recipes::~Recipes() {
 }
 
 enum { SLAB_STONE = 0, SLAB_SAND = 1, SLAB_WOOD = 2, SLAB_COBBLE = 3,
-       SLAB_BRICK = 4, SLAB_SMOOTHBRICK = 5, SLAB_QUARTZ = 6 };
+       SLAB_BRICK = 4, SLAB_SMOOTHBRICK = 5, SLAB_NETHERBRICK = 6, SLAB_QUARTZ = 7 };
 enum { SANDSTONE_PLAIN = 0, SANDSTONE_HEIROGLYPHS = 1, SANDSTONE_SMOOTHSIDE = 2 };
 enum { COAL_CHARCOAL = 1 };
 
@@ -103,6 +104,15 @@ Recipes::Recipes() {
                         "# X",
                         " #X", { ITEM('X', ITEM_STRING), ITEM('#', ITEM_STICK) });
 
+        addShapedRecipe(ItemInstance(ITEM_FISHING_ROD, 1, 0),
+                        "  #",
+                        " #X",
+                        "# X", { ITEM('#', ITEM_STICK), ITEM('X', ITEM_STRING) });
+
+        addShapedRecipe(ItemInstance(ITEM_CARROT_ON_A_STICK, 1, 0),
+                        "# ",
+                        " X", { ITEM('#', ITEM_FISHING_ROD), ITEM('X', ITEM_CARROT) });
+
         addShapedRecipe(ItemInstance(ITEM_ARROW, 4, 0),
                         "X",
                         "#",
@@ -116,17 +126,18 @@ Recipes::Recipes() {
     }
 
     {
-        struct { short block; short item; short itemAux; } map[6] = {
+        struct { short block; short item; short itemAux; } map[] = {
             { BLOCK_GOLD_BLOCK,    ITEM_GOLD_INGOT, 0 },
             { BLOCK_IRON_BLOCK,    ITEM_IRON_INGOT, 0 },
             { BLOCK_DIAMOND_BLOCK, ITEM_DIAMOND,    0 },
-            { BLOCK_LAPIS_BLOCK,   ITEM_BONEMEAL,   DYE_BLUE },
+            { BLOCK_EMERALD_BLOCK, ITEM_EMERALD,    0 },
+            { BLOCK_LAPIS_BLOCK,   ITEM_DYE_POWDER,   DyePowderItem::BLUE },
 
             { BLOCK_HAY_BLOCK,     ITEM_WHEAT,      0 },
 
             { BLOCK_COAL_BLOCK,    ITEM_COAL,       0 },
         };
-        for (int i = 0; i < 6; ++i) {
+        for (unsigned i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
             addShapedRecipe(ItemInstance(map[i].block, 1, 0),
                             "###",
                             "###",
@@ -155,15 +166,61 @@ Recipes::Recipes() {
         { ItemInstance(BLOCK_PUMPKIN, 1, 0), ItemInstance(ITEM_SUGAR, 1, 0),
           ItemInstance(ITEM_EGG, 1, 0) });
 
-    addShapedRecipe(ItemInstance(ITEM_BEETROOT_SOUP, 1, 0),
-                    "BB",
-                    "BB",
-                    "#", { ITEM('B', ITEM_BEETROOT), ITEM('#', ITEM_BOWL) });
+    addShapelessRecipe(ItemInstance(ITEM_BEETROOT_SOUP, 1, 0),
+        { ItemInstance(ITEM_BEETROOT, 1, 0), ItemInstance(ITEM_BEETROOT, 1, 0),
+          ItemInstance(ITEM_BEETROOT, 1, 0), ItemInstance(ITEM_BEETROOT, 1, 0),
+          ItemInstance(ITEM_BEETROOT, 1, 0), ItemInstance(ITEM_BEETROOT, 1, 0),
+          ItemInstance(ITEM_BOWL, 1, 0) });
+
+    addShapedRecipe(ItemInstance(ITEM_GOLDEN_APPLE, 1, 0),
+                    "###",
+                    "#X#",
+                    "###", { ITEM('#', ITEM_GOLD_NUGGET), ITEM('X', ITEM_APPLE) });
+    addShapedRecipe(ItemInstance(ITEM_GOLDEN_APPLE, 1, 1),
+                    "###",
+                    "#X#",
+                    "###", { TILE('#', BLOCK_GOLD_BLOCK), ITEM('X', ITEM_APPLE) });
+
+    addShapedRecipe(ItemInstance(ITEM_COOKIE, 8, 0),
+                    "#X#", { INST('X', ITEM_DYE_POWDER, DyePowderItem::BROWN), ITEM('#', ITEM_WHEAT) });
+
+    addShapedRecipe(ItemInstance(ITEM_GOLDEN_CARROT, 1, 0),
+                    "###",
+                    "#X#",
+                    "###", { ITEM('#', ITEM_GOLD_NUGGET), ITEM('X', ITEM_CARROT) });
+    addShapelessRecipe(ItemInstance(ITEM_FERMENTED_SPIDER_EYE, 1, 0),
+        { ItemInstance(ITEM_SPIDER_EYE, 1, 0), ItemInstance(BLOCK_MUSHROOM_BROWN, 1, 0), ItemInstance(ITEM_SUGAR, 1, 0) });
+
+    addShapelessRecipe(ItemInstance(ITEM_SPECKLED_MELON, 1, 0),
+        { ItemInstance(ITEM_MELON, 1, 0), ItemInstance(ITEM_GOLD_NUGGET, 1, 0) });
+    addShapelessRecipe(ItemInstance(ITEM_BLAZE_POWDER, 2, 0),
+        { ItemInstance(ITEM_BLAZE_ROD, 1, 0) });
+    addShapelessRecipe(ItemInstance(ITEM_MAGMA_CREAM, 1, 0),
+        { ItemInstance(ITEM_BLAZE_POWDER, 1, 0), ItemInstance(ITEM_SLIMEBALL, 1, 0) });
+
+    addShapedRecipe(ItemInstance(ITEM_GLASS_BOTTLE, 3, 0),
+                    "# #",
+                    " # ", { TILE('#', BLOCK_GLASS) });
+    addShapedRecipe(ItemInstance(ITEM_CAULDRON, 1, 0),
+                    "# #",
+                    "# #",
+                    "###", { ITEM('#', ITEM_IRON_INGOT) });
+    addShapedRecipe(ItemInstance(ITEM_BREWING_STAND, 1, 0),
+                    " B ",
+                    "###", { TILE('#', BLOCK_COBBLESTONE), ITEM('B', ITEM_BLAZE_ROD) });
+
+    addShapelessRecipe(ItemInstance(ITEM_EYE_OF_ENDER, 1, 0),
+        { ItemInstance(ITEM_ENDER_PEARL, 1, 0), ItemInstance(ITEM_BLAZE_POWDER, 1, 0) });
 
     addShapedRecipe(ItemInstance(BLOCK_CHEST, 1, 0),
                     "###",
                     "# #",
                     "###", { TILE('#', BLOCK_PLANKS) });
+
+    addShapedRecipe(ItemInstance(BLOCK_ENDER_CHEST, 1, 0),
+                    "###",
+                    "#E#",
+                    "###", { TILE('#', BLOCK_OBSIDIAN), ITEM('E', ITEM_EYE_OF_ENDER) });
 
     addShapedRecipe(ItemInstance(BLOCK_FURNACE, 1, 0),
                     "###",
@@ -174,13 +231,12 @@ Recipes::Recipes() {
                     "##",
                     "##", { TILE('#', BLOCK_PLANKS) });
 
-    addShapedRecipe(ItemInstance(BLOCK_STONECUTTER, 1, 0),
-                    "##",
-                    "##", { TILE('#', BLOCK_COBBLESTONE) });
-
     addShapedRecipe(ItemInstance(BLOCK_COBBLE_WALL, 6, WALL_COBBLE),
                     "###",
                     "###", { TILE('#', BLOCK_COBBLESTONE) });
+    addShapedRecipe(ItemInstance(BLOCK_COBBLE_WALL, 6, WALL_MOSSY),
+                    "###",
+                    "###", { TILE('#', BLOCK_MOSSY_COBBLE) });
 
     addShapedRecipe(ItemInstance(BLOCK_SANDSTONE, 1, 0),
                     "##",
@@ -247,71 +303,75 @@ Recipes::Recipes() {
     }
 
     for (int i = 0; i < 16; ++i) {
-        if (i == DYE_WHITE) continue;
+        if (i == DyePowderItem::WHITE) continue;
         addShapelessRecipe(ItemInstance(BLOCK_WOOL, 1, clothData(i)),
-            { ItemInstance(ITEM_BONEMEAL, 1, (short)i), ItemInstance(BLOCK_WOOL, 1, 0) });
+            { ItemInstance(ITEM_DYE_POWDER, 1, (short)i), ItemInstance(BLOCK_WOOL, 1, 0) });
     }
 
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_YELLOW),
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::YELLOW),
         { ItemInstance(BLOCK_FLOWER, 1, 0) });
 
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_RED),
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::RED),
         { ItemInstance(BLOCK_ROSE, 1, 0) });
 
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_RED),
-        { ItemInstance(ITEM_BEETROOT, 1, 0) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 3, DYE_WHITE),
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 3, DyePowderItem::WHITE),
         { ItemInstance(ITEM_BONE, 1, 0) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_PINK),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_RED), ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_ORANGE),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_RED), ItemInstance(ITEM_BONEMEAL, 1, DYE_YELLOW) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_LIME),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_GREEN), ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_GRAY),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLACK), ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_SILVER),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_GRAY), ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::PINK),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::RED), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::ORANGE),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::RED), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::YELLOW) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::LIME),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::GREEN), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::GRAY),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLACK), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::SILVER),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::GRAY), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
 
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 3, DYE_SILVER),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLACK), ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE),
-          ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_BROWN),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLACK), ItemInstance(ITEM_BONEMEAL, 1, DYE_ORANGE) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 3, DYE_BROWN),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLACK), ItemInstance(ITEM_BONEMEAL, 1, DYE_RED),
-          ItemInstance(ITEM_BONEMEAL, 1, DYE_YELLOW) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_LIGHT_BLUE),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLUE), ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_CYAN),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLUE), ItemInstance(ITEM_BONEMEAL, 1, DYE_GREEN) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_PURPLE),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLUE), ItemInstance(ITEM_BONEMEAL, 1, DYE_RED) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 2, DYE_MAGENTA),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_PURPLE), ItemInstance(ITEM_BONEMEAL, 1, DYE_PINK) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 3, DYE_MAGENTA),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLUE), ItemInstance(ITEM_BONEMEAL, 1, DYE_RED),
-          ItemInstance(ITEM_BONEMEAL, 1, DYE_PINK) });
-    addShapelessRecipe(ItemInstance(ITEM_BONEMEAL, 4, DYE_MAGENTA),
-        { ItemInstance(ITEM_BONEMEAL, 1, DYE_BLUE), ItemInstance(ITEM_BONEMEAL, 1, DYE_RED),
-          ItemInstance(ITEM_BONEMEAL, 1, DYE_RED),  ItemInstance(ITEM_BONEMEAL, 1, DYE_WHITE) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 3, DyePowderItem::SILVER),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLACK), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE),
+          ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
+
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::LIGHT_BLUE),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLUE), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::CYAN),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLUE), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::GREEN) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::PURPLE),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLUE), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::RED) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 2, DyePowderItem::MAGENTA),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::PURPLE), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::PINK) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 3, DyePowderItem::MAGENTA),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLUE), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::RED),
+          ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::PINK) });
+    addShapelessRecipe(ItemInstance(ITEM_DYE_POWDER, 4, DyePowderItem::MAGENTA),
+        { ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLUE), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::RED),
+          ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::RED),  ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::WHITE) });
 
     addShapedRecipe(ItemInstance(ITEM_PAPER, 3, 0),
                     "###", { ITEM('#', ITEM_REEDS) });
 
-    addShapedRecipe(ItemInstance(ITEM_BOOK, 1, 0),
-                    "#",
-                    "#",
-                    "#", { ITEM('#', ITEM_PAPER) });
+    addShapelessRecipe(ItemInstance(ITEM_BOOK, 1, 0),
+        { ItemInstance(ITEM_PAPER, 1, 0), ItemInstance(ITEM_PAPER, 1, 0),
+          ItemInstance(ITEM_PAPER, 1, 0), ItemInstance(ITEM_LEATHER, 1, 0) });
 
     addShapedRecipe(ItemInstance(BLOCK_FENCE, 2, 0),
                     "###",
                     "###", { ITEM('#', ITEM_STICK) });
 
+    addShapedRecipe(ItemInstance(BLOCK_NETHER_FENCE, 6, 0),
+                    "###",
+                    "###", { TILE('#', BLOCK_NETHER_BRICK) });
+
     addShapedRecipe(ItemInstance(BLOCK_FENCE_GATE, 1, 0),
                     "#W#",
                     "#W#", { ITEM('#', ITEM_STICK), TILE('W', BLOCK_PLANKS) });
 
+    addShapelessRecipe(ItemInstance(ITEM_WRITABLE_BOOK, 1, 0),
+        { ItemInstance(ITEM_BOOK, 1, 0), ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLACK), ItemInstance(ITEM_FEATHER, 1, 0) });
+
+    addShapedRecipe(ItemInstance(ITEM_FIREWORKS, 1, 0),
+                    "P", "G", { ITEM('P', ITEM_PAPER), ITEM('G', ITEM_GUNPOWDER) });
+    addShapedRecipe(ItemInstance(ITEM_FIREWORKS_CHARGE, 1, 0),
+                    "G", "D", " ", { ITEM('G', ITEM_GUNPOWDER), INST('D', ITEM_DYE_POWDER, Recipe::ANY_AUX_VALUE) });
     addShapedRecipe(ItemInstance(BLOCK_BOOKSHELF, 1, 0),
                     "###",
                     "XXX",
@@ -320,6 +380,9 @@ Recipes::Recipes() {
     addShapedRecipe(ItemInstance(BLOCK_SNOW_BLOCK, 1, 0),
                     "##",
                     "##", { ITEM('#', ITEM_SNOWBALL) });
+
+    addShapedRecipe(ItemInstance(BLOCK_TOPSNOW, 6, 0),
+                    "###", { TILE('#', BLOCK_SNOW_BLOCK) });
 
     addShapedRecipe(ItemInstance(BLOCK_CLAY, 1, 0),
                     "##",
@@ -361,10 +424,13 @@ Recipes::Recipes() {
     addShapedRecipe(ItemInstance(BLOCK_SLAB, 6, SLAB_SMOOTHBRICK),
                     "###", { TILE('#', BLOCK_STONE_BRICKS) });
 
+    addShapedRecipe(ItemInstance(BLOCK_SLAB, 6, SLAB_NETHERBRICK),
+                    "###", { TILE('#', BLOCK_NETHER_BRICK) });
+
     addShapedRecipe(ItemInstance(BLOCK_SLAB, 6, SLAB_QUARTZ),
                     "###", { TILE('#', BLOCK_QUARTZ_BLOCK) });
 
-    addShapedRecipe(ItemInstance(BLOCK_LADDER, 2, 0),
+    addShapedRecipe(ItemInstance(BLOCK_LADDER, 3, 0),
                     "# #",
                     "###",
                     "# #", { ITEM('#', ITEM_STICK) });
@@ -374,11 +440,16 @@ Recipes::Recipes() {
                     "##",
                     "##", { TILE('#', BLOCK_PLANKS) });
 
+    addShapedRecipe(ItemInstance(ITEM_DOOR_IRON_ITEM, 1, 0),
+                    "##",
+                    "##",
+                    "##", { ITEM('#', ITEM_IRON_INGOT) });
+
     addShapedRecipe(ItemInstance(BLOCK_TRAPDOOR, 2, 0),
                     "###",
                     "###", { TILE('#', BLOCK_PLANKS) });
 
-    addShapedRecipe(ItemInstance(ITEM_SIGN, 1, 0),
+    addShapedRecipe(ItemInstance(ITEM_SIGN, 3, 0),
                     "###",
                     "###",
                     " X ", { TILE('#', BLOCK_PLANKS), ITEM('X', ITEM_STICK) });
@@ -439,15 +510,136 @@ Recipes::Recipes() {
                     "# #",
                     "###", { ITEM('#', ITEM_IRON_INGOT) });
 
+    addShapedRecipe(ItemInstance(BLOCK_LEVER, 1, 0),
+                    "X",
+                    "#", { TILE('#', BLOCK_COBBLESTONE), ITEM('X', ITEM_STICK) });
+    addShapedRecipe(ItemInstance(BLOCK_REDSTONE_TORCH_ON, 1, 0),
+                    "X",
+                    "#", { ITEM('#', ITEM_STICK), ITEM('X', ITEM_REDSTONE) });
+    addShapedRecipe(ItemInstance(ITEM_REPEATER, 1, 0),
+                    "#X#",
+                    "III", { TILE('#', BLOCK_REDSTONE_TORCH_ON), ITEM('X', ITEM_REDSTONE),
+                             TILE('I', BLOCK_STONE) });
+    addShapedRecipe(ItemInstance(BLOCK_BUTTON_STONE, 1, 0),
+                    "#", { TILE('#', BLOCK_STONE) });
+    addShapedRecipe(ItemInstance(BLOCK_BUTTON_WOOD, 1, 0),
+                    "#", { TILE('#', BLOCK_PLANKS) });
+    addShapedRecipe(ItemInstance(BLOCK_PRESSURE_PLATE_WOOD, 1, 0),
+                    "##", { TILE('#', BLOCK_PLANKS) });
+    addShapedRecipe(ItemInstance(BLOCK_PRESSURE_PLATE_STONE, 1, 0),
+                    "##", { TILE('#', BLOCK_STONE) });
+    addShapedRecipe(ItemInstance(BLOCK_DETECTOR_RAIL, 6, 0),
+                    "X X",
+                    "X#X",
+                    "XRX", { ITEM('X', ITEM_IRON_INGOT), ITEM('R', ITEM_REDSTONE),
+                             TILE('#', BLOCK_PRESSURE_PLATE_STONE) });
+    addShapedRecipe(ItemInstance(BLOCK_DISPENSER, 1, 0),
+                    "###",
+                    "#X#",
+                    "#R#", { TILE('#', BLOCK_COBBLESTONE), ITEM('X', ITEM_BOW), ITEM('R', ITEM_REDSTONE) });
+    addShapedRecipe(ItemInstance(BLOCK_PISTON, 1, 0),
+                    "TTT",
+                    "#X#",
+                    "#R#", { TILE('#', BLOCK_COBBLESTONE), ITEM('X', ITEM_IRON_INGOT),
+                             ITEM('R', ITEM_REDSTONE), TILE('T', BLOCK_PLANKS) });
+    addShapedRecipe(ItemInstance(BLOCK_PISTON_STICKY, 1, 0),
+                    "S",
+                    "P", { ITEM('S', ITEM_SLIMEBALL), TILE('P', BLOCK_PISTON) });
+    addShapedRecipe(ItemInstance(BLOCK_TRIPWIRE_HOOK, 2, 0),
+                    "I",
+                    "S",
+                    "#", { TILE('#', BLOCK_PLANKS), ITEM('S', ITEM_STICK), ITEM('I', ITEM_IRON_INGOT) });
+    addShapedRecipe(ItemInstance(BLOCK_NOTEBLOCK, 1, 0),
+                    "###",
+                    "#X#",
+                    "###", { TILE('#', BLOCK_PLANKS), ITEM('X', ITEM_REDSTONE) });
+
+    addShapedRecipe(ItemInstance(BLOCK_JUKEBOX, 1, 0),
+                    "###",
+                    "#X#",
+                    "###", { TILE('#', BLOCK_PLANKS), ITEM('X', ITEM_DIAMOND) });
+    addShapedRecipe(ItemInstance(BLOCK_REDSTONE_LAMP, 1, 0),
+                    " R ",
+                    "RGR",
+                    " R ", { ITEM('R', ITEM_REDSTONE), TILE('G', BLOCK_GLOWSTONE) });
+
+    addShapedRecipe(ItemInstance(BLOCK_TRAPPED_CHEST, 1, 0),
+                    "#-", { TILE('#', BLOCK_CHEST), TILE('-', BLOCK_TRIPWIRE_HOOK) });
+    addShapedRecipe(ItemInstance(BLOCK_ACTIVATOR_RAIL, 6, 0),
+                    "XSX",
+                    "X#X",
+                    "XSX", { ITEM('X', ITEM_IRON_INGOT), ITEM('S', ITEM_STICK), TILE('#', BLOCK_REDSTONE_TORCH_ON) });
+    addShapedRecipe(ItemInstance(ITEM_COMPARATOR, 1, 0),
+                    " # ",
+                    "#X#",
+                    "III", { TILE('#', BLOCK_REDSTONE_TORCH_ON), ITEM('X', ITEM_NETHER_QUARTZ), TILE('I', BLOCK_STONE) });
+    addShapedRecipe(ItemInstance(BLOCK_PRESSURE_PLATE_GOLD, 1, 0),
+                    "##", { ITEM('#', ITEM_GOLD_INGOT) });
+    addShapedRecipe(ItemInstance(BLOCK_PRESSURE_PLATE_IRON, 1, 0),
+                    "##", { ITEM('#', ITEM_IRON_INGOT) });
+    addShapedRecipe(ItemInstance(BLOCK_DAYLIGHT_SENSOR, 1, 0),
+                    "GGG",
+                    "QQQ",
+                    "WWW", { TILE('G', BLOCK_GLASS), ITEM('Q', ITEM_NETHER_QUARTZ), TILE('W', BLOCK_WOOD_SLAB) });
+    addShapedRecipe(ItemInstance(BLOCK_HOPPER, 1, 0),
+                    "I I",
+                    "ICI",
+                    " I ", { ITEM('I', ITEM_IRON_INGOT), TILE('C', BLOCK_CHEST) });
+    addShapedRecipe(ItemInstance(BLOCK_BEACON, 1, 0),
+                    "GGG",
+                    "GSG",
+                    "OOO", { TILE('G', BLOCK_GLASS), ITEM('S', ITEM_NETHER_STAR), TILE('O', BLOCK_OBSIDIAN) });
+    addShapedRecipe(ItemInstance(BLOCK_DROPPER, 1, 0),
+                    "###",
+                    "# #",
+                    "#R#", { TILE('#', BLOCK_COBBLESTONE), ITEM('R', ITEM_REDSTONE) });
+    addShapedRecipe(ItemInstance(BLOCK_REDSTONE_BLOCK, 1, 0),
+                    "###",
+                    "###",
+                    "###", { ITEM('#', ITEM_REDSTONE) });
+    addShapedRecipe(ItemInstance(ITEM_REDSTONE, 9, 0),
+                    "#", { TILE('#', BLOCK_REDSTONE_BLOCK) });
+
+    addShapedRecipe(ItemInstance(ITEM_MINECART_CHEST, 1, 0),
+                    "A",
+                    "B", { TILE('A', BLOCK_CHEST), ITEM('B', ITEM_MINECART) });
+
+    addShapedRecipe(ItemInstance(ITEM_MINECART_FURNACE, 1, 0),
+                    "A",
+                    "B", { TILE('A', BLOCK_FURNACE), ITEM('B', ITEM_MINECART) });
+
+    addShapedRecipe(ItemInstance(ITEM_MINECART_TNT, 1, 0),
+                    "A",
+                    "B", { TILE('A', BLOCK_TNT), ITEM('B', ITEM_MINECART) });
+    addShapedRecipe(ItemInstance(ITEM_MINECART_HOPPER, 1, 0),
+                    "A",
+                    "B", { TILE('A', BLOCK_HOPPER), ITEM('B', ITEM_MINECART) });
+
+    addShapedRecipe(ItemInstance(ITEM_BOAT, 1, 0),
+                    "# #",
+                    "###", { TILE('#', BLOCK_PLANKS) });
+
     addShapedRecipe(ItemInstance(ITEM_CLOCK, 1, 0),
                     " # ",
                     "#X#",
                     " # ", { ITEM('#', ITEM_GOLD_INGOT), ITEM('X', ITEM_REDSTONE) });
 
+    addShapelessRecipe(ItemInstance(ITEM_FIRE_CHARGE, 3, 0),
+        { ItemInstance(ITEM_GUNPOWDER, 1, 0), ItemInstance(ITEM_BLAZE_POWDER, 1, 0),
+          ItemInstance(ITEM_COAL, 1, 0) });
+    addShapelessRecipe(ItemInstance(ITEM_FIRE_CHARGE, 3, 0),
+        { ItemInstance(ITEM_GUNPOWDER, 1, 0), ItemInstance(ITEM_BLAZE_POWDER, 1, 0),
+          ItemInstance(ITEM_COAL, 1, COAL_CHARCOAL) });
+
     addShapedRecipe(ItemInstance(ITEM_COMPASS, 1, 0),
                     " # ",
                     "#X#",
                     " # ", { ITEM('#', ITEM_IRON_INGOT), ITEM('X', ITEM_REDSTONE) });
+
+    addShapedRecipe(ItemInstance(ITEM_MAP, 1, 0),
+                    "###",
+                    "#X#",
+                    "###", { ITEM('#', ITEM_PAPER), ITEM('X', ITEM_COMPASS) });
 
     addShapedRecipe(ItemInstance(ITEM_BREAD, 1, 0),
                     "###", { ITEM('#', ITEM_WHEAT) });
@@ -497,16 +689,36 @@ Recipes::Recipes() {
                     "#X#",
                     "###", { ITEM('#', ITEM_STICK), TILE('X', BLOCK_WOOL) });
 
+    addShapedRecipe(ItemInstance(ITEM_ITEM_FRAME, 1, 0),
+                    "###",
+                    "#X#",
+                    "###", { ITEM('#', ITEM_STICK), ITEM('X', ITEM_LEATHER) });
+
+    addShapedRecipe(ItemInstance(ITEM_GOLD_INGOT, 1, 0),
+                    "###",
+                    "###",
+                    "###", { ITEM('#', ITEM_GOLD_NUGGET) });
+    addShapedRecipe(ItemInstance(ITEM_GOLD_NUGGET, 9, 0),
+                    "#", { ITEM('#', ITEM_GOLD_INGOT) });
+
+    addShapedRecipe(ItemInstance(ITEM_FLOWER_POT, 1, 0),
+                    "# #",
+                    " # ", { ITEM('#', ITEM_BRICK) });
+
     addShapedRecipe(ItemInstance(ITEM_BED_ITEM, 1, 0),
                     "###",
                     "XXX", { TILE('#', BLOCK_WOOL), TILE('X', BLOCK_PLANKS) });
 
+    addShapedRecipe(ItemInstance(BLOCK_ENCHANTMENT_TABLE, 1, 0),
+                    " B ",
+                    "D#D",
+                    "###", { TILE('#', BLOCK_OBSIDIAN), ITEM('B', ITEM_BOOK), ITEM('D', ITEM_DIAMOND) });
+    addShapedRecipe(ItemInstance(BLOCK_ANVIL, 1, 0),
+                    "III",
+                    " i ",
+                    "iii", { TILE('I', BLOCK_IRON_BLOCK), ITEM('i', ITEM_IRON_INGOT) });
+
     addShapedRecipe(ItemInstance(BLOCK_IRON_BARS, 16, 0),
                     "###",
                     "###", { ITEM('#', ITEM_IRON_INGOT) });
-
-    addShapedRecipe(ItemInstance(BLOCK_NETHER_REACTOR, 1, 0),
-                    "X#X",
-                    "X#X",
-                    "X#X", { ITEM('#', ITEM_DIAMOND), ITEM('X', ITEM_IRON_INGOT) });
 }

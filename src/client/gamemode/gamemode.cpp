@@ -1,4 +1,6 @@
+#include "platform/sys.h"
 #include "client/gamemode/gamemode.h"
+#include "world/food/food_constants.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
 #include "client/player/player.h"
@@ -8,18 +10,29 @@
 #include "world/entity/tripod_camera.h"
 #include "client/player/player_state.h"
 #include "world/level/world.h"
+#include "world/level/dimension.h"
+#include "world/level/game_options.h"
+#include "client/achievements.h"
 #include "world/level/tile/material.h"
 #include "world/level/level.h"
 #include "world/entity/entity.h"
 #include "world/entity/arrow.h"
+#include "world/item/armor_item.h"
 #include "world/entity/throwable.h"
 #include "world/entity/animal/pig.h"
 #include "world/entity/animal/sheep.h"
 #include "world/entity/animal/cow.h"
+#include "world/entity/animal/wolf.h"
+#include "world/entity/animal/ozelot.h"
+#include "world/entity/animal/mushroom_cow.h"
 #include "world/item/bucket_item.h"
+#include "world/item/potion_item.h"
 #include "world/entity/entity_types.h"
+#include "world/entity/minecart.h"
 #include "world/entity/animal/animal.h"
 #include "world/item/item.h"
+#include "world/item/record_item.h"
+#include "world/item/crafting/recipes.h"
 #include "world/item/tile_item.h"
 #include "world/item/food_item.h"
 #include "world/item/bow_item.h"
@@ -28,12 +41,13 @@
 #include "world/level/tile/entity/chest_tile_entity.h"
 #include "world/item/crafting/recipe.h"
 #include "world/level/tile/entity/furnace_tile_entity.h"
-#include "world/level/tile/entity/reactor_tile_entity.h"
 #include "world/level/tile/fire.h"
 #include "world/entity/item_entity.h"
 #include "platform/time.h"
 #include <cstring>
 #include "client/gamemode/click_repeat.h"
+#include "client/gui/game_hints.h"
+#include "world/level/levelgen/tutorial_rules.h"
 
 static Mob* nearbyTripodCamera() {
     if (!g_level.player) return 0;
@@ -62,40 +76,18 @@ static int countTripodCameras() {
     return n;
 }
 
-static bool tileNeedsTool(unsigned char id, unsigned char ) {
-    return !materialOf(id).isAlwaysDestroyable();
-}
-
 MiningState g_mining = { false, 0, 0, 0, 0.0f };
 int g_useItemDelay = 0;
 
 void playerDropSelected(bool all) {
-    if (!g_level.player || g_level.player->inventory->isCreative()) return;
+    if (!g_level.player) return;
     ItemInstance* held = g_level.player->inventory->getSelected();
     if (!held || held->isNull()) return;
 
     ItemInstance piece = g_level.player->inventory->removeSelected(all ? held->count : 1);
     if (piece.isNull()) return;
 
-    LocalPlayer* p = g_level.player;
-    const float D2R = 3.14159265f / 180.0f;
-    float cy = cosf(p->yRot * D2R), sy = sinf(p->yRot * D2R);
-    float cp = cosf(p->xRot * D2R), sp = sinf(p->xRot * D2R);
-
-    const float pow = 0.3f;
-
-    ItemEntity* e = new ItemEntity(&g_level, p->x, p->y - 0.3f, p->z, piece);
-    e->xd = -cp * sy * pow;
-    e->yd = sp * pow + 0.1f;
-    e->zd = cp * cy * pow;
-
-    float dir = (rand() / (float)RAND_MAX) * 6.2831853f;
-    float j = 0.02f * (rand() / (float)RAND_MAX);
-    e->xd += cosf(dir) * j;
-    e->zd += sinf(dir) * j;
-    e->yd += ((rand() / (float)RAND_MAX) - (rand() / (float)RAND_MAX)) * 0.1f;
-    e->throwTime = 20 * 2;
-    g_level.addEntity(e);
+    g_level.player->drop(new ItemInstance(piece));
     soundPlay("random.pop", 0.3f, 1.0f);
 
     itemHandItemUsed();
@@ -103,10 +95,10 @@ void playerDropSelected(bool all) {
 
 #include "client/renderer/particle.h"
 #include <cmath>
-#include <pspkernel.h>
 #include <cstdio>
 #include <cstdlib>
-#include <pspctrl.h>
+#include "platform/input.h"
+#include "util/prof.h"
 
 extern World g_world;
 extern Level g_level;
@@ -125,11 +117,21 @@ static void playTileBreakSound(int tileId, int x, int y, int z) {
     playTileSoundAt(s.breakSound, s, x, y, z);
 }
 
+struct PickAim { float yRot, xRot; };
+static inline PickAim playerPickAim() {
+    PickAim a = { g_level.player->yRot, g_level.player->xRot };
+#if defined(PLATFORM_ANDROID)
+    inputTouchPick(&a.yRot, &a.xRot);
+#endif
+    return a;
+}
+
 static Entity* pickEntityOnViewRay(float range, float maxT, bool mobsOnly) {
     if (!g_level.player) return 0;
     const float DEG2RAD = 3.14159265f / 180.0f;
-    float cy = cosf(g_level.player->yRot * DEG2RAD), sy = sinf(g_level.player->yRot * DEG2RAD);
-    float cp = cosf(g_level.player->xRot * DEG2RAD), sp = sinf(g_level.player->xRot * DEG2RAD);
+    const PickAim aim = playerPickAim();
+    float cy = cosf(aim.yRot * DEG2RAD), sy = sinf(aim.yRot * DEG2RAD);
+    float cp = cosf(aim.xRot * DEG2RAD), sp = sinf(aim.xRot * DEG2RAD);
     float dx = -cp * sy, dy = sp, dz = cp * cy;
 
     float px = g_level.player->x, py = g_level.player->y, pz = g_level.player->z;
@@ -144,18 +146,34 @@ static Entity* pickEntityOnViewRay(float range, float maxT, bool mobsOnly) {
         Entity* e = candidates[i];
         if (mobsOnly ? !e->isMob() : !e->isPickable()) continue;
         float t;
-        if (e->bb.clip(px, py, pz, dx, dy, dz, range, t) && t < bestT) {
+
+        const float rr = e->getPickRadius();
+        if (e->bb.grow(rr, rr, rr).clip(px, py, pz, dx, dy, dz, range, t) && t < bestT) {
             bestT = t; best = e;
         }
     }
     return best;
 }
 
+static float blockDistOnViewRay(float range) {
+    Player* p = g_level.player;
+    BlockHit bh = worldPick(&g_world, p->x, p->y, p->z, playerPickAim().yRot, playerPickAim().xRot, range);
+    if (!bh.hit) return range;
+    float dx = bh.x + bh.clickX - p->x, dy = bh.y + bh.clickY - p->y, dz = bh.z + bh.clickZ - p->z;
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+static void hintStartDestroy(int tileId) {
+    ItemInstance* sel = g_level.player->inventory->getSelected();
+    const bool item = sel && !sel->isNull() && sel->getItem();
+    hintsStartDestroyBlock(item ? sel->id : 0, tileId, item ? sel->getItem()->getDestroySpeed(tileId) : 1.0f);
+}
+
 static bool breakHangingEntityUnderCrosshair() {
     const float range = 5.0f;
 
     float blockT = range;
-    BlockHit bh = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, g_level.player->yRot, g_level.player->xRot, range);
+    BlockHit bh = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, playerPickAim().yRot, playerPickAim().xRot, range);
     if (bh.hit) {
         float hx = bh.x + bh.clickX, hy = bh.y + bh.clickY, hz = bh.z + bh.clickZ;
         float ddx = hx - g_level.player->x, ddy = hy - g_level.player->y, ddz = hz - g_level.player->z;
@@ -165,6 +183,10 @@ static bool breakHangingEntityUnderCrosshair() {
     Entity* best = pickEntityOnViewRay(range, blockT, false);
     if (best) {
 
+        {
+            ItemInstance* sel = g_level.player->inventory->getSelected();
+            hintsAttack(sel && !sel->isNull() ? sel->id : 0, best->isMob());
+        }
         g_level.player->attack(best);
         playerSwing();
         return true;
@@ -174,13 +196,25 @@ static bool breakHangingEntityUnderCrosshair() {
 
 static bool interactMobUnderCrosshair() {
     const float range = 3.0f;
-    Entity* best = pickEntityOnViewRay(range, range, true);
-    return best ? ((Mob*)best)->playerInteract() : false;
+    Entity* best = pickEntityOnViewRay(range, blockDistOnViewRay(range), true);
+    if (!best) return false;
+    Mob* mob = (Mob*)best;
+
+    if (mob->playerInteract()) return true;
+    Inventory* inv = g_level.player->inventory;
+    ItemInstance* sel = inv->getSelected();
+    if (!sel || sel->isNull() || !sel->getItem()) return false;
+    const bool instabuild = g_gameMode && g_gameMode->isCreative();
+    ItemInstance copy = *sel;
+    ItemInstance* item = instabuild ? &copy : sel;
+    if (!item->getItem()->interactEnemy(item, mob)) return false;
+    if (item->count <= 0 && !instabuild) inv->clearSlot(inv->selected);
+    return true;
 }
 
 static bool interactEntityUnderCrosshair() {
     const float range = 3.0f;
-    Entity* best = pickEntityOnViewRay(range, range, false);
+    Entity* best = pickEntityOnViewRay(range, blockDistOnViewRay(range), false);
     return best ? best->interact() : false;
 }
 
@@ -204,7 +238,15 @@ static void breakTargetedBlock(const BlockHit& hit) {
     unsigned char brokenId = worldBlock(&g_world, hit.x, hit.y, hit.z);
     unsigned char brokenData = worldData(&g_world, hit.x, hit.y, hit.z);
 
-    if ((brokenId == BLOCK_BEDROCK && hit.y <= 0) ||
+    const bool netherRoof = dimIsNether() && brokenId == BLOCK_BEDROCK && hit.y >= WORLD_H - 1;
+#if WORLD_SIZE_CHUNKS
+    const bool netherRim = dimIsNether() && brokenId == BLOCK_BEDROCK &&
+                           (hit.x <= WORLD_MIN_BLOCK || hit.x >= WORLD_MAX_BLOCK - 1 ||
+                            hit.z <= WORLD_MIN_BLOCK || hit.z >= WORLD_MAX_BLOCK - 1);
+#else
+    const bool netherRim = false;
+#endif
+    if ((brokenId == BLOCK_BEDROCK && hit.y <= 0) || netherRoof || netherRim ||
         brokenId == BLOCK_INVISIBLE_BEDROCK ||
         !worldReady(&g_world, hit.x, hit.z) ||
         hit.y < 0 || hit.y >= WORLD_H) {
@@ -212,34 +254,44 @@ static void breakTargetedBlock(const BlockHit& hit) {
                      !worldReady(&g_world, hit.x, hit.z) ? "notready" : "bedrock");
         return;
     }
+#ifdef PLATFORM_ANDROID
+    extern void androidVibrate(int ms);
+    androidVibrate(24);
+#endif
 
     {
 
         ItemInstance* sel = g_level.player->inventory->getSelected();
 
-        bool couldDestroy = true;
-        if (!g_gameMode->isCreative() && tileNeedsTool(brokenId, brokenData)) {
-            Item* it = (sel && sel->id > 0 && sel->id < 4096) ? Item::items[sel->id] : nullptr;
-            couldDestroy = it && it->canDestroySpecial(brokenId);
-        }
+        bool couldDestroy = g_gameMode->isCreative() || g_level.player->canDestroy(brokenId);
 
         particlesDestroyBlock(&g_world, hit.x, hit.y, hit.z, brokenId, brokenData);
-        if (!worldSetBlockAndData(&g_world, hit.x, hit.y, hit.z, BLOCK_AIR, 0))
+
+        if (brokenId == BLOCK_TRIPWIRE && sel && !sel->isNull() && sel->id == ITEM_SHEARS)
+            worldSetData(&g_world, hit.x, hit.y, hit.z, (unsigned char)(brokenData | 8));
+        extern bool g_creativePlayerBreak;
+        g_creativePlayerBreak = g_gameMode->isCreative();
+        const bool cleared = worldSetBlockAndData(&g_world, hit.x, hit.y, hit.z, BLOCK_AIR, 0);
+        g_creativePlayerBreak = false;
+        if (!cleared)
             BREAK_REFUSE("storage");
+
+        if (cleared) Tile::tiles[brokenId]->destroy(&g_world, hit.x, hit.y, hit.z, brokenData);
         playTileBreakSound(brokenId, hit.x, hit.y, hit.z);
 
+        hintsDestroyBlock(brokenId);
+
+        if (brokenId == BLOCK_LOG) achievementAward(ACH_MINE_WOOD);
+        const int damageBefore = sel && !sel->isNull() ? sel->data : 0;
         if (!g_gameMode->isCreative() && sel && !sel->isNull() && sel->getItem())
             sel->getItem()->mineBlock(sel, &g_world, brokenId, hit.x, hit.y, hit.z,
                                       g_level.player);
-        bool normalDrops = true;
-        if (couldDestroy)
-            normalDrops = Tile::tiles[brokenId]->playerDestroy(
-                              &g_world, hit.x, hit.y, hit.z, brokenData, sel);
-        if (couldDestroy && normalDrops)
-            worldSpawnResources(&g_world, hit.x, hit.y, hit.z, brokenId, brokenData);
+        if (sel && !sel->isNull() && sel->isDamageableItem() &&
+            sel->data > damageBefore && sel->data > sel->getMaxDamage() / 2)
+            hintsItemDamaged();
 
-        if (couldDestroy && brokenId == BLOCK_TOPSNOW && !g_gameMode->isCreative())
-            Tile::popResource(hit.x, hit.y, hit.z, ItemInstance(ITEM_SNOWBALL, 1, 0));
+        if (couldDestroy && !g_gameMode->isCreative())
+            Tile::tiles[brokenId]->playerDestroy(&g_world, g_level.player, hit.x, hit.y, hit.z, brokenData);
         worldNotifyNeighborsChanged(&g_world, hit.x, hit.y, hit.z);
 
         worldUpdateLights(&g_world);
@@ -252,7 +304,7 @@ static unsigned int s_breakCooldownUs = 0;
 static bool continueMining(const BlockHit& hit) {
     static unsigned int s_lastUs = 0;
     static float s_digTicks = 0.0f;
-    unsigned int now = sceKernelGetSystemTimeLow();
+    unsigned int now = sysTimeUs();
 
     unsigned char id   = worldBlock(&g_world, hit.x, hit.y, hit.z);
     unsigned char data = worldData(&g_world, hit.x, hit.y, hit.z);
@@ -264,6 +316,7 @@ static bool continueMining(const BlockHit& hit) {
         s_lastUs = now; s_digTicks = 0.0f;
         playerSwing();
         Tile::tiles[id]->attack(&g_world, hit.x, hit.y, hit.z, g_level.player);
+        hintStartDestroy(id);
     }
 
     float dt = Tile::tiles[id]->destroySpeed;
@@ -276,17 +329,17 @@ static bool continueMining(const BlockHit& hit) {
 
     playerSwing();
 
-    ItemInstance* sel = g_level.player->inventory->getSelected();
-    Item* it = (sel && sel->id > 0 && sel->id < 4096) ? Item::items[sel->id] : nullptr;
-    bool canDestroy = !tileNeedsTool(id, data) || (it && it->canDestroySpecial(id));
-    float speed = canDestroy ? (it ? it->getDestroySpeed(id) : 1.0f) : 1.0f;
-
-    float perTick = (speed / dt) / (canDestroy ? 30.0f : 100.0f);
+    float perTick = g_level.player->canDestroy(id) ? (g_level.player->getDestroySpeed(id) / dt) / 30.0f
+                                                   : 1.0f / dt / 100.0f;
 
     float ticks = (now - s_lastUs) / 50000.0f;
     s_lastUs = now;
 
-    if (s_breakCooldownUs && !timeReached(now, s_breakCooldownUs)) { BREAK_REFUSE("cooldown"); return false; }
+    if (s_breakCooldownUs) {
+        unsigned int left = s_breakCooldownUs - now;
+        if (left == 0 || left > 250000) s_breakCooldownUs = 0;
+        else { BREAK_REFUSE("cooldown"); return false; }
+    }
     g_mining.progress += perTick * ticks;
 
     s_digTicks += ticks;
@@ -348,38 +401,66 @@ static void clickPlacedBlock(bool placed) {
 }
 
 static unsigned int autoRepeatClicks(unsigned int pressed, unsigned int held) {
-    const unsigned int kMask[2] = { PSP_CTRL_RTRIGGER, PSP_CTRL_LTRIGGER };
-    unsigned int now = sceKernelGetSystemTimeLow();
+    const unsigned int kMask[2] = { BTN_RTRIGGER, BTN_LTRIGGER };
+    unsigned int now = sysTimeUs();
     LocalPlayer* p = g_level.player;
     unsigned int out = 0;
     for (int b = 0; b < 2; b++) {
         if (!(held & kMask[b]))  { s_click[b].release(); continue; }
         if (pressed & kMask[b])  { s_click[b].pressed(now); continue; }
         if (p && p->isSleeping()) continue;
+
+        if (b == 1 && p && (p->riding || p->isSprinting())) continue;
         if (p && s_click[b].repeatDue(now, p->x, p->y, p->z)) out |= kMask[b];
     }
     return out;
+}
+
+static bool s_hitPress = false, s_hitNow = false;
+static void trackHit(unsigned int real, unsigned int pressed, unsigned int held) {
+    static bool s_down = false;
+    const bool down = (held & BTN_RTRIGGER) != 0;
+    if (s_down && !down) s_hitPress = s_hitNow = false;
+    s_down = down;
+    if (!(pressed & BTN_RTRIGGER)) return;
+    s_hitNow = pickEntityOnViewRay(5.0f, blockDistOnViewRay(5.0f), false) != 0;
+    if (s_hitNow && (real & BTN_RTRIGGER)) s_hitPress = true;
 }
 
 void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
     if (!g_level.player) return;
 
-    if (g_worldBuilt) pressed |= autoRepeatClicks(pressed, held);
+    if (g_worldBuilt) {
+        const unsigned int real = pressed;
+        pressed |= autoRepeatClicks(pressed, held);
+        trackHit(real, pressed, held);
+    }
 
     if (g_worldBuilt && g_level.player->isUsingItem()) {
-        if (!(held & PSP_CTRL_LTRIGGER)) g_level.player->releaseUsingItem();
-        pressed &= ~(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER);
-        held    &= ~(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER);
+        if (!(held & BTN_LTRIGGER)) g_level.player->releaseUsingItem();
+        pressed &= ~(BTN_LTRIGGER | BTN_RTRIGGER);
+        held    &= ~(BTN_LTRIGGER | BTN_RTRIGGER);
     }
 
     if (g_worldBuilt) {
         ItemInstance* sel = g_level.player->inventory->getSelected();
-        if (sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG)) {
-            if ((pressed & PSP_CTRL_LTRIGGER) && !g_useItemDelay) {
+
+        if (sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG || sel->id == ITEM_ENDER_PEARL ||
+                    sel->id == ITEM_EXP_BOTTLE)) {
+
+            const bool canThrow = !(sel->id == ITEM_ENDER_PEARL && g_level.player->riding);
+
+            if ((pressed & BTN_LTRIGGER) &&
+                (interactMobUnderCrosshair() || interactEntityUnderCrosshair())) {
+                playerSwing();
+            }
+            else if ((pressed & BTN_LTRIGGER) && !g_useItemDelay && canThrow) {
                 g_useItemDelay = USE_ITEM_DELAY_TICKS;
-                int type = (sel->id == ITEM_EGG) ? EntityTypes::IdThrownEgg
-                                                 : EntityTypes::IdSnowball;
+                int type = (sel->id == ITEM_EGG)         ? EntityTypes::IdThrownEgg
+                         : (sel->id == ITEM_ENDER_PEARL) ? EntityTypes::IdThrownEnderpearl
+                         : (sel->id == ITEM_EXP_BOTTLE)  ? EntityTypes::IdThrownExpBottle
+                                                         : EntityTypes::IdSnowball;
                 g_level.addEntity(new Throwable(&g_level,
                     g_level.player->x, g_level.player->y, g_level.player->z,
                     g_level.player->yRot, g_level.player->xRot, type));
@@ -391,11 +472,11 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
                 if (!isCreative()) g_level.player->inventory->consumeSelected();
             }
-            pressed &= ~PSP_CTRL_LTRIGGER;
+            pressed &= ~BTN_LTRIGGER;
         }
 
         else if (sel && sel->id == ITEM_CAMERA) {
-            if ((pressed & PSP_CTRL_LTRIGGER) && !g_useItemDelay) {
+            if ((pressed & BTN_LTRIGGER) && !g_useItemDelay) {
                 g_useItemDelay = USE_ITEM_DELAY_TICKS;
 
                 Mob* near = nearbyTripodCamera();
@@ -416,11 +497,11 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
                 }
                 playerSwing();
             }
-            pressed &= ~PSP_CTRL_LTRIGGER;
+            pressed &= ~BTN_LTRIGGER;
         }
 
         else if (sel && sel->id == ITEM_PAPER) {
-            if ((pressed & PSP_CTRL_LTRIGGER) && !g_useItemDelay) {
+            if ((pressed & BTN_LTRIGGER) && !g_useItemDelay) {
                 g_useItemDelay = USE_ITEM_DELAY_TICKS;
                 bool handled = interactMobUnderCrosshair();
                 if (!handled) {
@@ -429,19 +510,19 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
                 }
                 if (handled) playerSwing();
             }
-            pressed &= ~PSP_CTRL_LTRIGGER;
+            pressed &= ~BTN_LTRIGGER;
         }
     }
 
-    if ((held & PSP_CTRL_RTRIGGER) && (!g_worldBuilt || !g_gameMode))
+    if ((held & BTN_RTRIGGER) && (!g_worldBuilt || !g_gameMode))
         BREAK_REFUSE(!g_worldBuilt ? "notbuilt" : "nomode");
     if (g_worldBuilt && g_gameMode && !g_gameMode->isCreative()) {
         ItemInstance* mineSel = g_level.player->inventory->getSelected();
         bool bow = mineSel && mineSel->id == ITEM_BOW;
-        if ((held & PSP_CTRL_RTRIGGER) && bow) BREAK_REFUSE("bow");
-        if ((held & PSP_CTRL_RTRIGGER) && !bow) {
+        if ((held & BTN_RTRIGGER) && bow) BREAK_REFUSE("bow");
+        if ((held & BTN_RTRIGGER) && !bow && !s_hitPress && !s_hitNow) {
             BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z,
-                                     g_level.player->yRot, g_level.player->xRot, 5.0f);
+                                     playerPickAim().yRot, playerPickAim().xRot, 5.0f);
             if (hit.hit && continueMining(hit)) {
                 breakTargetedBlock(hit);
                 g_mining.active = false;
@@ -457,43 +538,52 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
         }
     }
 
-    if (g_worldBuilt && (pressed & (PSP_CTRL_RTRIGGER | PSP_CTRL_LTRIGGER))) {
+    if (g_worldBuilt && (pressed & (BTN_RTRIGGER | BTN_LTRIGGER))) {
 
-        if ((pressed & PSP_CTRL_RTRIGGER) && breakHangingEntityUnderCrosshair()) {
+        if ((pressed & BTN_RTRIGGER) && breakHangingEntityUnderCrosshair()) {
             BREAK_REFUSE("painting");
             return;
         }
 
-        if ((pressed & PSP_CTRL_LTRIGGER) && interactMobUnderCrosshair()) {
+        if ((pressed & BTN_LTRIGGER) && interactMobUnderCrosshair()) {
             playerSwing();
             return;
         }
 
-        if ((pressed & PSP_CTRL_LTRIGGER) && interactEntityUnderCrosshair()) {
+        if ((pressed & BTN_LTRIGGER) && interactEntityUnderCrosshair()) {
             playerSwing();
             return;
         }
-        if (pressed & PSP_CTRL_RTRIGGER) {
+        if (pressed & BTN_RTRIGGER) {
             playerSwing();
         }
 
         ItemInstance* held = g_level.player->inventory->getSelected();
-        bool clipLiquids = (pressed & PSP_CTRL_LTRIGGER) && held && held->getItem() &&
+        bool clipLiquids = (pressed & BTN_LTRIGGER) && held && held->getItem() &&
                            held->getItem()->isLiquidClipItem(held->data);
-        BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, g_level.player->yRot, g_level.player->xRot, 5.0f, clipLiquids);
-        if (!hit.hit && (pressed & PSP_CTRL_RTRIGGER)) BREAK_REFUSE("nohit");
+        BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, playerPickAim().yRot, playerPickAim().xRot, 5.0f, clipLiquids);
+        if (!hit.hit && (pressed & BTN_RTRIGGER)) BREAK_REFUSE("nohit");
         if (hit.hit) {
-            if (pressed & PSP_CTRL_RTRIGGER) {
+            if ((pressed & BTN_RTRIGGER) && s_hitPress) BREAK_REFUSE("entity");
+            else if (pressed & BTN_RTRIGGER) {
 
                 bool putOut = fireExtinguishAt(&g_world, hit.x, hit.y, hit.z, hit.face);
 
                 if (putOut) BREAK_REFUSE("fire");
-                if (g_gameMode->isCreative() && !putOut) breakTargetedBlock(hit);
+                if (g_gameMode->isCreative() && !putOut) {
+                    hintStartDestroy(worldBlock(&g_world, hit.x, hit.y, hit.z));
+                    breakTargetedBlock(hit);
+                }
             } else {
 
                 bool placedBlock = false;
+
+                ItemInstance* usedSel = g_level.player->inventory->getSelected();
+                const int usedId = usedSel && !usedSel->isNull() ? usedSel->id : 0;
+                hintsUseItemOn(worldBlock(&g_world, hit.x, hit.y, hit.z));
                 bool consumed = g_gameMode->useItemOn(g_level.player->inventory->getSelected(),
                                                       hit, &placedBlock);
+                if (placedBlock && usedId) hintsUseItem(usedId);
 
                 clickPlacedBlock(g_gameMode->isCreative() && placedBlock);
                 if (consumed) {
@@ -503,13 +593,20 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
             }
         }
 
-        if (pressed & PSP_CTRL_LTRIGGER) {
+        if (pressed & BTN_LTRIGGER) {
             ItemInstance* sel = g_level.player->inventory->getSelected();
+#if defined(PLATFORM_ANDROID)
+            if (gameModeTouchBlocks() && !inputTouchMayBlock()) return;
+#endif
             if (sel && !sel->isNull() && sel->getItem()) {
 
                 const int count = sel->count, id = sel->id, aux = sel->data;
+
+                ArmorItem* armor = ArmorItem::asArmor(*sel);
+                const bool bare = armor && !g_level.player->getArmor(armor->getSlot());
                 sel->getItem()->use(sel, g_level.player, &g_world);
-                if (sel->count != count || sel->id != id || sel->data != aux)
+                const bool worn = bare && g_level.player->getArmor(armor->getSlot());
+                if (worn || sel->count != count || sel->id != id || sel->data != aux)
                     itemHandItemUsed();
             }
         }
@@ -525,6 +622,8 @@ void gameModeInit(int gameType) {
                           : (GameMode*)new SurvivalMode();
 
     g_level.player->inventory->reinit(creative);
+    if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
+    hintsInit(tutorial::tutorialMode());
 }
 void gameModeShutdown() {
     delete g_gameMode; g_gameMode = 0;
@@ -534,16 +633,55 @@ void gameModeShutdown() {
     s_click[1].release();
 }
 
+static void hintsFrame() {
+    LocalPlayer* p = g_level.player;
+    if (!p || !(g_hints || tutorial::tutorialMode())) return;
+    {
+        HintsPlayer hp;
+        hp.x = p->x; hp.y = p->y; hp.z = p->z;
+        hp.yRot = p->yRot; hp.xRot = p->xRot;
+        hp.xxa = p->xxa; hp.yya = p->yya;
+        hp.underWater = p->isUnderWater();
+        hp.creative = p->inventory->isCreative();
+        hp.food = p->getFoodData()->getFoodLevel();
+        const ItemInstance* held = p->inventory->getSelected();
+        hp.heldItem = held && !held->isNull() ? held->id : 0;
+        hp.riding = !p->riding ? 0 : p->riding->isEntityType(EntityTypes::IdMinecart) ? 1
+                  : p->riding->isEntityType(EntityTypes::IdBoat) ? 2 : 0;
+        hp.slot = p->inventory->selected;
+        hintsTick(hp);
+    }
+
+    if (hintsFreezeTime())
+        g_world.dayTime = g_world.dayTime - g_world.dayTime % TICKS_PER_DAY + 8000L;
+
+    static unsigned int s_frame = 0;
+    if (++s_frame & 3) return;
+    const float range = 5.0f;
+    BlockHit bh = worldPick(&g_world, p->x, p->y, p->z, playerPickAim().yRot, playerPickAim().xRot, range);
+    float blockT = range;
+    if (bh.hit) {
+        float dx = bh.x + bh.clickX - p->x, dy = bh.y + bh.clickY - p->y, dz = bh.z + bh.clickZ - p->z;
+        blockT = sqrtf(dx * dx + dy * dy + dz * dz);
+    }
+    if (Entity* e = pickEntityOnViewRay(range, blockT, false)) hintsOnLookAtEntity(e->getEntityTypeId());
+    else if (bh.hit) hintsOnLookAt(worldBlock(&g_world, bh.x, bh.y, bh.z), worldData(&g_world, bh.x, bh.y, bh.z));
+}
+
 void gameModeHandleInput(unsigned int pressed, unsigned int held) {
+    profBegin(PROF_XHINTS);
+    hintsFrame();
+    profEnd(PROF_XHINTS);
+    profBegin(PROF_XINPUT);
     if (g_gameMode) g_gameMode->handleInput(pressed, held);
+    profEnd(PROF_XINPUT);
 }
 
 static bool isUsableBlockId(unsigned char id) {
     if (isDoor(id) || isTrapdoor(id) || isFenceGate(id) || isSign(id)) return true;
     switch (id) {
-        case BLOCK_CRAFTING_TABLE: case BLOCK_STONECUTTER:
+        case BLOCK_CRAFTING_TABLE: case BLOCK_BEACON:
         case BLOCK_FURNACE:        case BLOCK_FURNACE_LIT:
-        case BLOCK_CHEST:
             return true;
         default:
             return false;
@@ -576,19 +714,29 @@ CrosshairTarget gameModeCrosshairTarget() {
     if (!g_worldBuilt || !g_level.player) return t;
 
     ItemInstance* sel = g_level.player->inventory->getSelected();
+
+    if (g_level.player->isBlocking()) { t.useLabel = "Block"; return t; }
     if (g_level.player->isUsingItem()) { t.useLabel = "Release"; return t; }
     if (sel && sel->id == ITEM_BOW && BowItem::hasArrow(g_level.player)) {
         t.useLabel = "Draw";
     }
+    if (sel && sel->getItem() && sel->getItem()->getUseAnimation() == 3) t.useLabel = "Block";
 
-    if (sel && sel->getItem() && sel->getItem()->isFood() && g_gameMode &&
-        !g_gameMode->isCreative() &&
-        g_level.player->health < g_level.player->getMaxHealth()) {
+    if (sel && sel->getItem() && sel->getItem()->isFood() &&
+        g_level.player->canEat(false)) {
         t.useLabel = "Eat";
         return t;
     }
 
-    if (sel && (sel->id == ITEM_EGG || sel->id == ITEM_SNOWBALL)) {
+    if (sel && sel->id == ITEM_POTION) {
+        t.useLabel = PotionItem::isThrowable(sel->data) ? "Throw" : "Drink";
+        return t;
+    }
+    if (sel && sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK) { t.useLabel = "Drink"; return t; }
+    if (sel && (sel->id == ITEM_WRITABLE_BOOK || sel->id == ITEM_WRITTEN_BOOK)) t.useLabel = "Open";
+
+    if (sel && (sel->id == ITEM_EGG || sel->id == ITEM_SNOWBALL || sel->id == ITEM_ENDER_PEARL ||
+                sel->id == ITEM_EXP_BOTTLE)) {
         t.useLabel = "Throw";
         return t;
     }
@@ -605,8 +753,22 @@ CrosshairTarget gameModeCrosshairTarget() {
         return t;
     }
 
+    {
+        Entity* m = pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), true);
+        if (m && m->getEntityTypeId() == EntityTypes::IdPig) {
+            Pig* pig = (Pig*)m;
+            if (g_level.player->riding && g_level.player->riding->getEntityTypeId() == EntityTypes::IdPig)
+                t.useLabel = "Exit";
+            else if (pig->hasSaddle())
+                t.useLabel = "Ride";
+            else if (!pig->isBaby() && sel && sel->id == ITEM_SADDLE)
+                t.useLabel = "Saddle";
+            if (t.useLabel) return t;
+        }
+    }
+
     if (sel) {
-        Entity* m = pickEntityOnViewRay(3.0f, 3.0f, true);
+        Entity* m = pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), true);
         switch (m ? m->getEntityTypeId() : 0) {
             case EntityTypes::IdCreeper:
                 if (sel->id == ITEM_FLINT_AND_STEEL) t.useLabel = "Ignite";
@@ -614,30 +776,56 @@ CrosshairTarget gameModeCrosshairTarget() {
             case EntityTypes::IdSheep: {
                 Sheep* s = (Sheep*)m;
                 if (s->isBaby()) break;
-                if (sel->id == ITEM_BONEMEAL)              t.useLabel = "Dye";
+                if (sel->id == ITEM_DYE_POWDER)              t.useLabel = "Dye";
                 else if (sel->id == ITEM_SHEARS && !s->isSheared()) t.useLabel = "Shear";
                 break;
             }
             case EntityTypes::IdCow:
-                if (sel->id == ITEM_BUCKET && sel->data == BUCKET_EMPTY &&
-                    !g_level.player->inventory->isCreative() && ((Cow*)m)->canBeMilked())
-                    t.useLabel = "Milk";
+                if (sel->id == ITEM_BUCKET && sel->data == BUCKET_EMPTY) t.useLabel = "Milk";
                 break;
+
+            case EntityTypes::IdMushroomCow: {
+                MushroomCow* mc = (MushroomCow*)m;
+                if (sel->id == ITEM_BOWL && mc->getAge() >= 0)        t.useLabel = "Milk";
+                else if (sel->id == ITEM_BUCKET && sel->data == BUCKET_EMPTY) t.useLabel = "Milk";
+                else if (sel->id == ITEM_SHEARS && mc->getAge() >= 0) t.useLabel = "Shear";
+                break;
+            }
         }
         if (t.useLabel) return t;
     }
 
     {
-        Entity* e = pickEntityOnViewRay(3.0f, 3.0f, false);
-        if (e && e->getEntityTypeId() == EntityTypes::IdMinecart && !e->rider) {
-            t.useLabel = "Ride";
+        Entity* e = pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false);
+        Entity* riding = g_level.player->riding;
+        if (e && e->getEntityTypeId() == EntityTypes::IdBoat) {
+
+            t.useLabel = (riding && riding->getEntityTypeId() == EntityTypes::IdBoat)
+                       ? "Exit" : "Sail";
             return t;
+        }
+        if (e && e->getEntityTypeId() == EntityTypes::IdMinecart) {
+
+            if (riding && riding->getEntityTypeId() == EntityTypes::IdMinecart) {
+                t.useLabel = "Exit";
+                return t;
+            }
+            switch (((Minecart*)e)->type) {
+                case Minecart::RIDEABLE: t.useLabel = "Ride"; break;
+                case Minecart::CHEST: case Minecart::HOPPER: t.useLabel = "Open"; break;
+                case Minecart::FURNACE:
+
+                    if (sel && !sel->isNull())
+                        t.useLabel = (sel->id == ITEM_COAL) ? "Use" : "Hit";
+                    break;
+            }
+            if (t.useLabel) return t;
         }
     }
 
     if (sel && sel->id == ITEM_BUCKET && sel->data == BUCKET_EMPTY) {
         BlockHit lh = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z,
-                                g_level.player->yRot, g_level.player->xRot, 5.0f, true);
+                                playerPickAim().yRot, playerPickAim().xRot, 5.0f, true);
         if (lh.hit) {
             unsigned char lid = worldBlock(&g_world, lh.x, lh.y, lh.z);
 
@@ -649,8 +837,12 @@ CrosshairTarget gameModeCrosshairTarget() {
     }
 
     BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z,
-                             g_level.player->yRot, g_level.player->xRot, 5.0f);
-    if (!hit.hit) return t;
+                             playerPickAim().yRot, playerPickAim().xRot, 5.0f);
+
+    if (!hit.hit) {
+        if (!t.useLabel && sel && sel->id == ITEM_FISHING_ROD) t.useLabel = "Use";
+        return t;
+    }
     unsigned char id = worldBlock(&g_world, hit.x, hit.y, hit.z);
 
     if (id == BLOCK_INVISIBLE_BEDROCK) return t;
@@ -659,9 +851,16 @@ CrosshairTarget gameModeCrosshairTarget() {
 
     if (!t.useLabel) {
 
-        if (sel && sel->id == ITEM_BONEMEAL && sel->data == DYE_WHITE &&
+        if (sel && sel->id == ITEM_DYE_POWDER && sel->data == DyePowderItem::WHITE &&
             (id == BLOCK_SAPLING || isCropTile(id) || isStemTile(id) ||
-             id == BLOCK_GRASS   || id == BLOCK_REEDS))                t.useLabel = "Grow";
+             id == BLOCK_GRASS   || id == BLOCK_REEDS || id == BLOCK_COCOA)) t.useLabel = "Grow";
+
+        else if (sel && sel->id == ITEM_DYE_POWDER && sel->data == DyePowderItem::BROWN &&
+                 id == BLOCK_LOG && (worldData(&g_world, hit.x, hit.y, hit.z) & LOG_TYPE_MASK) == LOG_JUNGLE &&
+                 hit.face != F_TOP && hit.face != F_DOWN &&
+                 worldBlock(&g_world, hit.x + kFaceNeighbor[hit.face][0], hit.y,
+                                      hit.z + kFaceNeighbor[hit.face][2]) == BLOCK_AIR)
+                                                                       t.useLabel = "Plant";
         else if (id == BLOCK_TNT && sel && sel->id == ITEM_FLINT_AND_STEEL) t.useLabel = "Ignite";
 
         else if (sel && sel->id == ITEM_FLINT_AND_STEEL &&
@@ -673,8 +872,12 @@ CrosshairTarget gameModeCrosshairTarget() {
                                         hit.z + kFaceNeighbor[hit.face][2]))
                                                                        t.useLabel = "Ignite";
 
+        else if (id == BLOCK_JUKEBOX && worldData(&g_world, hit.x, hit.y, hit.z) != 0 &&
+                 !sneakBlocksUse(sel))                                  t.useLabel = "Eject";
+        else if (id == BLOCK_JUKEBOX && sel && isRecord(sel->id))       t.useLabel = "Play";
         else if (id == BLOCK_BED && !sneakBlocksUse(sel))               t.useLabel = "Sleep";
-        else if (id == BLOCK_NETHER_REACTOR && !sneakBlocksUse(sel))    t.useLabel = "Activate";
+
+        else if ((id == BLOCK_CHEST || id == BLOCK_TRAPPED_CHEST || id == BLOCK_ENDER_CHEST) && !sneakBlocksUse(sel)) t.useLabel = "Open";
         else if (isUsableBlockId(id) && !sneakBlocksUse(sel))           t.useLabel = "Use";
 
         else if (sel && sel->id == ITEM_BUCKET && sel->data != BUCKET_MILK) {
@@ -686,7 +889,7 @@ CrosshairTarget gameModeCrosshairTarget() {
                 t.useLabel = "Empty";
         }
 
-        else if (sel && sel->id == ITEM_PAINTING)                      t.useLabel = "Hang";
+        else if (sel && (sel->id == ITEM_PAINTING || sel->id == ITEM_ITEM_FRAME)) t.useLabel = "Hang";
 
         else if (sel && sel->getItem() && sel->getItem()->isHoe() && hit.face != F_DOWN &&
                  (id == BLOCK_GRASS || id == BLOCK_DIRT) &&
@@ -705,3 +908,79 @@ CrosshairTarget gameModeCrosshairTarget() {
     }
     return t;
 }
+
+#if defined(PLATFORM_ANDROID)
+bool gameModeTouchBlocks() {
+    ItemInstance* sel = g_worldBuilt && g_level.player ? g_level.player->inventory->getSelected() : 0;
+    return sel && sel->getItem() && sel->getItem()->getUseAnimation() == 3;
+}
+unsigned int gameModeTouchButton(bool hold, bool* once) {
+    if (!g_worldBuilt || !g_level.player) return BTN_LTRIGGER;
+    s_hitPress = false;
+    ItemInstance* sel = g_level.player->inventory->getSelected();
+    Item* it = sel ? sel->getItem() : 0;
+    const bool splash = sel && sel->id == ITEM_POTION && PotionItem::isThrowable(sel->data);
+
+    Entity* e = pickEntityOnViewRay(5.0f, blockDistOnViewRay(5.0f), false);
+    if (e && e->getEntityTypeId() == EntityTypes::IdItemFrame) {
+        if (once) *once = true;
+        return hold ? BTN_RTRIGGER : pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false) == e ? BTN_LTRIGGER : 0;
+    }
+    if (hold) {
+
+        if (once) *once = splash;
+        const bool use = (sel && (sel->id == ITEM_POTION || (sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK))) ||
+                         (it && it->getUseAnimation() == 4) || (it && it->isFood() && g_level.player->canEat(false));
+        if (use) return BTN_LTRIGGER;
+        ArmorItem* armor = !e && sel ? ArmorItem::asArmor(*sel) : 0;
+        if (armor && !g_level.player->getArmor(armor->getSlot())) { if (once) *once = true; return BTN_LTRIGGER; }
+        if (!e) return BTN_RTRIGGER;
+        if (!pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false)) return 0;
+        if (once) *once = true;
+        return BTN_LTRIGGER;
+    }
+    if (e) { s_hitPress = true; return BTN_RTRIGGER; }
+    return splash ? 0 : BTN_LTRIGGER;
+}
+int gameModeTouchRide() {
+    Entity* e = g_worldBuilt && g_level.player ? g_level.player->riding : 0;
+    return !e ? 0 : e->getEntityTypeId() == EntityTypes::IdBoat ? 1 : e->getEntityTypeId() == EntityTypes::IdMinecart ? 2 : 3;
+}
+
+const char* gameModeTouchAction(unsigned int* btn) {
+    static const char* const kLeave[] = { "Leave Boat", "Leave Minecart", "Dismount" };
+    *btn = TOUCH_LEAVE;
+    if (const int r = gameModeTouchRide()) return kLeave[r - 1];
+    if (!g_worldBuilt || !g_level.player || inputTouchAiming()) return 0;
+    *btn = BTN_LTRIGGER;
+    ItemInstance* sel = g_level.player->inventory->getSelected();
+    if (sel && sel->isNull()) sel = 0;
+    const char* l = gameModeCrosshairTarget().useLabel;
+    if (l && !strcmp(l, "Take Picture")) return l;
+    Entity* e = pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false);
+    if (!e) return sel && sel->id == ITEM_FISHING_ROD ? "Fish" : 0;
+    const int type = e->getEntityTypeId();
+    switch (type) {
+        case EntityTypes::IdVillager: return "Trade";
+        case EntityTypes::IdBoat: return "Board";
+        case EntityTypes::IdMinecart: return l;
+        case EntityTypes::IdMushroomCow: if (l && sel && sel->id == ITEM_BOWL) return "Milk Stew"; break;
+        case EntityTypes::IdWolf: case EntityTypes::IdOcelot: {
+            TamableAnimal* t = (TamableAnimal*)e;
+            if (!t->isTame()) {
+                if (type == EntityTypes::IdWolf) return sel && sel->id == ITEM_BONE && !((Wolf*)t)->isAngry() ? "Tame" : 0;
+                return sel && sel->id == ITEM_FISH_RAW ? "Tame" : 0;
+            }
+            if (type == EntityTypes::IdWolf && sel && sel->id == ITEM_DYE_POWDER) return "Dye";
+            if (!t->isFood(sel)) return t->isSitting() ? "Stand" : "Sit";
+        }
+        case EntityTypes::IdPig: case EntityTypes::IdSheep: case EntityTypes::IdCow: case EntityTypes::IdChicken: break;
+        default: return l && !strcmp(l, "Ignite") ? l : 0;
+    }
+    Animal* a = (Animal*)e;
+    if (sel && a->isFood(sel) && !a->isBaby() && a->getAge() == 0) return "Feed";
+    static const char* const kVerb[] = { "Exit", "Ride", "Saddle", "Dye", "Shear", "Milk" };
+    for (const char* k : kVerb) if (l && !strcmp(l, k)) return l;
+    return 0;
+}
+#endif

@@ -33,11 +33,8 @@ void PathfinderMob::updateAi() {
         }
     } else {
 
-        attackTarget = level->getEntity(attackTargetId);
-        if (!attackTarget || !attackTarget->isAlive()) {
-            attackTargetId = 0;
-            attackTarget = 0;
-        } else {
+        attackTarget = getTarget();
+        if (attackTarget) {
             float d = attackTarget->distanceTo(this);
             if (canSee(attackTarget)) checkHurtTarget(attackTarget, d);
             else                      checkCantSeeTarget(attackTarget, d);
@@ -65,7 +62,7 @@ void PathfinderMob::updateAi() {
     bool doStroll = false;
     if (attackTarget && !holdGround && (path.isEmpty() || sharedRandom.nextInt(20) == 0)) {
         level->findPath(&path, this, attackTarget, maxDist, false, false);
-    } else {
+    } else if (!holdGround) {
         if (path.isEmpty() && sharedRandom.nextInt(180) == 0) {
             doStroll = true;
         } else {
@@ -79,6 +76,7 @@ void PathfinderMob::updateAi() {
     xRot = 0;
     if (path.isEmpty() || sharedRandom.nextInt(100) == 0) {
         Mob::updateAi();
+        path.destroy();
         return;
     }
 
@@ -102,18 +100,18 @@ void PathfinderMob::updateAi() {
         if (rotDiff >  MAX_TURN) rotDiff =  MAX_TURN;
         if (rotDiff < -MAX_TURN) rotDiff = -MAX_TURN;
         yRot += rotDiff;
-        if (dy > 0) jumping = true;
-    }
 
-    if (holdGround && attackTarget) {
-        float dx = attackTarget->x - x, dz = attackTarget->z - z;
-        float want = atan2f(dz, dx) * 180.0f / PF_PI - 90.0f;
-        float turned = yRot - want;
-        yRot = want;
-        float rad = (turned + 90.0f) * PF_PI / 180.0f;
-        float fwd = yya;
-        xxa = -sinf(rad) * fwd;
-        yya =  cosf(rad) * fwd;
+        if (holdGround && attackTarget) {
+            float hx = attackTarget->x - x, hz = attackTarget->z - z;
+            float want = atan2f(hz, hx) * 180.0f / PF_PI - 90.0f;
+            float turned = yRot - want;
+            yRot = want;
+            float rad = (turned + 90.0f) * PF_PI / 180.0f;
+            float fwd = yya;
+            xxa = -sinf(rad) * fwd;
+            yya =  cosf(rad) * fwd;
+        }
+        if (dy > 0) jumping = true;
     }
 
     if (horizontalCollision && (!isPathFinding() || attackTarget != 0)) jumping = true;

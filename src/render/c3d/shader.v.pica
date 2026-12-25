@@ -1,0 +1,67 @@
+.fvec mvp[4]
+.fvec texm
+.fvec dirx, diry, dirz
+.fvec light[4]
+.fvec ambient
+.fvec fog
+.bool packed565
+
+.constf unpackA(0.03125, 0.125, -32.0, -8.0)
+.constf unpackB(0.03225806, 0.01587302, 0.03225806, 8.0)
+.constf k(0.0, 1.0, 0.00392157, 0.5)
+
+.in pos v0
+.in uv v1
+.in col v2
+.in nrm v3
+
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0
+.out outtc1 texcoord1
+
+.proc main
+    mov r0, pos
+    mov r0.w, k.y
+    dp4 r1.x, mvp[0], r0
+    dp4 r1.y, mvp[1], r0
+    dp4 r1.z, mvp[2], r0
+    dp4 r1.w, mvp[3], r0
+    mov outpos, r1
+
+    mov r2, k.x
+    mul r2.xy, texm.xy, uv.xy
+    add r2.xy, texm.zw, r2.xy
+    mov outtc0, r2
+
+    mul r2.x, fog.x, r1.w
+    add r2.x, fog.y, r2.x
+    mov r2.y, k.w
+    mov outtc1, r2
+
+    mul r3, dirx, nrm.x
+    mad r3, nrm.y, diry, r3
+    mad r3, nrm.z, dirz, r3
+    max r3, k.x, r3
+    mov r4, ambient
+    mad r4, r3.x, light[0], r4
+    mad r4, r3.y, light[1], r4
+    mad r4, r3.z, light[2], r4
+    mad r4, r3.w, light[3], r4
+    min r4.xyz, k.y, r4
+
+    ifu packed565
+        mul r5.xy, unpackA.xy, col.xy
+        flr r5.xy, r5.xy
+        mad r6.xy, r5.xy, unpackA.zw, col.xy
+        mad r6.y, r6.y, unpackB.w, r5.x
+        mov r6.z, r5.y
+        mul r6.xyz, unpackB.xyz, r6.xyz
+        mov r6.w, k.y
+    .else
+        mul r6, k.z, col
+    .end
+    mov r4.w, k.y
+    mul outclr, r4, r6
+    end
+.end

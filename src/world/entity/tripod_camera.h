@@ -18,7 +18,7 @@ public:
     virtual int  getEntityTypeId() const { return EntityTypes::IdTripodCamera; }
     virtual bool playerInteract();
 
-    virtual bool hurt(Entity* source, int dmg);
+    virtual bool hurt(const DamageSource& source, int dmg);
     virtual void addAdditonalSaveData(CompoundTag* tag);
     virtual void readAdditionalSaveData(CompoundTag* tag);
 

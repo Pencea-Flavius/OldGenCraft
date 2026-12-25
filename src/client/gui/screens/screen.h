@@ -14,32 +14,47 @@ public:
 
     virtual void renderContent(MenuState& s) = 0;
     virtual void handleInput(MenuState& s, unsigned int pressed, unsigned int held) = 0;
-};
 
-class ContainerScreen : public Screen {
-public:
-    virtual void renderBackground(MenuState& s);
+    virtual int tutorialState() const { return -1; }
 };
-
-Screen& titleScreen();
-Screen& worldsScreen();
-Screen& deleteScreen();
-Screen& createScreen();
 
 void createFormReset(MenuState& s);
-Screen& joinScreen();
-
-void joinListReset(MenuState& s);
-Screen& addServerScreen();
-void addServerFormReset(MenuState& s);
-Screen& optionsScreen();
+Screen& lceHostScreen();
 Screen& pauseScreen();
+
+Screen& gameInfoScreen();
+void gameInfoOpen();
 Screen& craftScreen();
-Screen& furnaceScreen();
-Screen& chestScreen();
-Screen& armorScreen();
+
+Screen& lceInventoryScreen();
+void lceInventoryOpen();
+
+void lceInventoryRemoved();
+
+Screen& lceCreativeScreen();
+void lceCreativeOpen();
+void lceCreativeRemoved();
+
+class FurnaceTileEntity;
+Screen& lceFurnaceScreen();
+
+bool lcePointerScreenUp();
+
+bool lceWorldBehindUp();
+void lceFurnaceOpen(FurnaceTileEntity* fe);
+void lceFurnaceRemoved();
+
+class Container;
+Screen& lceChestScreen();
+bool lceChestScreenIs(const Screen* s);
+void lceChestOpen(Container* c);
+void lceChestRemoved();
+
+Screen& lceTradingScreen();
+void lceTradingRemoved();
 Screen& inBedScreen();
 Screen& deadScreen();
+Screen& endPoemScreen();
 Screen& signScreen();
 
 Screen* menuScreen(AppScreen which);

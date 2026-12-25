@@ -118,20 +118,25 @@ int emitLiquid(const World* w, int gx, int y, int gz, unsigned char id, ChunkVer
         }
 
         tileForBlock(id, 0, f, &col, &row, &tint);
+        tint = biomeTint(w, id, 0, f, gx, gz, tint);
         float u0 = col * TILE_UV;
         float v0 = row * TILE_UV;
         float u1 = u0 + TILE_UV;
         float v1 = v0 + TILE_UV;
 
-        const float TE = TILE_UV / 128.0f;
+        const float TE = UV_INSET(128.0f);
         u0 += TE; u1 -= TE;
         v0 += TE; v1 -= TE;
 
         unsigned int shade = (lightEmit(id) > 0) ? 0xFFFFFFFFu : g_faceShade[f];
-        int faceBr = lightRawAt(w, nx, ny, nz);
-        if (lightEmit(id) > faceBr) faceBr = lightEmit(id);
+        const int ly = (f == F_TOP) ? y : ny;
+        const int lx = (f == F_TOP) ? gx : nx, lz = (f == F_TOP) ? gz : nz;
+        const int ka = lightKeyAt(w, lx, ly, lz), kb = lightKeyAt(w, lx, ly + 1, lz);
+        int faceBr = ((ka & 0xF0) > (kb & 0xF0) ? (ka & 0xF0) : (kb & 0xF0)) |
+                     ((ka & 15) > (kb & 15) ? (ka & 15) : (kb & 15));
+        faceBr = lightKeyEmit(faceBr, lightEmit(id));
         unsigned int color = mulColor(mulColor(shade, tint),
-                                      g_brightColor[faceBr]);
+                                      lightKeyColor(faceBr));
 
         if (f == F_TOP) {
 

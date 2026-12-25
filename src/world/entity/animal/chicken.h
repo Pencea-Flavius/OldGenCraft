@@ -14,10 +14,18 @@ public:
 
     virtual bool  useNewAi() { return true; }
     virtual bool  isFood(ItemInstance* item);
-    virtual Animal* getBreedOffspring(Animal* partner);
-    virtual void dropDeathLoot();
+    virtual AgableMob* getBreedOffspring(AgableMob* partner);
+    virtual void dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel);
+
+    void setChickenJockey(bool v) { chickenJockey = v; }
+    bool isChickenJockey() const { return chickenJockey; }
+    virtual bool removeWhenFarAway();
+    virtual void positionRider(bool dying);
+    virtual void addAdditonalSaveData(CompoundTag* tag);
+    virtual void readAdditionalSaveData(CompoundTag* tag);
 
     virtual const char* getAmbientSound() { return "mob.chicken"; }
+    virtual const char* getStepSound()    { return "mob.chicken.step"; }
     virtual const char* getHurtSound()    { return "mob.chickenhurt"; }
     virtual const char* getDeathSound()   { return "mob.chickenhurt"; }
 
@@ -27,6 +35,7 @@ public:
 
 private:
     int eggTime;
+    bool chickenJockey;
 };
 
 #endif

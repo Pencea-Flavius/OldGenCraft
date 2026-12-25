@@ -15,6 +15,7 @@ PigZombie::PigZombie(Level* level)
     runSpeed = 0.25f;
     attackDamage = 5;
     fireImmune = true;
+    setGear(0, ItemInstance(ITEM_SWORD_GOLD, 1, 0));
     health = getMaxHealth();
 }
 
@@ -52,41 +53,28 @@ void PigZombie::alert(Entity* target) {
     playAngrySoundIn = sharedRandom.nextInt(40);
 }
 
-bool PigZombie::hurt(Entity* source, int damage) {
-
-    Entity* attacker = 0;
-    if (source) {
-        if (source->isPlayer()) {
-            attacker = source;
-        } else if (source->isEntityType(EntityTypes::IdArrow)) {
-            Arrow* ar = (Arrow*)source;
-            if (ar->ownerId != 0) {
-                Entity* o = level->getEntity(ar->ownerId);
-                if (o && o->isPlayer()) attacker = o;
-            }
-        }
-    }
-
-    bool applied = Zombie::hurt(source, damage);
-
-    if (applied && attacker) {
-
-        AABB box = bb.grow(12.0f, 12.0f, 12.0f);
+bool PigZombie::hurt(const DamageSource& source, int damage) {
+    Entity* sourceEntity = source.getEntity();
+    if (sourceEntity && sourceEntity->isPlayer()) {
         static std::vector<Entity*> nearby;
-        level->getEntities(this, box, nearby);
+        level->getEntities(this, bb.grow(32.0f, 32.0f, 32.0f), nearby);
         for (size_t i = 0; i < nearby.size(); i++) {
             if (nearby[i]->isEntityType(EntityTypes::IdPigZombie))
-                ((PigZombie*)nearby[i])->alert(attacker);
+                ((PigZombie*)nearby[i])->alert(sourceEntity);
         }
-        alert(attacker);
+        alert(sourceEntity);
     }
-    return applied;
+    return Zombie::hurt(source, damage);
 }
 
-void PigZombie::dropDeathLoot() {
-    int count = sharedRandom.nextInt(2);
-    for (int i = 0; i < count; i++) spawnAtLocation(ITEM_GOLD_INGOT, 1);
+void PigZombie::dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel) {
+    int count = sharedRandom.nextInt(2 + playerBonusLevel);
+    for (int i = 0; i < count; i++) spawnAtLocation(ITEM_ROTTEN_FLESH, 1);
+    count = sharedRandom.nextInt(2 + playerBonusLevel);
+    for (int i = 0; i < count; i++) spawnAtLocation(ITEM_GOLD_NUGGET, 1);
 }
+
+void PigZombie::dropRareDeathLoot(int) { spawnAtLocation(ITEM_GOLD_INGOT, 1); }
 
 void PigZombie::addAdditonalSaveData(CompoundTag* tag) {
     Mob::addAdditonalSaveData(tag);
@@ -96,4 +84,8 @@ void PigZombie::addAdditonalSaveData(CompoundTag* tag) {
 void PigZombie::readAdditionalSaveData(CompoundTag* tag) {
     Mob::readAdditionalSaveData(tag);
     angerTime = tag->getShort("Anger");
+}
+
+bool PigZombie::canSpawn() {
+    return level->getDifficulty() > 0 && Mob::canSpawn();
 }

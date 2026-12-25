@@ -26,7 +26,6 @@ Cow::Cow(Level* level) : Animal(level) {
     getNavigation()->setAvoidWater(true);
     entityRendererId = ER_COW_RENDERER;
     health = getMaxHealth();
-    milkedTicks = 0;
 
     goalSelector.addGoal(0, new FloatGoal(this));
 
@@ -43,34 +42,28 @@ int Cow::getEntityTypeId() const { return EntityTypes::IdCow; }
 
 bool Cow::isFood(ItemInstance* item) { return item && item->id == ITEM_WHEAT; }
 
-Animal* Cow::getBreedOffspring(Animal*) { return new Cow(level); }
+AgableMob* Cow::getBreedOffspring(AgableMob*) { return new Cow(level); }
 
-void Cow::dropDeathLoot() {
-    int beef = 1 + sharedRandom.nextInt(3);
-    short meat = onFire > 0 ? ITEM_BEEF_COOKED : ITEM_BEEF_RAW;
-    for (int i = 0; i < beef; i++) spawnAtLocation(meat, 1);
-    int leather = sharedRandom.nextInt(3);
-    for (int i = 0; i < leather; i++) spawnAtLocation(ITEM_LEATHER, 1);
-}
-
-void Cow::aiStep() {
-    Animal::aiStep();
-    ++milkedTicks;
+void Cow::dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel) {
+    int count = sharedRandom.nextInt(3) + sharedRandom.nextInt(1 + playerBonusLevel);
+    for (int i = 0; i < count; i++) spawnAtLocation(ITEM_LEATHER, 1);
+    count = sharedRandom.nextInt(3) + 1 + sharedRandom.nextInt(1 + playerBonusLevel);
+    for (int i = 0; i < count; i++) spawnAtLocation(isOnFire() ? ITEM_BEEF_COOKED : ITEM_BEEF_RAW, 1);
 }
 
 bool Cow::playerInteract() {
     Player* p = (Player*)g_level.player;
     if (!p) return false;
-    ItemInstance* sel = p->inventory->getSelected();
-    if (milkedTicks <= 20 || !sel || sel->id != ITEM_BUCKET || sel->data != BUCKET_EMPTY ||
-        p->inventory->isCreative())
-        return Animal::playerInteract();
-    milkedTicks = 0;
-    if (--sel->count <= 0) {
-        sel->id = ITEM_BUCKET; sel->count = 1; sel->data = BUCKET_MILK;
-    } else {
-        ItemInstance milk(ITEM_BUCKET, 1, BUCKET_MILK);
-        if (p->inventory->add(milk)) p->inventory->ensureHotbar(ITEM_BUCKET, BUCKET_MILK);
+    ItemInstance* item = p->inventory->getSelected();
+    if (item && !item->isNull() && item->id == ITEM_BUCKET && item->data == BUCKET_EMPTY) {
+        if (--item->count <= 0) {
+            *item = ItemInstance(ITEM_BUCKET, 1, BUCKET_MILK);
+        } else {
+            ItemInstance milk(ITEM_BUCKET, 1, BUCKET_MILK);
+            if (!p->inventory->add(milk))
+                p->drop(new ItemInstance(ITEM_BUCKET, 1, BUCKET_MILK));
+        }
+        return true;
     }
-    return true;
+    return Animal::playerInteract();
 }

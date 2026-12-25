@@ -10,7 +10,7 @@ class Entity;
 class TemptGoal : public Goal {
 public:
 
-    TemptGoal(PathfinderMob* mob, float speed, const int* items, int count);
+    TemptGoal(PathfinderMob* mob, float speed, const int* items, int count, bool canScare = false);
 
     virtual bool canUse();
     virtual bool canContinueToUse();
@@ -33,6 +33,8 @@ private:
     int   offTicks;
     int   repathDelay;
     bool  running, prevAvoidWater;
+    bool  canScare;
+    float px, py, pz, pRotX, pRotY;
 };
 
 #endif

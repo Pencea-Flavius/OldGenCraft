@@ -9,6 +9,7 @@ class EntityRenderDispatcher;
 
 void renderEntityShadow(float x, float y, float z, float off, float radius, float pow);
 
+void billboardFaceCamera();
 void renderEntityFlame(float x, float y, float z, float bbY0, float w, float h);
 
 class EntityRenderer {
@@ -19,6 +20,8 @@ public:
     virtual void init(EntityRenderDispatcher* ) {}
 
     void postRender(Entity* entity, float x, float y, float z, float a);
+
+    virtual void renderFlame(Entity* entity, float x, float y, float z, float a);
 
 protected:
 

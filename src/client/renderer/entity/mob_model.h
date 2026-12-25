@@ -7,7 +7,18 @@
 class Mob;
 struct Texture;
 
+#if defined(PLATFORM_PS2)
+#define MOB_GE_LIT 0
+#else
+#define MOB_GE_LIT 1
+#endif
+#if MOB_GE_LIT
+struct MobVertex { float u, v; signed char nx, ny, nz, npad; float x, y, z; };
+#define MOB_FMT Renderer::VERTEX_TYPE_PTN
+#else
 struct MobVertex { float u, v; float x, y, z; };
+#define MOB_FMT Renderer::VERTEX_TYPE_PT
+#endif
 
 #define MOB_LIGHTING 1
 
@@ -78,6 +89,13 @@ inline unsigned int mobFaceLitColor(const float* m, int face, unsigned int brCol
 
 void mobDrawPartLit(const MobVertex* base, unsigned int brCol, const float* toWorld = 0);
 
+struct MobRenderOverride {
+    bool active;
+    float outer[16];
+    unsigned int light;
+};
+extern MobRenderOverride g_mobRenderOverride;
+
 struct SkinVertex { float u, v; unsigned int color; float x, y, z; };
 
 struct MobAnim {
@@ -91,7 +109,27 @@ MobAnim mobAnimSetup(Mob* mob, float rot, float a);
 
 #define MOB_MAX_PARTS 16
 
-struct MobPart { MobVertex base[36]; float px, py, pz; float xRot, yRot, zRot; bool head; };
+struct MobPart { MobVertex base[36]; float px, py, pz; float xRot, yRot, zRot; bool head; bool rollable; };
+
+inline void mobPartAttach(MobPart& c, const MobPart& p, float x, float y, float z, float xr, float yr, float zr) {
+    struct M { float m[9]; M(float a, float b, float g) {
+        const float sx = sinf(a), cx = cosf(a), sy = sinf(b), cy = cosf(b), sz = sinf(g), cz = cosf(g);
+        m[0] = cz * cy; m[1] = cz * sy * sx - sz * cx; m[2] = cz * sy * cx + sz * sx;
+        m[3] = sz * cy; m[4] = sz * sy * sx + cz * cx; m[5] = sz * sy * cx - cz * sx;
+        m[6] = -sy;     m[7] = cy * sx;                m[8] = cy * cx;
+    } };
+    const M P(p.xRot, p.yRot, p.zRot), C(xr, yr, zr);
+    c.px = p.px + P.m[0] * x + P.m[1] * y + P.m[2] * z;
+    c.py = p.py + P.m[3] * x + P.m[4] * y + P.m[5] * z;
+    c.pz = p.pz + P.m[6] * x + P.m[7] * y + P.m[8] * z;
+    #define PC(r, k) (P.m[(r) * 3] * C.m[k] + P.m[(r) * 3 + 1] * C.m[3 + (k)] + P.m[(r) * 3 + 2] * C.m[6 + (k)])
+    float s = -PC(2, 0);
+    s = s > 1.0f ? 1.0f : s < -1.0f ? -1.0f : s;
+    c.yRot = asinf(s);
+    c.xRot = atan2f(PC(2, 1), PC(2, 2));
+    c.zRot = atan2f(PC(1, 0), PC(0, 0));
+    #undef PC
+}
 
 bool mobNearMatrix(float vm[16], float* minEdge, float* safePerEdge);
 
@@ -108,11 +146,34 @@ inline void mobBoxToColoured(SkinVertex* dst, const MobVertex* src, int n, unsig
     }
 }
 
+typedef void (*MobSetupRotations)(Mob* mob, float ibody, float a);
+
+typedef void (*MobAdditionalRender)(Mob* mob, MobPart* parts, float a, unsigned int light);
+
+struct MobArmorPass {
+    Texture*     tex;
+    MobPart*     parts;
+    int          count;
+    unsigned int color;
+    bool         additive;
+    float        uOff, vOff;
+
+    bool         lit;
+    bool         depthWrite = false;
+};
+
+inline unsigned int mobHurtTint(unsigned int c) {
+    const unsigned int HURT_GB = 140;
+    return (c & 0xFF0000FFu) | ((((c >> 16) & 0xFFu) * HURT_GB / 255) << 16) | ((((c >> 8) & 0xFFu) * HURT_GB / 255) << 8);
+}
 void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
                     float x, float y, float z, float ibody, float a, unsigned int tint,
                     float babyHeadY = 8.0f, float babyHeadZ = 4.0f, float modelScale = 1.0f,
                     float overlayWhite = 0.0f, int bowPartIndex = -1, float modelScaleY = -1.0f,
-                    short heldItemId = 0);
+                    MobSetupRotations setupRotations = 0,
+                    bool translucent = false, MobAdditionalRender additional = 0,
+                    const MobArmorPass* armor = 0, float babyHeadScale = 1.0f,
+                    bool darkSkinHurt = false);
 
 static inline int mobDepthBiasUnits(float d2, float nearZ, float biasBlocks) {
     if (d2 < 0.25f) d2 = 0.25f;

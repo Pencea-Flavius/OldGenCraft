@@ -12,6 +12,15 @@ struct PngReader {
 };
 
 char g_pngLastError[64] = "";
+#if defined(__psp__) || defined(PLATFORM_PS2)
+#include "world/level/storage/chunk_storage.h"
+#endif
+#ifdef PLATFORM_PS2
+#include <cerrno>
+#endif
+#ifdef __psp__
+#include <pspiofilemgr.h>
+#endif
 
 static void pngErrorFn(png_structp png, png_const_charp msg) {
     if (msg) {
@@ -33,7 +42,33 @@ static PngReader* pngOpenFile(FILE* fp, int* outW, int* outH);
 
 PngReader* pngOpenAt(const char* path, unsigned int offset, int* outW, int* outH) {
     FILE* fp = fopen(path, "rb");
+#ifdef __psp__
+    if (!fp) {
+
+        int fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+        if (fd == (int)0x80020320) {
+            chunkStorageDropOpenFiles();
+            fp = fopen(path, "rb");
+            if (!fp) fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+        }
+        if (!fp) {
+            if (fd >= 0) sceIoClose(fd);
+            snprintf(g_pngLastError, sizeof(g_pngLastError), "open 0x%08X", (unsigned)fd);
+            return 0;
+        }
+    }
+#elif defined(PLATFORM_PS2)
+
+    if (!fp && errno != ENOENT) {
+        const int why = errno;
+        chunkStorageDropOpenFiles();
+        fp = fopen(path, "rb");
+        if (!fp) snprintf(g_pngLastError, sizeof(g_pngLastError), "open errno %d", why);
+    }
     if (!fp) return 0;
+#else
+    if (!fp) return 0;
+#endif
     if (offset && fseek(fp, (long)offset, SEEK_SET) != 0) { fclose(fp); return 0; }
     return pngOpenFile(fp, outW, outH);
 }

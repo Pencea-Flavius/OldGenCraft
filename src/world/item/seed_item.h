@@ -7,8 +7,10 @@ class SeedItem : public Item {
 public:
     short resultTile;
     int   icon;
+    short targetLand;
 
-    SeedItem(short id, short resultTile, int icon) : Item(id), resultTile(resultTile), icon(icon) {
+    SeedItem(short id, short resultTile, int icon, short targetLand = BLOCK_FARMLAND)
+        : Item(id), resultTile(resultTile), icon(icon), targetLand(targetLand) {
         maxStackSize = 64;
         maxDamage = 0;
     }
@@ -19,6 +21,7 @@ public:
     virtual short plantedTileId() const { return resultTile; }
 };
 
-bool seedPlantOn(Player* player, World* world, int x, int y, int z, int face, short resultTile);
+bool seedPlantOn(Player* player, World* world, int x, int y, int z, int face, short resultTile,
+                 short targetLand = BLOCK_FARMLAND);
 
 #endif

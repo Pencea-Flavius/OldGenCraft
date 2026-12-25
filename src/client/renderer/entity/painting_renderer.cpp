@@ -1,16 +1,13 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/painting_renderer.h"
 #include "world/entity/painting.h"
 #include "world/entity/motive.h"
 #include "world/level/chunk/chunk.h"
 #include "client/renderer/entity/mob_model.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "platform/dcache.h"
 #include "platform/path.h"
-#include <pspgu.h>
-#include <pspgum.h>
-#include <pspkernel.h>
 #include <malloc.h>
 
 struct PVert { float u, v; float x, y, z; };
@@ -26,8 +23,8 @@ static void ensureArt() {
     if (s_artLoaded) return;
     s_artLoaded = true;
 
-    s_artOk = textureLoad16(assetPath("data/images/art/kz.png"), &s_art, GU_PSM_5650)
-           || textureLoad16("data/images/art/kz.png", &s_art, GU_PSM_5650);
+    s_artOk = textureLoad16(assetPath("data/images/art/kz.png"), &s_art, TEX_FMT_5650)
+           || textureLoad16("data/images/art/kz.png", &s_art, TEX_FMT_5650);
 }
 
 static inline int quad(PVert* m, int n,
@@ -137,30 +134,28 @@ void PaintingRenderer::render(Entity* entity, float x, float y, float z, float r
     PVert* mesh = getMesh(painting->motive, &n);
     if (!mesh || n <= 0) return;
 
-    unsigned int col = brightColorFloored(painting->getRawBrightness(), ENTITY_LIGHT_FLOOR);
+    unsigned int col = lightKeyRGB(painting->getLightKey(), ENTITY_LIGHT_FLOOR);
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 t = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
-    sceGumTranslate(&t);
-    sceGumRotateY(rot * 3.14159265f / 180.0f);
-    ScePspFVector3 s = { 1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f };
-    sceGumScale(&s);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 t = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
+    g_renderer.MatrixTranslateV(&t);
+    g_renderer.MatrixRotateY(rot * 3.14159265f / 180.0f);
+    RenderVec3 s = { 1.0f / 16.0f, 1.0f / 16.0f, 1.0f / 16.0f };
+    g_renderer.MatrixScaleV(&s);
 
-    ScePspFMatrix4 lm;
-    sceGumStoreMatrix(&lm);
+    RenderMatrix lm;
+    g_renderer.MatrixGet(lm.m);
     static const float FRONT[3] = { 0.0f, 0.0f, -1.0f };
     col = mobDirLitColor((const float*)&lm, FRONT, col);
 
-    sceGuEnable(GU_CULL_FACE);
-    sceGuFrontFace(GU_CCW);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetFrontFaceCCW(true);
     textureBind(&s_art);
-    sceGuColor(col);
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    n, 0, mesh);
-    sceGuColor(0xFFFFFFFFu);
+    g_renderer.StateSetColour(col);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, mesh, Renderer::VERTEX_TYPE_PT);
+    g_renderer.StateSetColour(0xFFFFFFFFu);
 
-    sceGumPopMatrix();
+    g_renderer.MatrixPop();
 }

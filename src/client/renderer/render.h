@@ -10,13 +10,18 @@ extern unsigned int g_clearColorNow;
 extern unsigned int g_skyColorNow;
 
 extern float g_camX, g_camY, g_camZ;
+extern float g_worldFov;
 
-extern float g_camYawNow;
+extern float g_camYawNow, g_camPitchNow;
 
 extern float g_nearZPlane;
 
 void gameRender(MenuState& s);
 
 bool gameProgressScreenUp();
+bool gameSettling();
+bool gameSettleOverlay(MenuState& s);
+
+void worldFogBlack(bool black);
 
 #endif

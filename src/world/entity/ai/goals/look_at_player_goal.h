@@ -10,14 +10,17 @@ class Entity;
 class LookAtPlayerGoal : public Goal {
 public:
     LookAtPlayerGoal(Mob* mob, float maxDistance, float startChance = 0.02f);
+
+    LookAtPlayerGoal(Mob* mob, int lookAtType, float maxDistance, float startChance = 0.02f);
     virtual bool canUse();
     virtual bool canContinueToUse();
     virtual void start();
     virtual void stop();
     virtual void tick();
-private:
+protected:
     Entity* target() const;
     Mob*  mob;
+    int   lookAtType;
     float maxDistance, startChance;
     int   targetId, ticksLeft;
 };

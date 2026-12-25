@@ -2,11 +2,23 @@
 #ifndef MCPSP_CLIENT_GUI_SCREENS_CONTROL_SCHEME_H
 #define MCPSP_CLIENT_GUI_SCREENS_CONTROL_SCHEME_H
 
+#include "platform/input.h"
 #include "client/gui/screens/menu.h"
 
-#define CONTROL_SCHEMES 4
+#define CONTROL_SCHEMES 7
+#define SCHEME_DS3      3
+
+#define SCHEME_VITA     4
+
+#define SCHEME_PAD2     5
+#define SCHEME_PAD3     6
+static inline bool controlSchemeIsPad(int s) { return s == SCHEME_DS3 || s == SCHEME_PAD2 || s == SCHEME_PAD3; }
+
+int controlSchemeListed(const int** list);
 
 extern int g_controlScheme;
+
+int controlSchemeActive();
 
 #define ACT_DROP        0x04000000u
 #define ACT_INVENTORY   0x08000000u
@@ -15,15 +27,21 @@ extern int g_controlScheme;
 
 void controlSchemeNotePad(unsigned int buttons, unsigned char rx, unsigned char ry);
 bool controlSchemeAvailable(int scheme);
+bool controlSchemeSelectable(int scheme);
 
 bool controlSchemeIsPadLayout();
+bool southpawApplies();
 
 unsigned int controlSchemeMenuAlias(unsigned int buttons);
 
 extern int g_japaneseLayout;
 unsigned int menuFaceSwap(unsigned int buttons);
 
+bool controlSchemeHasCraftButton();
+
 unsigned int controlSchemeRemap(unsigned int buttons);
+
+unsigned int controlSchemeStickFilter(unsigned int buttons, unsigned char rx, unsigned char ry);
 
 unsigned int controlSchemeButtonFor(unsigned int logical);
 

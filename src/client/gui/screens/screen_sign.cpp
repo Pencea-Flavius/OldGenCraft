@@ -1,16 +1,30 @@
 
-#include <pspctrl.h>
-#include <pspgu.h>
+#include "render/render_manager.h"
+#include "platform/input.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
+#if defined(PLATFORM_3DS)
+#include "client/gui/screens/abstract_container_screen.h"
+#include "client/gui/screens/ctr_panel.h"
+#include "render/c3d/ctr_screens.h"
+#endif
+#include "client/gui/screens/lce/lce_widgets.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/screen.h"
 #include "client/renderer/tileentity/tile_entity_renderer.h"
 #include "gpu/sprite.h"
 #include "platform/audio/sound.h"
+#include "platform/dialog.h"
 #include "world/level/tile/entity/sign_tile_entity.h"
 #include "world/level/level.h"
+
+#if defined(PLATFORM_3DS)
+
+static const float ROW_X = CTR_X0 + 10, ROW_Y = CTR_Y0 + 38, ROW_W = 300, ROW_H = 32, ROW_STEP = 37;
+static const float DONE_Y = CTR_Y0 + 192, DONE_H = 38;
+#endif
 
 SignTileEntity* g_signEditing = 0;
 
@@ -30,7 +44,25 @@ void signStopEdit() {
     g_signEditing = 0;
     signOskForget();
 }
+static const float SIGN_SCALE = ((272.0f / 2.0f) / 32.0f) * 0.9f;
+
+#if defined(PLATFORM_3DS)
+static float boardY() { return 61; }
+#else
+static float boardY() { return floorf((keyboardTop() - 32.0f * SIGN_SCALE) / 2.0f); }
+#endif
+#if defined(PLATFORM_ANDROID)
+void signTouchBoard(float* top, float* bottom) { *top = boardY(); *bottom = *top + 32.0f * SIGN_SCALE; }
+int signTouchLine(float x, float y) {
+    y -= boardY();
+    if (fabsf(x - 240.0f) > 32.0f * SIGN_SCALE || y < 0 || y >= 32.0f * SIGN_SCALE) return -1;
+    const int line = (int)(y / (SIGN_SCALE * (8.0f / 11.0f) * 10.0f));
+    return line < SignTileEntity::NUM_LINES ? line : SignTileEntity::NUM_LINES - 1;
+}
+#endif
+
 struct SignScreen : Screen {
+    void renderBackground(MenuState&) {}
     void renderContent(MenuState& s);
     void handleInput(MenuState& s, unsigned int pressed, unsigned int held);
 };
@@ -41,16 +73,27 @@ void SignScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int ) 
     if (!ste) return;
 
     int sel = ste->selectedLine;
-    if ((pressed & PSP_CTRL_UP) && sel > 0) {
+#if defined(PLATFORM_3DS)
+    float px, py;
+    inputPcPointer(&px, &py);
+    if (ctrTapped()) {
+        if (!(pressed & BTN_CROSS)) return;
+        pressed = 0;
+        const int row = (int)floorf((py - ROW_Y) / ROW_STEP);
+        if (py >= DONE_Y) pressed = BTN_CIRCLE;
+        else if (row >= 0 && row < SignTileEntity::NUM_LINES) { ste->selectedLine = row; pressed = BTN_CROSS; }
+    }
+#endif
+    if ((pressed & BTN_UP) && sel > 0) {
         ste->selectedLine = sel - 1;
-        soundPlay("random.click", 1.0f, 1.0f);
+        uiSound(UI_SFX_FOCUS);
     }
-    if ((pressed & PSP_CTRL_DOWN) && sel < SignTileEntity::NUM_LINES - 1) {
+    if ((pressed & BTN_DOWN) && sel < SignTileEntity::NUM_LINES - 1) {
         ste->selectedLine = sel + 1;
-        soundPlay("random.click", 1.0f, 1.0f);
+        uiSound(UI_SFX_FOCUS);
     }
-    if (pressed & PSP_CTRL_CROSS) signEditLine(ste->selectedLine);
-    if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) {
+    if (pressed & BTN_CROSS) signEditLine(ste->selectedLine);
+    if (pressed & (BTN_CIRCLE | BTN_START)) {
         ste->selectedLine = -1;
         signStopEdit();
     }
@@ -60,12 +103,23 @@ void SignScreen::renderContent(MenuState& s) {
     SignTileEntity* ste = signEditLive();
     if (!ste) return;
 
-    sceGuDisable(GU_DEPTH_TEST);
+    g_renderer.StateSetDepthTestEnable(false);
+#if defined(PLATFORM_3DS)
+    ctrItemsScreen();
+    guiFill(CTR_X0, CTR_Y0, 320, 240, 0xFFC6C6C6u);
+    ctrText(s, CTR_X0 + 160, CTR_Y0 + 12, "Edit sign message", 0xFF303030u, 300, LCE_ALIGN_CENTRE);
+    for (int i = 0; i < SignTileEntity::NUM_LINES; i++) {
+        const float y = ROW_Y + i * ROW_STEP;
+        const bool on = i == ste->selectedLine;
+        guiFill(ROW_X, y, ROW_W, ROW_H, on ? CTR_GREEN : 0xFF000000u);
+        guiFill(ROW_X + 2, y + 2, ROW_W - 4, ROW_H - 4, 0xFF383838u);
+        ctrText(s, ROW_X + ROW_W / 2, y + 9, ste->messages[i].c_str(), 0xFFFFFFFFu, ROW_W - 12, LCE_ALIGN_CENTRE);
+    }
+    ctrButton(s, ROW_X, DONE_Y, ROW_W, DONE_H, "Done");
+    const CtrTop top;
+#endif
 
-    const float scale = ((272.0f / 2.0f) / 32.0f) * 0.9f;
-    const float bx = 480.0f / 2.0f - 32.0f * scale;
-
-    const float by = (272.0f - 32.0f * scale) / 2.0f;
+    const float scale = SIGN_SCALE, bx = 480.0f / 2.0f - 32.0f * scale, by = boardY();
     Texture* tex = signBoardTexture();
     if (tex) {
         textureBind(tex);
@@ -76,7 +130,11 @@ void SignScreen::renderContent(MenuState& s) {
     if (s.haveFont) {
 
         const float textScale = 8.0f / 11.0f;
+#if defined(PLATFORM_3DS)
+        const float ts = 2;
+#else
         const float ts = fontSnapScale(scale * textScale);
+#endif
         for (int i = 0; i < SignTileEntity::NUM_LINES; i++) {
             const std::string& msg = ste->messages[i];
             char buf[40];
@@ -90,9 +148,20 @@ void SignScreen::renderContent(MenuState& s) {
             float x = 480.0f / 2.0f - fontTextWidth(&s.font, buf) * ts / 2.0f;
             float y = by + scale * (2.0f + textScale * 10.0f * i);
             fontDrawText(&s.font, x, y, buf, 0xFF000000u, ts);
+            const int caret = i == ste->selectedLine && menuOskUp() && keyboardCaretShown() ? keyboardCaret() : -1;
+            if (caret >= 0) {
+                const std::string before = (msg.length() < 14 ? "> " : "") + msg.substr(0, caret);
+                lceFill(x + fontTextWidth(&s.font, before.c_str()) * ts, y - ts, ts, 9 * ts, 0xFF000000u);
+            }
+#if defined(MENU_POINTER) && !defined(PLATFORM_3DS)
+
+            inputPcWidget(bx, y - scale, 64.0f * scale, scale * textScale * 10.0f, i == ste->selectedLine,
+                          PC_WIDGET_BUTTON);
+#endif
         }
     }
 
+    if (menuOskUp()) { g_renderer.StateSetDepthTestEnable(true); return; }
     ButtonHint h[4];
     int n = 0;
     h[n++] = menuFaceHint(true, "Write");
@@ -100,12 +169,12 @@ void SignScreen::renderContent(MenuState& s) {
     int sel = ste->selectedLine;
     bool canUp   = sel > 0;
     bool canDown = sel >= 0 && sel < SignTileEntity::NUM_LINES - 1;
-    if (canUp)   h[n++] = (ButtonHint){ BTN_ICON_UP,   PSP_CTRL_UP,   canDown ? "" : "Move row" };
-    if (canDown) h[n++] = (ButtonHint){ BTN_ICON_DOWN, PSP_CTRL_DOWN, "Move row" };
+    if (canUp)   h[n++] = (ButtonHint){ BTN_ICON_UP,   BTN_UP,   canDown ? "" : "Move row" };
+    if (canDown) h[n++] = (ButtonHint){ BTN_ICON_DOWN, BTN_DOWN, "Move row" };
 
     buttonHintsDraw(s, h, n, UI_HINTS_Y);
 
-    sceGuEnable(GU_DEPTH_TEST);
+    g_renderer.StateSetDepthTestEnable(true);
 }
 
 static SignScreen s_signScreen;

@@ -22,6 +22,8 @@ enum SkinAnimBit {
     SKIN_ANIM_DISABLE_LEG0,
     SKIN_ANIM_DISABLE_LEG1,
     SKIN_ANIM_DISABLE_HAIR,
+
+    SKIN_ANIM_SLIM = 19,
 };
 
 struct SkinBox {

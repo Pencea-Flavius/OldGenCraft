@@ -1,0 +1,82 @@
+include sources.mk
+comma := ,
+
+SDK   ?= $(HOME)/Android/Sdk
+JAVA_HOME ?= /usr/lib/jvm/java-17-openjdk
+KEYSTORE  ?= $(HOME)/Android/mcoldgen.keystore
+OLD   = $(SDK)/ndk/android-ndk-r16b
+LIBS5 = $(SDK)/ndk/android-ndk-r10e/platforms
+NEW   = $(SDK)/ndk/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin
+BT    = $(SDK)/build-tools/35.0.1
+JAR   = $(SDK)/platforms/android-35/android.jar
+OUT   = build/android
+ABIS ?= armeabi armeabi-v7a x86 arm64-v8a x86_64
+
+CXX_SRCS = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) src/platform/pc/sys_pc.cpp src/platform/pc/dialog_pc.cpp \
+           src/platform/pc/power_pc.cpp src/platform/pc/sound_pc.cpp $(wildcard src/platform/android/*.cpp) \
+           src/render/gles/render_gles.cpp
+C_SRCS   = $(wildcard android/third_party/libpng/*.c)
+
+FLAGS = -fsigned-char -O2 -g0 -fPIC -MMD -MP -fno-strict-aliasing -ffunction-sections -fdata-sections -Wno-everything \
+        -DPLATFORM_PC -DPLATFORM_ANDROID -DRENDER_GL -DPNG_ARM_NEON_OPT=0 -Dmain=gameMain \
+        -Isrc/platform/android/shim -Iandroid/third_party -Iandroid/third_party/libpng -Isrc $(EXTRA_CFLAGS)
+LINK  = -shared -Wl,-soname,libmcoldgen.so -Wl,--no-undefined -Wl,--gc-sections -Wl,-z,noexecstack -s
+LIBS  = -lGLESv1_CM -llog -lz -lm -ldl -lc
+
+CLANG_OLD = LD_LIBRARY_PATH=$(HOME)/Android/compat $(OLD)/toolchains/llvm/prebuilt/linux-x86_64/bin
+STL   = $(OLD)/sources/cxx-stl/llvm-libc++
+define OLDABI
+CC_$(1)  = $(CLANG_OLD)/clang -target $(2) -gcc-toolchain $(OLD)/toolchains/$(4)/prebuilt/linux-x86_64 $(5)
+INC_$(1) = --sysroot=$(OLD)/sysroot -isystem $(OLD)/sysroot/usr/include/$(3) -D__ANDROID_API__=14
+INCXX_$(1) = -std=gnu++1z -isystem $(STL)/include -isystem $(OLD)/sources/android/support/include -isystem $(STL)abi/include
+LD_$(1)  = --sysroot=$(LIBS5)/$(6) -Wl,--hash-style=sysv -L$(STL)/libs/$(1) -lc++_static -lc++abi -landroid_support $(7) -lgcc
+endef
+$(eval $(call OLDABI,armeabi,armv5te-none-linux-androideabi,arm-linux-androideabi,arm-linux-androideabi-4.9,-march=armv5te -msoft-float,android-5/arch-arm,-lunwind -latomic))
+$(eval $(call OLDABI,armeabi-v7a,armv7-none-linux-androideabi,arm-linux-androideabi,arm-linux-androideabi-4.9,-march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3-d16,android-5/arch-arm,-lunwind -Wl$(comma)--fix-cortex-a8))
+$(eval $(call OLDABI,x86,i686-none-linux-android,i686-linux-android,x86-4.9,-march=i686 -msse3 -mfpmath=sse -mstackrealign,android-9/arch-x86,))
+
+CC_arm64-v8a = $(NEW)/clang --target=aarch64-linux-android21
+CC_x86_64    = $(NEW)/clang --target=x86_64-linux-android21
+INCXX_arm64-v8a = -std=gnu++17
+INCXX_x86_64    = -std=gnu++17
+LD_arm64-v8a = -static-libstdc++ -lc++_static -lc++abi -Wl,-z,max-page-size=16384
+LD_x86_64    = $(LD_arm64-v8a)
+
+APK = $(OUT)/mcoldgen.apk
+all: $(APK)
+
+define ABI
+OBJS_$(1) = $(CXX_SRCS:%.cpp=$(OUT)/$(1)/%.o) $(C_SRCS:%.c=$(OUT)/$(1)/%.o)
+$(OUT)/$(1)/%.o: %.cpp
+	@mkdir -p $$(dir $$@)
+	@$$(CC_$(1)) -x c++ -include src/platform/android/compat.h $$(INCXX_$(1)) $$(INC_$(1)) $$(FLAGS) -c $$< -o $$@
+$(OUT)/$(1)/%.o: %.c
+	@mkdir -p $$(dir $$@)
+	@$$(CC_$(1)) $$(INC_$(1)) $$(FLAGS) -c $$< -o $$@
+$(OUT)/apk/lib/$(1)/libmcoldgen.so: $$(OBJS_$(1))
+	@mkdir -p $$(dir $$@)
+	$$(file >$(OUT)/$(1)/objs.txt,$$^)
+	$$(CC_$(1)) -o $$@ @$(OUT)/$(1)/objs.txt $$(LINK) -Wl,-Map=$(OUT)/$(1)/libmcoldgen.map $$(LD_$(1)) $$(LIBS)
+-include $$(OBJS_$(1):.o=.d)
+endef
+$(foreach a,$(ABIS),$(eval $(call ABI,$(a))))
+SOS = $(ABIS:%=$(OUT)/apk/lib/%/libmcoldgen.so)
+
+$(OUT)/apk/classes.dex: android/java/com/mcoldgen/Main.java
+	@rm -rf $(OUT)/classes; mkdir -p $(OUT)/classes $(OUT)/apk
+	$(JAVA_HOME)/bin/javac -nowarn --release 8 -cp $(JAR) -d $(OUT)/classes $<
+	JAVA_HOME=$(JAVA_HOME) PATH=$(JAVA_HOME)/bin:$$PATH $(BT)/d8 --release --min-api 5 --lib $(JAR) --output $(OUT)/apk $$(find $(OUT)/classes -name '*.class')
+
+$(KEYSTORE):
+	$(JAVA_HOME)/bin/keytool -genkeypair -keystore $@ -storetype JKS -storepass mcoldgen -keypass mcoldgen -alias mcoldgen \
+	    -keyalg RSA -keysize 2048 -sigalg SHA1withRSA -validity 20000 -dname "CN=mcoldgen"
+
+$(APK): $(SOS) $(OUT)/apk/classes.dex android/AndroidManifest.xml $(wildcard android/res/*/*) $(KEYSTORE) $(shell find data -type f | sed 's/ /\\ /g')
+	rm -f $(OUT)/raw.apk $@
+	$(BT)/aapt package -f -M android/AndroidManifest.xml -S android/res -I $(JAR) -F $(OUT)/raw.apk
+	python3 tools/android_zip.py $(OUT)/raw.apk $(OUT)/apk $(ABIS)
+	$(BT)/zipalign -P 16 -f 4 $(OUT)/raw.apk $@
+	JAVA_HOME=$(JAVA_HOME) PATH=$(JAVA_HOME)/bin:$$PATH $(BT)/apksigner sign --ks $(KEYSTORE) --ks-pass pass:mcoldgen --min-sdk-version 5 $@
+	ls -la $@
+
+.PHONY: all

@@ -2,7 +2,6 @@
 #include "world/entity/motive.h"
 #include "world/entity/entity_types.h"
 #include "world/item/item.h"
-#include "client/gamemode/gamemode.h"
 #include "nbt/compound_tag.h"
 
 Painting::Painting(Level* level) : super(level), motive(MOTIVE_DEFAULT) {
@@ -57,7 +56,6 @@ int Painting::getHeight() { return kMotives[motive].h; }
 
 void Painting::dropItem() {
 
-    if (g_gameMode && g_gameMode->isCreative()) return;
     spawnAtLocation(ITEM_PAINTING, 1);
 }
 

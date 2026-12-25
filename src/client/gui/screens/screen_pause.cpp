@@ -1,7 +1,7 @@
 
-#include <pspctrl.h>
-#include <pspgu.h>
-#include <psputility.h>
+#include "render/render_manager.h"
+#include "platform/input.h"
+#include "platform/dialog.h"
 #include <cstdio>
 #include <cstring>
 
@@ -10,200 +10,155 @@
 #include "gpu/sprite.h"
 #include "platform/audio/sound.h"
 #include "gpu/gui_atlas.h"
+#include "client/gui/screens/lce/lce_screen.h"
+#include "client/gui/screens/lce/lce_theme.h"
+#include "client/gui/screens/lce/lce_widgets.h"
+#include "client/gui/hud.h"
+#include "client/gui/screens/control_scheme.h"
+#include "world/level/world.h"
+
+extern World g_world;
 
 bool g_paused        = false;
 int  g_pauseSel      = 0;
 int  g_thirdPerson   = 0;
 bool g_quitConfirm   = false;
-int  g_quitConfirmSel = 1;
+int  g_quitConfirmSel = 0;
 bool g_optionsOpen   = false;
 
 static const char* const kPauseButtons[] = {
-    "Back to game", "Options", "Save", "Quit to title",
+    "Resume Game", "Help & Options", "Achievements", "Save Game", "Exit Game",
 };
 static const int PAUSE_BUTTONS = (int)(sizeof(kPauseButtons) / sizeof(kPauseButtons[0]));
 
-static const float PAUSE_V2    = VW / 20.0f;
-static const float PAUSE_BTN_W = 8.0f * PAUSE_V2;
-static const float PAUSE_BTN_H = 20.0f;
-static const float PAUSE_PITCH = 25.0f;
-static const float PAUSE_BTN_Y = 24.0f;
-static const float PAUSE_LIST_W = 8.0f * PAUSE_V2;
-static const float PAUSE_LIST_X = VW - PAUSE_LIST_W - PAUSE_V2;
-static const float PAUSE_LIST_Y = VH / 10.0f;
-static const float PAUSE_LIST_H = 8.0f * (VH / 10.0f);
-
-static const float PAUSE_ROW_H   = 15.0f;
-static const float PAUSE_ROW_Y0  = 2.0f;
-static const float PAUSE_NAME_X  = 3.0f;
-static const float PAUSE_NAME_Y  = 4.0f;
+static bool s_saveConfirm = false;
+static int  s_saveConfirmSel = 0;
 
 const char* pausePlayerName() {
+#if defined(PLATFORM_TV)
+    return g_playerName;
+#endif
     static char s_name[64];
     static bool s_read = false;
     if (!s_read) {
         s_read = true;
-        s_name[0] = '\0';
-        sceUtilityGetSystemParamString(PSP_SYSTEMPARAM_ID_STRING_NICKNAME, s_name, sizeof(s_name));
+        systemNickname(s_name, sizeof(s_name));
         if (!s_name[0]) std::snprintf(s_name, sizeof(s_name), "Player");
     }
     return s_name;
 }
 
-int pausePlayerList(const char** outNames, bool* outIsLocal, int max) {
-    if (max <= 0) return 0;
-    outNames[0] = pausePlayerName();
-    outIsLocal[0] = true;
-    return 1;
-}
 struct PauseScreen : Screen {
+
+#if defined(PLATFORM_3DS)
+    void renderBackground(MenuState& s) { Screen::renderBackground(s); }
+#else
+    void renderBackground(MenuState&) {}
+#endif
     void renderContent(MenuState& s);
     void handleInput(MenuState& s, unsigned int pressed, unsigned int held);
 };
 
+static void confirmMove(unsigned int pressed, int* sel, int n) {
+    const int before = *sel;
+    if (pressed & BTN_UP)   *sel = (*sel + n - 1) % n;
+    if (pressed & BTN_DOWN) *sel = (*sel + 1) % n;
+    if (*sel != before) uiSound(UI_SFX_FOCUS);
+}
+
 void PauseScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int ) {
 
     if (g_quitConfirm) {
-        int before = g_quitConfirmSel;
-        if (pressed & PSP_CTRL_LEFT)  g_quitConfirmSel = 0;
-        if (pressed & PSP_CTRL_RIGHT) g_quitConfirmSel = 1;
-        if (g_quitConfirmSel != before) soundPlay("random.click", 1.0f, 1.0f);
-        if (pressed & PSP_CTRL_CIRCLE) { soundPlay("random.click", 1.0f, 1.0f); g_quitConfirm = false; return; }
-        if (pressed & PSP_CTRL_CROSS) {
-            soundPlay("random.click", 1.0f, 1.0f);
+        confirmMove(pressed, &g_quitConfirmSel, 3);
+        if (pressed & BTN_CIRCLE) { uiSound(UI_SFX_BACK); g_quitConfirm = false; return; }
+        if (pressed & BTN_CROSS) {
+            uiSound(UI_SFX_PRESS);
             g_quitConfirm = false;
+            if (g_quitConfirmSel == 1) {
+                g_quitAfterSave = true;
+                g_saveRequested = true;
+                g_paused = false;
+            } else if (g_quitConfirmSel == 2) {
+                quitToMenuNoSave(s);
+                g_paused = false;
+            }
+        }
+        return;
+    }
 
-            if (g_quitConfirmSel == 0) { quitToMenuNoSave(s); g_paused = false; }
+    if (s_saveConfirm) {
+        confirmMove(pressed, &s_saveConfirmSel, 2);
+        if (pressed & BTN_CIRCLE) { uiSound(UI_SFX_BACK); s_saveConfirm = false; return; }
+        if (pressed & BTN_CROSS) {
+            uiSound(UI_SFX_PRESS);
+            s_saveConfirm = false;
+            if (s_saveConfirmSel == 1) { g_saveRequested = true; g_paused = false; }
         }
         return;
     }
 
     const int selBefore = g_pauseSel;
-    if ((pressed & PSP_CTRL_UP)   && g_pauseSel > 0)                  g_pauseSel--;
-    if ((pressed & PSP_CTRL_DOWN) && g_pauseSel < PAUSE_BUTTONS - 1)  g_pauseSel++;
-    if (g_pauseSel != selBefore) soundPlay("random.click", 1.0f, 1.0f);
+    if (pressed & BTN_UP)   g_pauseSel = (g_pauseSel + PAUSE_BUTTONS - 1) % PAUSE_BUTTONS;
+    if (pressed & BTN_DOWN) g_pauseSel = (g_pauseSel + 1) % PAUSE_BUTTONS;
+    if (g_pauseSel != selBefore) uiSound(UI_SFX_FOCUS);
 
-    if (pressed & (PSP_CTRL_CIRCLE | PSP_CTRL_SELECT)) {
-        soundPlay("random.click", 1.0f, 1.0f);
+    const bool lceMap = controlSchemeIsPad(controlSchemeActive()) || controlSchemeActive() == SCHEME_VITA;
+    if (pressed & (BTN_CIRCLE | (lceMap ? BTN_START : BTN_SELECT))) {
+        uiSound(UI_SFX_BACK);
         g_paused = false;
         return;
     }
-    if (pressed & PSP_CTRL_CROSS) {
-        soundPlay("random.click", 1.0f, 1.0f);
+    if (pressed & BTN_CROSS) {
+        uiSound(UI_SFX_PRESS);
         switch (g_pauseSel) {
             case 0: g_paused = false; break;
             case 1:
 
+                lceOpen(s, LCE_HELPOPTIONS, true);
                 g_optionsOpen = true;
                 g_paused = false;
                 break;
-            case 2: g_saveRequested = true; g_paused = false; break;
-            case 3: g_quitConfirm = true; g_quitConfirmSel = 1; break;
+            case 2:
+                lceOpen(s, LCE_ACHIEVEMENTS, true);
+                g_optionsOpen = true;
+                g_paused = false;
+                break;
+            case 3: s_saveConfirm = true; s_saveConfirmSel = 0; break;
+            case 4: g_quitConfirm = true; g_quitConfirmSel = 0; break;
         }
     }
-    if (pressed & PSP_CTRL_TRIANGLE) {
-        soundPlay("random.click", 1.0f, 1.0f);
-        g_isoMapRequested = true;
-        g_paused = false;
-    }
-}
-
-void guiTButton(MenuState& s, float x, float y, float w, float h, bool pressed,
-                float destCorner) {
-    drawNinePatch(s, GA_SS_SLOT_X + (pressed ? 0.0f : 8.0f), GA_SS_SLOT_Y,
-                  8.0f, 8.0f, 2.0f, x, y, w, h, destCorner);
-}
-
-void guiTButtonLabel(MenuState& s, float x, float y, float w, float h,
-                     const char* label, bool hovered, bool active, float scale) {
-    if (!s.haveFont) return;
-
-    unsigned int col = !active ? GUI_DISABLED : hovered ? 0xFFA0FFFFu : 0xFFE0E0E0u;
-    float lw = fontTextWidth(&s.font, label) * scale;
-    fontDrawTextShadow(&s.font, x * UI_SCALE + (w * UI_SCALE - lw) / 2.0f,
-                       (y + h / 2.0f) * UI_SCALE - 4.0f * scale, label, col, scale);
 }
 
 void PauseScreen::renderContent(MenuState& s) {
-    Font& font = s.font; bool haveFont = s.haveFont;
-    bool haveGui = s.haveGui;
+    g_renderer.StateSetDepthTestEnable(false);
 
-    sceGuDisable(GU_DEPTH_TEST);
+    lceFill(0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, LCE_SHADE);
+    lceLogo();
+    for (int i = 0; i < PAUSE_BUTTONS; i++)
+        lceButton(LCE_BTN_X, LCE_BTN_Y0 + i * LCE_BTN_STEP, kPauseButtons[i],
+                  g_pauseSel == i, true);
 
-    if (haveGui && haveFont) {
-
-        const char* title = "Game menu";
-        float tw = fontTextWidth(&font, title) * UI_SCALE;
-        fontDrawTextShadow(&font,
-                           (PAUSE_V2 + PAUSE_BTN_W / 2.0f) * UI_SCALE - tw / 2.0f,
-                           (PAUSE_BTN_Y - 11.0f) * UI_SCALE, title, 0xFFFFFFFFu, UI_SCALE);
-
-        for (int i = 0; i < PAUSE_BUTTONS; i++) {
-            bool hover = (g_pauseSel == i);
-            float by = PAUSE_BTN_Y + i * PAUSE_PITCH;
-            guiTButton(s, PAUSE_V2, by, PAUSE_BTN_W, PAUSE_BTN_H, hover);
-            guiTButtonLabel(s, PAUSE_V2, by, PAUSE_BTN_W, PAUSE_BTN_H,
-                            kPauseButtons[i], hover, true);
-        }
-
-        const unsigned int LIST_EDGE = 0x69000000u;
-        const unsigned int LIST_FILL = 0x452D2D2Du;
-        drawRect(PAUSE_LIST_X * UI_SCALE, PAUSE_LIST_Y * UI_SCALE,
-                 PAUSE_LIST_W * UI_SCALE, PAUSE_LIST_H * UI_SCALE, LIST_EDGE);
-        drawRect((PAUSE_LIST_X + 1.0f) * UI_SCALE, (PAUSE_LIST_Y + 1.0f) * UI_SCALE,
-                 (PAUSE_LIST_W - 2.0f) * UI_SCALE, (PAUSE_LIST_H - 2.0f) * UI_SCALE, LIST_FILL);
-
-        const char* names[16]; bool isLocal[16];
-        int n = pausePlayerList(names, isLocal, 16);
-        for (int i = 0; i < n; i++) {
-            float ry = PAUSE_LIST_Y + PAUSE_ROW_Y0 + i * PAUSE_ROW_H;
-            if (ry + PAUSE_ROW_H > PAUSE_LIST_Y + PAUSE_LIST_H) break;
-
-            drawRect(PAUSE_LIST_X * UI_SCALE, ry * UI_SCALE,
-                     PAUSE_LIST_W * UI_SCALE, PAUSE_ROW_H * UI_SCALE, LIST_FILL);
-            drawRect(PAUSE_LIST_X * UI_SCALE, ry * UI_SCALE,
-                     1.0f * UI_SCALE, PAUSE_ROW_H * UI_SCALE, LIST_EDGE);
-            drawRect((PAUSE_LIST_X + PAUSE_LIST_W - 1.0f) * UI_SCALE, ry * UI_SCALE,
-                     1.0f * UI_SCALE, PAUSE_ROW_H * UI_SCALE, LIST_EDGE);
-            drawRect(PAUSE_LIST_X * UI_SCALE, (ry + PAUSE_ROW_H - 1.0f) * UI_SCALE,
-                     PAUSE_LIST_W * UI_SCALE, 1.0f * UI_SCALE, LIST_EDGE);
-
-            unsigned int col = isLocal[i] ? 0xFFFFFFFFu : 0xFF777777u;
-            fontDrawTextClipped(&font, (PAUSE_LIST_X + PAUSE_NAME_X) * UI_SCALE,
-                                (ry + PAUSE_NAME_Y) * UI_SCALE, names[i], col, UI_SCALE,
-                                PAUSE_LIST_W - PAUSE_NAME_X * 2.0f);
-        }
-    }
-
-    if (g_quitConfirm && haveGui && haveFont) {
-        drawRect(0.0f, 0.0f, 480.0f, 272.0f, 0xB0000000u);
-        const char* line = "Are you sure you want to exit without saving?";
-        float lw = fontTextWidth(&font, line) * UI_SCALE;
-        fontDrawTextShadow(&font, (VW * UI_SCALE - lw) / 2.0f, 48.0f * UI_SCALE,
-                           line, 0xFFFFFFFFu, UI_SCALE);
-
-        const float btnW = 90.0f, btnH = 20.0f, gap = 12.0f;
-        const float totalW = btnW * 2 + gap;
-        const float bx0 = (VW - totalW) / 2.0f, by = 66.0f;
-        const char* clabels[2] = { "Quit", "Cancel" };
-        for (int i = 0; i < 2; ++i) {
-            bool hover = (g_quitConfirmSel == i);
-            float bx = bx0 + i * (btnW + gap);
-            guiTButton(s, bx, by, btnW, btnH, hover);
-            guiTButtonLabel(s, bx, by, btnW, btnH, clabels[i], hover, true);
-        }
+    if (g_quitConfirm) {
+        static const char* const kExit[3] = { "Cancel", "Exit and save", "Exit without saving" };
+        lceMessageBox("Exit Game",
+                   "Are you sure you want to exit to the main menu? Any unsaved progress will be lost.",
+                   kExit, 3, g_quitConfirmSel);
+    } else if (s_saveConfirm) {
+        static const char* const kSave[2] = { "Cancel", "OK" };
+        lceMessageBox("Save Game",
+                   "Are you sure you want to overwrite any previous save for this world with the current version of this world?",
+                   kSave, 2, s_saveConfirmSel);
     }
 
     {
-        ButtonHint h[3];
+        ButtonHint h[4];
         int n = 0;
         h[n++] = menuFaceHint(true, "Select");
-        if (!g_quitConfirm) h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, PSP_CTRL_TRIANGLE, "Isometric Photo" };
-        h[n++] = menuFaceHint(false, g_quitConfirm ? "Cancel" : "Back to game");
+        h[n++] = menuFaceHint(false, (g_quitConfirm || s_saveConfirm) ? "Cancel" : "Back");
         buttonHintsDraw(s, h, n);
     }
 
-    sceGuEnable(GU_DEPTH_TEST);
+    g_renderer.StateSetDepthTestEnable(true);
 }
 
 static PauseScreen s_pauseScreen;

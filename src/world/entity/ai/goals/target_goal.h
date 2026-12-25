@@ -9,13 +9,13 @@ class Entity;
 
 class TargetGoal : public Goal {
 public:
-    TargetGoal(Mob* mob, float radius, bool needsSight);
+
+    TargetGoal(Mob* mob, float radius, bool needsSight, bool mustReach = false);
+    virtual void start() { unseenTicks = 0; reachCache = 0; reachCacheTime = 0; }
     virtual bool canContinueToUse();
     virtual void stop();
 
     static const int UNSEEN_MEMORY = 60;
-
-    float keepRadius() const { return radius * 2.0f; }
 protected:
 
     bool canAttack(Entity* candidate, bool ignoreSight);
@@ -24,6 +24,10 @@ protected:
     float radius;
     bool  needsSight;
     int   unseenTicks;
+    bool  mustReach;
+    int   reachCache, reachCacheTime;
+private:
+    bool canReach(Entity* target);
 };
 
 #endif

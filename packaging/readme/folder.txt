@@ -1,0 +1,5 @@
+
+Keep the game and its data folder together. Worlds are saved in a saves folder
+next to the game: back it up before you update.
+
+Skin packs go in data/skinpacks, texture packs in data/texturepacks.

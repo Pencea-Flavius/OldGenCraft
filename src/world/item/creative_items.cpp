@@ -1,221 +1,319 @@
 #include "world/item/creative_items.h"
-#include "world/item/item.h"
 #include "world/level/chunk/chunk.h"
+#include "world/item/item_instance.h"
+#include "world/item/item.h"
+#include "world/item/bucket_item.h"
 #include "world/entity/entity_types.h"
 
 namespace {
 
-const CreativeEntry kItems[] = {
+#define E(id)          { (short)(id), 1, 0 }
+#define EA(id, aux)    { (short)(id), 1, (short)(aux) }
+#define EB(ench)       { (short)ITEM_ENCHANTED_BOOK, 1, 0, (unsigned char)((ench) + 1) }
 
-    { BLOCK_RAIL,               1, 0 },
-    { BLOCK_GOLDEN_RAIL,        1, 0 },
-    { BLOCK_COBBLESTONE,        1, 0 },
-    { BLOCK_STONE_BRICKS,       1, SB_NORMAL },
-    { BLOCK_STONE_BRICKS,       1, SB_MOSSY },
-    { BLOCK_STONE_BRICKS,       1, SB_CRACKED },
-    { BLOCK_MOSSY_COBBLE,       1, 0 },
+const CreativeEntry kBuilding[] = {
+    E(BLOCK_STONE), E(BLOCK_GRASS), E(BLOCK_DIRT), E(BLOCK_COBBLESTONE),
+    E(BLOCK_SAND),
+    EA(BLOCK_SANDSTONE, SS_DEFAULT), EA(BLOCK_SANDSTONE, SS_SMOOTH), EA(BLOCK_SANDSTONE, SS_CHISELED),
+    E(BLOCK_COAL_BLOCK),
+    E(BLOCK_GOLD_BLOCK), E(BLOCK_IRON_BLOCK), E(BLOCK_LAPIS_BLOCK), E(BLOCK_DIAMOND_BLOCK),
+    E(BLOCK_EMERALD_BLOCK),
+    EA(BLOCK_QUARTZ_BLOCK, QZ_DEFAULT),
+    E(BLOCK_ORE_COAL), E(BLOCK_ORE_LAPIS), E(BLOCK_ORE_DIAMOND), E(BLOCK_ORE_EMERALD), E(BLOCK_ORE_REDSTONE),
+    E(BLOCK_ORE_IRON), E(BLOCK_ORE_GOLD), E(BLOCK_ORE_QUARTZ),
+    E(BLOCK_BEDROCK),
+    EA(BLOCK_PLANKS, PLANK_OAK), EA(BLOCK_PLANKS, PLANK_SPRUCE),
+    EA(BLOCK_PLANKS, PLANK_BIRCH), EA(BLOCK_PLANKS, PLANK_JUNGLE),
+    EA(BLOCK_LOG, LOG_OAK), EA(BLOCK_LOG, LOG_SPRUCE), EA(BLOCK_LOG, LOG_BIRCH), EA(BLOCK_LOG, LOG_JUNGLE),
+    E(BLOCK_GRAVEL), E(BLOCK_BRICKS), E(BLOCK_MOSSY_COBBLE), E(BLOCK_OBSIDIAN),
+    E(BLOCK_CLAY), E(BLOCK_ICE), E(BLOCK_SNOW_BLOCK), E(BLOCK_NETHERRACK),
+    E(BLOCK_SOUL_SAND),
+    E(BLOCK_GLOWSTONE),
+    EA(BLOCK_STONE_BRICKS, SB_NORMAL), EA(BLOCK_STONE_BRICKS, SB_MOSSY), EA(BLOCK_STONE_BRICKS, SB_CRACKED),
+    EA(BLOCK_STONE_BRICKS, SB_CHISELED),
+    EA(BLOCK_MONSTER_EGG, MONSTER_HOST_ROCK), EA(BLOCK_MONSTER_EGG, MONSTER_HOST_COBBLE),
+    EA(BLOCK_MONSTER_EGG, MONSTER_HOST_STONEBRICK),
 
-    { BLOCK_PLANKS,             1, PLANK_OAK },
-    { BLOCK_PLANKS,             1, PLANK_SPRUCE },
-    { BLOCK_PLANKS,             1, PLANK_BIRCH },
-    { BLOCK_PLANKS,             1, PLANK_JUNGLE },
-    { BLOCK_BRICKS,             1, 0 },
-    { BLOCK_STONE,              1, 0 },
-    { BLOCK_DIRT,               1, 0 },
-    { BLOCK_GRASS,              1, 0 },
-    { BLOCK_CLAY,               1, 0 },
-    { BLOCK_SANDSTONE,          5, SS_DEFAULT },
-    { BLOCK_SANDSTONE,          5, SS_CHISELED },
-    { BLOCK_SANDSTONE,          5, SS_SMOOTH },
-    { BLOCK_SAND,               1, 0 },
-    { BLOCK_GRAVEL,             1, 0 },
-    { BLOCK_COBBLE_WALL,        1, WALL_COBBLE },
-    { BLOCK_COBBLE_WALL,        5, WALL_MOSSY },
-
-    { BLOCK_LOG,                5, LOG_OAK },
-    { BLOCK_LOG,                5, LOG_SPRUCE },
-    { BLOCK_LOG,                5, LOG_BIRCH },
-    { BLOCK_LOG,                5, LOG_JUNGLE },
-    { BLOCK_NETHER_BRICK,       1, 0 },
-    { BLOCK_NETHERRACK,         1, 0 },
-    { BLOCK_BEDROCK,            1, 0 },
-    { BLOCK_STAIRS_COBBLESTONE, 1, 0 },
-    { BLOCK_STAIRS_PLANKS,      1, 0 },
-    { BLOCK_STAIRS_SPRUCE,      1, 0 },
-    { BLOCK_STAIRS_BIRCH,       1, 0 },
-    { BLOCK_STAIRS_JUNGLE,      1, 0 },
-    { BLOCK_STAIRS_BRICK,       1, 0 },
-    { BLOCK_STAIRS_SANDSTONE,   1, 0 },
-    { BLOCK_STAIRS_STONE_BRICK, 1, 0 },
-    { BLOCK_STAIRS_NETHER_BRICK,1, 0 },
-    { BLOCK_STAIRS_QUARTZ,      1, 0 },
-
-    { BLOCK_SLAB,               1, DSLAB_STONE },
-    { BLOCK_SLAB,               1, DSLAB_COBBLE },
-    { BLOCK_WOOD_SLAB,          1, PLANK_OAK },
-    { BLOCK_WOOD_SLAB,          1, PLANK_SPRUCE },
-    { BLOCK_WOOD_SLAB,          1, PLANK_BIRCH },
-    { BLOCK_WOOD_SLAB,          1, PLANK_JUNGLE },
-    { BLOCK_SLAB,               1, DSLAB_BRICK },
-    { BLOCK_SLAB,               1, DSLAB_SAND },
-    { BLOCK_SLAB,               1, DSLAB_SMOOTHBRICK },
-    { BLOCK_SLAB,               1, DSLAB_QUARTZ },
-    { BLOCK_QUARTZ_BLOCK,       1, QZ_DEFAULT },
-    { BLOCK_QUARTZ_BLOCK,       1, QZ_PILLAR },
-    { BLOCK_QUARTZ_BLOCK,       1, QZ_CHISELED },
-    { BLOCK_ORE_COAL,           1, 0 },
-    { BLOCK_ORE_IRON,           1, 0 },
-    { BLOCK_ORE_GOLD,           1, 0 },
-    { BLOCK_ORE_DIAMOND,        1, 0 },
-    { BLOCK_ORE_LAPIS,          1, 0 },
-    { BLOCK_ORE_REDSTONE,       1, 0 },
-    { BLOCK_GOLD_BLOCK,         1, 0 },
-    { BLOCK_IRON_BLOCK,         1, 0 },
-    { BLOCK_DIAMOND_BLOCK,      1, 0 },
-    { BLOCK_LAPIS_BLOCK,        1, 0 },
-    { BLOCK_COAL_BLOCK,         1, 0 },
-    { BLOCK_OBSIDIAN,           1, 0 },
-
-    { BLOCK_GLOWING_OBSIDIAN,   1, 0 },
-    { BLOCK_ICE,                1, 0 },
-    { BLOCK_SNOW_BLOCK,         1, 0 },
-    { BLOCK_TOPSNOW,            1, 0 },
-    { BLOCK_GLASS,              1, 0 },
-    { BLOCK_GLOWSTONE,          1, 0 },
-    { BLOCK_NETHER_REACTOR,     1, 0 },
-    { BLOCK_LADDER,             1, 0 },
-    { BLOCK_SPONGE,             1, 0 },
-    { BLOCK_TORCH,              1, 0 },
-    { BLOCK_GLASS_PANE,         1, 0 },
-
-    { ITEM_BUCKET,              1, 0 },
-    { ITEM_BUCKET,              1, BLOCK_WATER },
-    { ITEM_BUCKET,              1, BLOCK_LAVA },
-    { ITEM_DOOR_WOOD_ITEM,      1, 0 },
-    { BLOCK_TRAPDOOR,           1, 0 },
-    { BLOCK_FENCE,              1, 0 },
-    { BLOCK_FENCE_GATE,         1, 0 },
-    { BLOCK_IRON_BARS,          1, 0 },
-    { ITEM_BED_ITEM,            1, 0 },
-    { BLOCK_BOOKSHELF,          1, 0 },
-    { ITEM_PAINTING,            1, 0 },
-    { BLOCK_CRAFTING_TABLE,     1, 0 },
-    { BLOCK_STONECUTTER,        1, 0 },
-    { BLOCK_CHEST,              1, 0 },
-    { BLOCK_FURNACE,            1, 0 },
-    { BLOCK_TNT,                1, 0 },
-    { BLOCK_FLOWER,             1, 0 },
-    { BLOCK_ROSE,               1, 0 },
-    { BLOCK_MUSHROOM_BROWN,     1, 0 },
-    { BLOCK_MUSHROOM_RED,       1, 0 },
-    { BLOCK_CACTUS,             1, 0 },
-    { BLOCK_MELON,              1, 0 },
-    { BLOCK_PUMPKIN,            1, 0 },
-    { BLOCK_PUMPKIN_LIT,        1, 0 },
-    { BLOCK_COBWEB,             1, 0 },
-    { BLOCK_HAY_BLOCK,          1, 0 },
-    { ITEM_REEDS,               1, 0 },
-    { ITEM_WHEAT,               1, 0 },
-
-    { BLOCK_TALLGRASS,          5, TG_TALL_GRASS },
-    { BLOCK_TALLGRASS,          5, TG_FERN },
-    { BLOCK_TALLGRASS,          1, TG_DEAD_SHRUB },
-    { BLOCK_SAPLING,            1, LEAF_OAK },
-    { BLOCK_SAPLING,            1, LEAF_SPRUCE },
-    { BLOCK_SAPLING,            1, LEAF_BIRCH },
-
-    { BLOCK_SAPLING,            1, LEAF_JUNGLE },
-    { BLOCK_LEAVES,             1, LEAF_OAK },
-    { BLOCK_LEAVES,             1, LEAF_SPRUCE },
-    { BLOCK_LEAVES,             1, LEAF_BIRCH },
-    { BLOCK_LEAVES,             1, LEAF_JUNGLE },
-    { ITEM_SEEDS_WHEAT,         1, 0 },
-    { ITEM_SEEDS_PUMPKIN,       1, 0 },
-    { ITEM_SEEDS_MELON,         1, 0 },
-
-    { ITEM_CARROT,              1, 0 },
-    { ITEM_POTATO,              1, 0 },
-    { ITEM_SEEDS_BEETROOT,      1, 0 },
-    { ITEM_HOE_IRON,            1, 0 },
-    { ITEM_CAKE,                1, 0 },
-    { ITEM_EGG,                 1, 0 },
-    { ITEM_SWORD_IRON,          1, 0 },
-    { ITEM_BOW,                 1, 0 },
-    { ITEM_FLINT_AND_STEEL,     1, 0 },
-    { ITEM_SHEARS,              1, 0 },
-    { ITEM_SIGN,                1, 0 },
-
-    { ITEM_CLOCK,               1, 0 },
-    { ITEM_COMPASS,             1, 0 },
-
-    { ITEM_MINECART,            1, 0 },
-
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdChicken },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdCow },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdPig },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdSheep },
-
-    { BLOCK_WOOL, 1, 0x0 }, { BLOCK_WOOL, 1, 0x8 }, { BLOCK_WOOL, 1, 0x7 }, { BLOCK_WOOL, 1, 0xF },
-    { BLOCK_WOOL, 1, 0xC }, { BLOCK_WOOL, 1, 0xE }, { BLOCK_WOOL, 1, 0x1 }, { BLOCK_WOOL, 1, 0x4 },
-    { BLOCK_WOOL, 1, 0x5 }, { BLOCK_WOOL, 1, 0xD }, { BLOCK_WOOL, 1, 0x9 }, { BLOCK_WOOL, 1, 0x3 },
-    { BLOCK_WOOL, 1, 0xB }, { BLOCK_WOOL, 1, 0xA }, { BLOCK_WOOL, 1, 0x2 }, { BLOCK_WOOL, 1, 0x6 },
-    { BLOCK_CARPET, 1, 0x0 }, { BLOCK_CARPET, 1, 0x8 }, { BLOCK_CARPET, 1, 0x7 }, { BLOCK_CARPET, 1, 0xF },
-    { BLOCK_CARPET, 1, 0xC }, { BLOCK_CARPET, 1, 0xE }, { BLOCK_CARPET, 1, 0x1 }, { BLOCK_CARPET, 1, 0x4 },
-    { BLOCK_CARPET, 1, 0x5 }, { BLOCK_CARPET, 1, 0xD }, { BLOCK_CARPET, 1, 0x9 }, { BLOCK_CARPET, 1, 0x3 },
-    { BLOCK_CARPET, 1, 0xB }, { BLOCK_CARPET, 1, 0xA }, { BLOCK_CARPET, 1, 0x2 }, { BLOCK_CARPET, 1, 0x6 },
-
-    { ITEM_BONEMEAL, 1, 0x0 }, { ITEM_BONEMEAL, 1, 0x8 }, { ITEM_BONEMEAL, 1, 0x7 }, { ITEM_BONEMEAL, 1, 0xF },
-    { ITEM_BONEMEAL, 1, 0xC }, { ITEM_BONEMEAL, 1, 0xE }, { ITEM_BONEMEAL, 1, 0x1 }, { ITEM_BONEMEAL, 1, 0x4 },
-    { ITEM_BONEMEAL, 1, 0x5 }, { ITEM_BONEMEAL, 1, 0xD }, { ITEM_BONEMEAL, 1, 0x9 }, { ITEM_BONEMEAL, 1, 0x3 },
-    { ITEM_BONEMEAL, 1, 0xB }, { ITEM_BONEMEAL, 1, 0xA }, { ITEM_BONEMEAL, 1, 0x2 }, { ITEM_BONEMEAL, 1, 0x6 },
-
-    { ITEM_CAMERA,              1, 0 },
-
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdZombie },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdCreeper },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdSkeleton },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdSpider },
-    { ITEM_SPAWN_EGG,           1, EntityTypes::IdPigZombie },
+    E(BLOCK_NETHER_BRICK),
+    E(BLOCK_END_STONE),
+    EA(BLOCK_QUARTZ_BLOCK, QZ_CHISELED), EA(BLOCK_QUARTZ_BLOCK, QZ_PILLAR),
+    E(BLOCK_TRAPDOOR), E(BLOCK_FENCE_GATE), E(ITEM_DOOR_WOOD_ITEM), E(ITEM_DOOR_IRON_ITEM),
+    EA(BLOCK_SLAB, DSLAB_STONE), EA(BLOCK_SLAB, DSLAB_SAND),
+    EA(BLOCK_WOOD_SLAB, PLANK_OAK), EA(BLOCK_WOOD_SLAB, PLANK_SPRUCE),
+    EA(BLOCK_WOOD_SLAB, PLANK_BIRCH), EA(BLOCK_WOOD_SLAB, PLANK_JUNGLE),
+    EA(BLOCK_SLAB, DSLAB_COBBLE), EA(BLOCK_SLAB, DSLAB_BRICK), EA(BLOCK_SLAB, DSLAB_SMOOTHBRICK),
+    EA(BLOCK_SLAB, DSLAB_NETHERBRICK),
+    EA(BLOCK_SLAB, DSLAB_QUARTZ),
+    E(BLOCK_STAIRS_PLANKS), E(BLOCK_STAIRS_BIRCH), E(BLOCK_STAIRS_SPRUCE), E(BLOCK_STAIRS_JUNGLE),
+    E(BLOCK_STAIRS_COBBLESTONE), E(BLOCK_STAIRS_BRICK), E(BLOCK_STAIRS_STONE_BRICK),
+    E(BLOCK_STAIRS_NETHER_BRICK), E(BLOCK_STAIRS_SANDSTONE), E(BLOCK_STAIRS_QUARTZ),
 };
-enum { N_ITEMS = (int)(sizeof(kItems) / sizeof(kItems[0])) };
 
-short s_tab[CREATIVE_TABS][N_ITEMS];
-int   s_tabN[CREATIVE_TABS];
-bool  s_built = false;
+const CreativeEntry kDecoration[] = {
+
+    EA(ITEM_SKULL, SKULL_SKELETON), EA(ITEM_SKULL, SKULL_WITHER), EA(ITEM_SKULL, SKULL_ZOMBIE),
+    EA(ITEM_SKULL, SKULL_CHAR), EA(ITEM_SKULL, SKULL_CREEPER),
+
+    E(BLOCK_DRAGON_EGG),
+    E(BLOCK_SPONGE), E(BLOCK_MELON), E(BLOCK_PUMPKIN), E(BLOCK_PUMPKIN_LIT),
+    EA(BLOCK_SAPLING, LEAF_OAK), EA(BLOCK_SAPLING, LEAF_SPRUCE),
+    EA(BLOCK_SAPLING, LEAF_BIRCH), EA(BLOCK_SAPLING, LEAF_JUNGLE),
+    EA(BLOCK_LEAVES, LEAF_OAK), EA(BLOCK_LEAVES, LEAF_SPRUCE),
+    EA(BLOCK_LEAVES, LEAF_BIRCH), EA(BLOCK_LEAVES, LEAF_JUNGLE),
+    E(BLOCK_VINE), E(BLOCK_WATERLILY), E(BLOCK_MYCELIUM),
+
+    E(BLOCK_TORCH),
+
+    EA(BLOCK_TALLGRASS, TG_DEAD_SHRUB), EA(BLOCK_TALLGRASS, TG_TALL_GRASS), EA(BLOCK_TALLGRASS, TG_FERN),
+    E(BLOCK_FLOWER), E(BLOCK_ROSE), E(BLOCK_MUSHROOM_BROWN), E(BLOCK_MUSHROOM_RED),
+    E(BLOCK_CACTUS), E(BLOCK_TOPSNOW), E(BLOCK_COBWEB),
+
+    E(BLOCK_HAY_BLOCK),
+    E(BLOCK_GLASS_PANE), E(BLOCK_GLASS),
+    E(ITEM_PAINTING),
+    E(ITEM_ITEM_FRAME),
+    E(ITEM_SIGN), E(BLOCK_BOOKSHELF), E(ITEM_FLOWER_POT),
+    EA(BLOCK_WOOL, 14), EA(BLOCK_WOOL, 1), EA(BLOCK_WOOL, 4), EA(BLOCK_WOOL, 5),
+    EA(BLOCK_WOOL, 3), EA(BLOCK_WOOL, 9), EA(BLOCK_WOOL, 11), EA(BLOCK_WOOL, 10),
+    EA(BLOCK_WOOL, 2), EA(BLOCK_WOOL, 6), EA(BLOCK_WOOL, 0), EA(BLOCK_WOOL, 8),
+    EA(BLOCK_WOOL, 7), EA(BLOCK_WOOL, 15), EA(BLOCK_WOOL, 13), EA(BLOCK_WOOL, 12),
+    EA(BLOCK_CARPET, 14), EA(BLOCK_CARPET, 1), EA(BLOCK_CARPET, 4), EA(BLOCK_CARPET, 5),
+    EA(BLOCK_CARPET, 3), EA(BLOCK_CARPET, 9), EA(BLOCK_CARPET, 11), EA(BLOCK_CARPET, 10),
+    EA(BLOCK_CARPET, 2), EA(BLOCK_CARPET, 6), EA(BLOCK_CARPET, 0), EA(BLOCK_CARPET, 8),
+    EA(BLOCK_CARPET, 7), EA(BLOCK_CARPET, 15), EA(BLOCK_CARPET, 13), EA(BLOCK_CARPET, 12),
+};
+
+const CreativeEntry kRedstoneTransport[] = {
+
+    E(BLOCK_RAIL), E(BLOCK_GOLDEN_RAIL), E(BLOCK_DETECTOR_RAIL), E(BLOCK_ACTIVATOR_RAIL),
+    E(BLOCK_LADDER), E(ITEM_MINECART), E(ITEM_MINECART_CHEST), E(ITEM_MINECART_FURNACE), E(ITEM_MINECART_HOPPER), E(ITEM_MINECART_TNT),
+    E(ITEM_SADDLE),
+    E(ITEM_BOAT),
+
+    E(BLOCK_DISPENSER), E(BLOCK_DROPPER), E(BLOCK_HOPPER), E(BLOCK_TRAPPED_CHEST), E(BLOCK_NOTEBLOCK), E(BLOCK_PISTON), E(BLOCK_PISTON_STICKY),
+    E(BLOCK_TNT),
+    E(BLOCK_LEVER), E(BLOCK_BUTTON_STONE), E(BLOCK_BUTTON_WOOD),
+    E(BLOCK_PRESSURE_PLATE_STONE), E(BLOCK_PRESSURE_PLATE_WOOD),
+    E(BLOCK_PRESSURE_PLATE_GOLD), E(BLOCK_PRESSURE_PLATE_IRON),
+    E(ITEM_REDSTONE), E(BLOCK_REDSTONE_BLOCK),
+    E(BLOCK_REDSTONE_TORCH_ON), E(ITEM_REPEATER), E(ITEM_COMPARATOR), E(BLOCK_REDSTONE_LAMP),
+    E(BLOCK_DAYLIGHT_SENSOR),
+    E(BLOCK_TRIPWIRE_HOOK),
+
+    E(ITEM_CAMERA),
+};
+
+const CreativeEntry kMaterials[] = {
+    EA(ITEM_COAL, 0), EA(ITEM_COAL, 1), E(ITEM_DIAMOND), E(ITEM_EMERALD),
+    E(ITEM_IRON_INGOT), E(ITEM_GOLD_INGOT), E(ITEM_NETHER_QUARTZ), E(ITEM_BRICK), E(ITEM_NETHER_BRICK),
+    E(ITEM_STICK), E(ITEM_BOWL), E(ITEM_BONE), E(ITEM_STRING), E(ITEM_FEATHER), E(ITEM_FLINT),
+    E(ITEM_LEATHER), E(ITEM_GUNPOWDER), E(ITEM_CLAY), E(ITEM_GLOWSTONE_DUST),
+    E(ITEM_SEEDS_WHEAT), E(ITEM_SEEDS_BEETROOT), E(ITEM_SEEDS_MELON), E(ITEM_SEEDS_PUMPKIN), E(ITEM_WHEAT), E(ITEM_REEDS),
+    E(ITEM_EGG), E(ITEM_SUGAR), E(ITEM_SLIMEBALL),
+    E(ITEM_BLAZE_ROD), E(ITEM_GOLD_NUGGET), E(ITEM_NETHER_STAR),
+    E(ITEM_NETHER_WART),
+    EA(ITEM_DYE_POWDER, 1), EA(ITEM_DYE_POWDER, 14), EA(ITEM_DYE_POWDER, 11), EA(ITEM_DYE_POWDER, 10),
+    EA(ITEM_DYE_POWDER, 12), EA(ITEM_DYE_POWDER, 6), EA(ITEM_DYE_POWDER, 4), EA(ITEM_DYE_POWDER, 5),
+    EA(ITEM_DYE_POWDER, 13), EA(ITEM_DYE_POWDER, 9), EA(ITEM_DYE_POWDER, 15), EA(ITEM_DYE_POWDER, 7),
+    EA(ITEM_DYE_POWDER, 8), EA(ITEM_DYE_POWDER, 0), EA(ITEM_DYE_POWDER, 2), EA(ITEM_DYE_POWDER, 3),
+};
+
+const CreativeEntry kFood[] = {
+    E(ITEM_APPLE),
+    E(ITEM_GOLDEN_APPLE), EA(ITEM_GOLDEN_APPLE, 1),
+    E(ITEM_MELON), E(ITEM_MUSHROOM_STEW), E(ITEM_BREAD), E(ITEM_CAKE),
+    E(ITEM_COOKIE),
+    E(ITEM_FISH_COOKED), E(ITEM_FISH_RAW),
+    E(ITEM_PORKCHOP_COOKED), E(ITEM_PORKCHOP_RAW), E(ITEM_BEEF_COOKED), E(ITEM_BEEF_RAW),
+    E(ITEM_CHICKEN_RAW), E(ITEM_CHICKEN_COOKED),
+    E(ITEM_ROTTEN_FLESH),
+    E(ITEM_SPIDER_EYE),
+    E(ITEM_POTATO), E(ITEM_POTATO_BAKED), E(ITEM_POTATO_POISONOUS),
+
+    E(ITEM_CARROT),
+    E(ITEM_GOLDEN_CARROT),
+    E(ITEM_PUMPKIN_PIE),
+
+    E(ITEM_BEETROOT), E(ITEM_BEETROOT_SOUP),
+};
+
+const CreativeEntry kTools[] = {
+    E(ITEM_COMPASS),
+    E(ITEM_HELMET_CLOTH), E(ITEM_CHESTPLATE_CLOTH), E(ITEM_LEGGINGS_CLOTH), E(ITEM_BOOTS_CLOTH),
+    E(ITEM_SWORD_WOOD), E(ITEM_SHOVEL_WOOD), E(ITEM_PICKAXE_WOOD), E(ITEM_HATCHET_WOOD), E(ITEM_HOE_WOOD),
+    E(ITEM_MAP),
+    E(ITEM_HELMET_CHAIN), E(ITEM_CHESTPLATE_CHAIN), E(ITEM_LEGGINGS_CHAIN), E(ITEM_BOOTS_CHAIN),
+    E(ITEM_SWORD_STONE), E(ITEM_SHOVEL_STONE), E(ITEM_PICKAXE_STONE), E(ITEM_HATCHET_STONE), E(ITEM_HOE_STONE),
+    E(ITEM_BOW),
+    E(ITEM_HELMET_IRON), E(ITEM_CHESTPLATE_IRON), E(ITEM_LEGGINGS_IRON), E(ITEM_BOOTS_IRON),
+    E(ITEM_SWORD_IRON), E(ITEM_SHOVEL_IRON), E(ITEM_PICKAXE_IRON), E(ITEM_HATCHET_IRON), E(ITEM_HOE_IRON),
+    E(ITEM_ARROW),
+    E(ITEM_HELMET_GOLD), E(ITEM_CHESTPLATE_GOLD), E(ITEM_LEGGINGS_GOLD), E(ITEM_BOOTS_GOLD),
+    E(ITEM_SWORD_GOLD), E(ITEM_SHOVEL_GOLD), E(ITEM_PICKAXE_GOLD), E(ITEM_HATCHET_GOLD), E(ITEM_HOE_GOLD),
+    E(ITEM_FLINT_AND_STEEL),
+    E(ITEM_HELMET_DIAMOND), E(ITEM_CHESTPLATE_DIAMOND), E(ITEM_LEGGINGS_DIAMOND), E(ITEM_BOOTS_DIAMOND),
+    E(ITEM_SWORD_DIAMOND), E(ITEM_SHOVEL_DIAMOND), E(ITEM_PICKAXE_DIAMOND), E(ITEM_HATCHET_DIAMOND),
+    E(ITEM_HOE_DIAMOND),
+    E(ITEM_FIRE_CHARGE),
+    E(ITEM_CLOCK), E(ITEM_SHEARS), E(ITEM_FISHING_ROD), E(ITEM_CARROT_ON_A_STICK),
+
+    EB(0),
+    EB(1),
+    EB(2),
+    EB(3),
+    EB(4),
+    EB(5),
+    EB(6),
+    EB(7),
+    EB(16),
+    EB(17),
+    EB(18),
+    EB(19),
+    EB(20),
+    EB(21),
+    EB(32),
+    EB(33),
+    EB(34),
+    EB(35),
+    EB(48),
+    EB(49),
+    EB(50),
+    EB(51),
+};
+
+#define POT(type, strength, effect) EA(ITEM_POTION, (type) | (strength) | (effect))
+enum { P_REGEN = 0x2001, P_SPEED = 0x2002, P_FIRE = 0x2003, P_POISON = 0x2004, P_HEAL = 0x2005,
+       P_NIGHT = 0x2006, P_INVIS = 0x200E, P_WEAK = 0x2008, P_STRENGTH = 0x2009, P_SLOW = 0x200A,
+       P_HARM = 0x200C, P_JUMP = 0x200B, P_WITHER = 0x2007, SPLASH = 0x4000, L2 = 0x20, EXT = 0x40, L2EXT = 0x60 };
+const CreativeEntry kBrewing[] = {
+    E(ITEM_EXP_BOTTLE),
+    E(ITEM_GHAST_TEAR),
+    E(ITEM_FERMENTED_SPIDER_EYE),
+    E(ITEM_BLAZE_POWDER), E(ITEM_MAGMA_CREAM), E(ITEM_SPECKLED_MELON),
+    E(ITEM_GLASS_BOTTLE),
+    EA(ITEM_POTION, 0),
+
+    POT(0, 0, P_REGEN), POT(0, 0, P_SPEED), POT(0, 0, P_JUMP), POT(0, 0, P_POISON), POT(0, 0, P_WITHER), POT(0, 0, P_HEAL),
+    POT(0, 0, P_STRENGTH), POT(0, 0, P_HARM),
+    POT(SPLASH, 0, P_REGEN), POT(SPLASH, 0, P_SPEED), POT(SPLASH, 0, P_JUMP), POT(SPLASH, 0, P_POISON), POT(SPLASH, 0, P_WITHER), POT(SPLASH, 0, P_HEAL),
+    POT(SPLASH, 0, P_STRENGTH), POT(SPLASH, 0, P_HARM),
+
+    POT(0, L2, P_REGEN), POT(0, L2, P_SPEED), POT(0, L2, P_JUMP), POT(0, 0, P_FIRE), POT(0, L2, P_POISON), POT(0, L2, P_WITHER),
+    POT(0, 0, P_WEAK), POT(0, L2, P_STRENGTH), POT(0, 0, P_SLOW),
+    POT(SPLASH, L2, P_REGEN), POT(SPLASH, L2, P_SPEED), POT(SPLASH, L2, P_JUMP), POT(SPLASH, 0, P_FIRE), POT(SPLASH, L2, P_POISON), POT(SPLASH, L2, P_WITHER),
+    POT(SPLASH, 0, P_WEAK), POT(SPLASH, L2, P_STRENGTH), POT(SPLASH, 0, P_SLOW),
+
+    POT(0, EXT, P_REGEN), POT(0, EXT, P_SPEED), POT(0, EXT, P_JUMP), POT(0, EXT, P_POISON), POT(0, EXT, P_WITHER), POT(0, 0, P_NIGHT),
+    POT(0, 0, P_INVIS), POT(0, EXT, P_STRENGTH),
+    POT(SPLASH, EXT, P_REGEN), POT(SPLASH, EXT, P_SPEED), POT(SPLASH, EXT, P_JUMP), POT(SPLASH, EXT, P_POISON), POT(SPLASH, EXT, P_WITHER), POT(SPLASH, 0, P_NIGHT),
+    POT(SPLASH, 0, P_INVIS), POT(SPLASH, EXT, P_STRENGTH),
+
+    POT(0, L2EXT, P_REGEN), POT(0, L2EXT, P_SPEED), POT(0, EXT, P_FIRE), POT(0, L2EXT, P_POISON),
+    POT(0, L2, P_HEAL), POT(0, EXT, P_NIGHT), POT(0, EXT, P_INVIS), POT(0, EXT, P_WEAK),
+    POT(0, L2EXT, P_STRENGTH), POT(0, EXT, P_SLOW), POT(0, L2, P_HARM),
+    POT(SPLASH, L2EXT, P_REGEN), POT(SPLASH, L2EXT, P_SPEED), POT(SPLASH, EXT, P_FIRE), POT(SPLASH, L2EXT, P_POISON),
+    POT(SPLASH, L2, P_HEAL), POT(SPLASH, EXT, P_WEAK),
+    POT(SPLASH, L2EXT, P_STRENGTH), POT(SPLASH, EXT, P_SLOW), POT(SPLASH, L2, P_HARM),
+};
+#undef POT
+
+const CreativeEntry kMisc[] = {
+    E(BLOCK_CHEST),
+    E(BLOCK_ENDER_CHEST),
+    E(BLOCK_CRAFTING_TABLE), E(BLOCK_FURNACE),
+    E(ITEM_BREWING_STAND),
+    E(BLOCK_ENCHANTMENT_TABLE),
+    E(BLOCK_END_PORTAL_FRAME),
+    E(BLOCK_BEACON),
+    E(BLOCK_JUKEBOX),
+    E(BLOCK_ANVIL),
+    E(BLOCK_FENCE),
+    E(BLOCK_NETHER_FENCE),
+    E(BLOCK_IRON_BARS),
+    EA(BLOCK_COBBLE_WALL, WALL_COBBLE), EA(BLOCK_COBBLE_WALL, WALL_MOSSY),
+    E(ITEM_BED_ITEM),
+    EA(ITEM_BUCKET, BUCKET_EMPTY), EA(ITEM_BUCKET, BLOCK_LAVA), EA(ITEM_BUCKET, BLOCK_WATER),
+    EA(ITEM_BUCKET, BUCKET_MILK),
+    E(ITEM_CAULDRON),
+    E(ITEM_SNOWBALL), E(ITEM_PAPER), E(ITEM_BOOK), E(ITEM_WRITABLE_BOOK),
+    E(ITEM_FIREWORKS_CHARGE),
+    E(ITEM_ENDER_PEARL),
+    E(ITEM_EYE_OF_ENDER),
+    E(ITEM_RECORD_13), E(ITEM_RECORD_CAT), E(ITEM_RECORD_BLOCKS), E(ITEM_RECORD_CHIRP),
+    E(ITEM_RECORD_FAR), E(ITEM_RECORD_MALL), E(ITEM_RECORD_MELLOHI), E(ITEM_RECORD_WHERE_ARE_WE_NOW),
+    E(ITEM_RECORD_STAL), E(ITEM_RECORD_STRAD), E(ITEM_RECORD_WARD), E(ITEM_RECORD_11),
+
+    E(BLOCK_MOB_SPAWNER),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdCreeper), EA(ITEM_SPAWN_EGG, EntityTypes::IdSkeleton),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdWitherSkeleton),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdSpider), EA(ITEM_SPAWN_EGG, EntityTypes::IdZombie),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdSlime), EA(ITEM_SPAWN_EGG, EntityTypes::IdGhast),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdPigZombie), EA(ITEM_SPAWN_EGG, EntityTypes::IdEnderman),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdCaveSpider),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdSilverfish),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdBlaze), EA(ITEM_SPAWN_EGG, EntityTypes::IdLavaSlime),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdWitch),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdPig), EA(ITEM_SPAWN_EGG, EntityTypes::IdSheep),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdCow), EA(ITEM_SPAWN_EGG, EntityTypes::IdChicken),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdSquid), EA(ITEM_SPAWN_EGG, EntityTypes::IdBat),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdWolf),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdMushroomCow),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdOcelot),
+    EA(ITEM_SPAWN_EGG, EntityTypes::IdVillager),
+};
+
+#undef E
+#undef EA
+
+struct Tab { const CreativeEntry* items; int n; const char* name; };
+#define TAB(a, name) { a, (int)(sizeof(a) / sizeof(a[0])), name }
+
+const Tab kTabs[CREATIVE_TABS] = {
+    TAB(kBuilding, "Building Blocks"),
+    TAB(kDecoration, "Decorations"),
+    TAB(kRedstoneTransport, "Redstone & Transportation"),
+    TAB(kMaterials, "Materials"),
+    TAB(kFood, "Food"),
+    TAB(kTools, "Tools, Weapons & Armor"),
+    TAB(kBrewing, "Brewing"),
+    TAB(kMisc, "Miscellaneous"),
+};
+#undef TAB
 
 }
 
 namespace CreativeItems {
 
-void populate() {
-    if (s_built) return;
-    for (int t = 0; t < CREATIVE_TABS; t++) s_tabN[t] = 0;
-    for (int i = 0; i < N_ITEMS; i++) {
-
-        Item* it = (kItems[i].id > 0 && kItems[i].id < 4096) ? Item::items[kItems[i].id] : 0;
-        int tab = it ? it->creativeTab : 0;
-
-        if (tab < 1 || tab > CREATIVE_TABS) tab = 1;
-        s_tab[tab - 1][s_tabN[tab - 1]++] = (short)i;
-    }
-    s_built = true;
-}
-
 int tabCount(int tab) {
-    if (tab < 0 || tab >= CREATIVE_TABS) return 0;
-    return s_tabN[tab];
+    return (tab >= 0 && tab < CREATIVE_TABS) ? kTabs[tab].n : 0;
 }
 
 const CreativeEntry* at(int tab, int i) {
-    if (tab < 0 || tab >= CREATIVE_TABS || i < 0 || i >= s_tabN[tab]) return 0;
-    return &kItems[s_tab[tab][i]];
+    if (tab < 0 || tab >= CREATIVE_TABS || i < 0 || i >= kTabs[tab].n) return 0;
+    return &kTabs[tab].items[i];
 }
 
-int count() { return N_ITEMS; }
+int pageCount(int tab) {
+    int n = tabCount(tab);
+    return n <= 0 ? 1 : (n + CREATIVE_PAGE - 1) / CREATIVE_PAGE;
+}
+
+const char* tabName(int tab) {
+    return (tab >= 0 && tab < CREATIVE_TABS) ? kTabs[tab].name : "";
+}
+
+int count() {
+    int n = 0;
+    for (int t = 0; t < CREATIVE_TABS; t++) n += kTabs[t].n;
+    return n;
+}
 
 const CreativeEntry* entry(int i) {
-    if (i < 0 || i >= N_ITEMS) return 0;
-    return &kItems[i];
+    for (int t = 0; t < CREATIVE_TABS; t++) {
+        if (i < kTabs[t].n) return i >= 0 ? &kTabs[t].items[i] : 0;
+        i -= kTabs[t].n;
+    }
+    return 0;
 }
 
 }

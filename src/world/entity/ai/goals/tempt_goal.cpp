@@ -7,10 +7,12 @@
 #include "world/level/level.h"
 #include "world/level/pathfinder/path_navigation.h"
 
-TemptGoal::TemptGoal(PathfinderMob* mob, float speed, const int* items, int count)
+#include <cmath>
+
+TemptGoal::TemptGoal(PathfinderMob* mob, float speed, const int* items, int count, bool canScare)
 :   mob(mob), speedMultiplier(speed), items(items), itemCount(count),
     playerId(0), timeout(0), offTicks(0), repathDelay(0), running(false),
-    prevAvoidWater(false) {
+    prevAvoidWater(false), canScare(canScare), px(0), py(0), pz(0), pRotX(0), pRotY(0) {
     setRequiredControlFlags(CONTROL_MOVE | CONTROL_LOOK);
 }
 
@@ -35,11 +37,25 @@ bool TemptGoal::canUse() {
 }
 
 bool TemptGoal::canContinueToUse() {
+    if (canScare) {
+        Entity* p = player();
+        if (!p) return false;
+        if (mob->distanceToSqr(p) < 6 * 6) {
+            if (p->distanceToSqr(px, py, pz) > 0.1f * 0.1f) return false;
+            if (fabsf(p->xRot - pRotX) > 5 || fabsf(p->yRot - pRotY) > 5) return false;
+        } else {
+            px = p->x; py = p->y; pz = p->z;
+        }
+        pRotX = p->xRot;
+        pRotY = p->yRot;
+    }
     if (canUse()) { offTicks = 0; return true; }
     return ++offTicks <= OFF_GRACE;
 }
 
 void TemptGoal::start() {
+
+    if (Entity* p = player()) { px = p->x; py = p->y; pz = p->z; pRotX = p->xRot; pRotY = p->yRot; }
     running = true;
     offTicks = 0;
     prevAvoidWater = mob->getNavigation()->getAvoidWater();

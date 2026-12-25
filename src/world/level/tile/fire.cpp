@@ -1,8 +1,13 @@
+#include "world/level/dimension.h"
+#include "world/level/levelgen/biome_colours.h"
+#include "world/level/tile/portal_tile.h"
+#include "world/level/weather.h"
 #include "world/level/tile/fire.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
 #include "world/level/level.h"
 #include "client/renderer/particle.h"
+#include "world/level/game_options.h"
 #include <stdlib.h>
 
 extern Level g_level;
@@ -41,6 +46,7 @@ void fireInitFlammables() {
     setFlammable(BLOCK_SIGN,       5,  20);
     setFlammable(BLOCK_WALL_SIGN,  5,  20);
     setFlammable(BLOCK_TALLGRASS, 60, 100);
+    setFlammable(BLOCK_VINE, 15, 100);
     setFlammable(BLOCK_HAY_BLOCK, 60,  20);
     setFlammable(BLOCK_SPONGE,    30,  60);
 }
@@ -80,8 +86,12 @@ static void setTile(World* w, int x, int y, int z, unsigned char id) {
     worldUpdateLights(w);
 }
 
-void firePlace(World* w, int x, int y, int z) {
+void firePlace(World* w, int x, int y, int z, int age) {
+
+    if (g_dimension <= 0 && worldBlock(w, x, y - 1, z) == BLOCK_OBSIDIAN &&
+        PortalTile::trySpawnPortal(w, x, y, z, true)) return;
     setTile(w, x, y, z, BLOCK_FIRE);
+    if (age) worldSetDataNoUpdate(w, x, y, z, (unsigned char)age);
 
     worldScheduleTick(w, x, y, z, BLOCK_FIRE, FIRE_TICK_DELAY + rand() % 10);
 }
@@ -99,11 +109,26 @@ static void extinguish(World* w, int x, int y, int z) {
     setTile(w, x, y, z, BLOCK_AIR);
 }
 
-static void checkBurn(World* w, int x, int y, int z, int chance) {
+static int spreadAge(int age) {
+    age += rand() % 5 / 4;
+    return age > 15 ? 15 : age;
+}
+
+static bool humidAt(const World* w, int x, int z) {
+    switch (worldBiomeAt(w, x, z)) {
+        case LCE_BIOME_SWAMPLAND: case LCE_BIOME_JUNGLE: case LCE_BIOME_JUNGLE_HILLS:
+        case LCE_BIOME_MUSHROOM_ISLAND: case LCE_BIOME_MUSHROOM_ISLAND_SHORE: return true;
+    }
+    return false;
+}
+
+static void checkBurn(World* w, int x, int y, int z, int chance, int age) {
     int odds = burnOdds[worldBlock(w, x, y, z)];
     if ((rand() % chance) < odds) {
         bool wasTnt = worldBlock(w, x, y, z) == BLOCK_TNT;
-        if (rand() % 2 == 0) firePlace(w, x, y, z);
+
+        if (rand() % (age + 10) < 5 && !weatherIsRainingAt(w, x, y, z) && gameOption(HOST_FIRE_SPREADS))
+            firePlace(w, x, y, z, spreadAge(age));
         else                 setTile(w, x, y, z, BLOCK_AIR);
 
         if (wasTnt) tntSpawnPrimed(w, x, y, z, 80);
@@ -114,6 +139,16 @@ void fireTileTick(World* w, int x, int y, int z) {
     fireInitFlammables();
 
     bool infiniBurn = worldBlock(w, x, y - 1, z) == BLOCK_NETHERRACK;
+
+    if (dimIsEnd() && worldBlock(w, x, y - 1, z) == BLOCK_BEDROCK) infiniBurn = true;
+
+    if (!infiniBurn && weatherIsRaining(w) &&
+        (weatherIsRainingAt(w, x, y, z) || weatherIsRainingAt(w, x - 1, y, z) ||
+         weatherIsRainingAt(w, x + 1, y, z) || weatherIsRainingAt(w, x, y, z - 1) ||
+         weatherIsRainingAt(w, x, y, z + 1))) {
+        setTile(w, x, y, z, BLOCK_AIR);
+        return;
+    }
 
     int age = worldData(w, x, y, z);
 
@@ -130,41 +165,39 @@ void fireTileTick(World* w, int x, int y, int z) {
         if (age == 15 && rand() % 4 == 0) { extinguish(w, x, y, z); return; }
     }
 
-    if (age % 2 == 0 && age > 2) {
-        checkBurn(w, x + 1, y, z, 300);
-        checkBurn(w, x - 1, y, z, 300);
-        checkBurn(w, x, y - 1, z, 250);
-        checkBurn(w, x, y + 1, z, 250);
-        checkBurn(w, x, y, z - 1, 300);
-        checkBurn(w, x, y, z + 1, 300);
+    const bool humid = humidAt(w, x, z);
+    const int  extra = humid ? -50 : 0;
+    checkBurn(w, x + 1, y, z, 300 + extra, age);
+    checkBurn(w, x - 1, y, z, 300 + extra, age);
+    checkBurn(w, x, y - 1, z, 250 + extra, age);
+    checkBurn(w, x, y + 1, z, 250 + extra, age);
+    checkBurn(w, x, y, z - 1, 300 + extra, age);
+    checkBurn(w, x, y, z + 1, 300 + extra, age);
 
-        for (int xx = x - 1; xx <= x + 1; xx++) {
-            for (int zz = z - 1; zz <= z + 1; zz++) {
-                for (int yy = y - 1; yy <= y + 4; yy++) {
-                    if (xx == x && yy == y && zz == z) continue;
-                    int rate = 100;
-                    if (yy > y + 1) rate += (yy - (y + 1)) * 100;
-                    int odds = getFireOdds(w, xx, yy, zz);
-                    if (odds > 0 && (rand() % rate) <= odds) firePlace(w, xx, yy, zz);
-                }
+    particlesLargeSmoke((float)x + fr01(), (float)y + 0.5f + fr01() * 0.5f, (float)z + fr01());
+    if (rand() % 24 == 0)
+        g_level.playSound((float)x + 0.5f, (float)y + 0.5f, (float)z + 0.5f, "fire.fire",
+                          1.0f + fr01(), fr01() * 0.7f + 0.3f);
+
+    if (!gameOption(HOST_FIRE_SPREADS)) return;
+    for (int xx = x - 1; xx <= x + 1; xx++) {
+        for (int zz = z - 1; zz <= z + 1; zz++) {
+            for (int yy = y - 1; yy <= y + 4; yy++) {
+                if (xx == x && yy == y && zz == z) continue;
+                int rate = 100;
+                if (yy > y + 1) rate += (yy - (y + 1)) * 100;
+                const int fodds = getFireOdds(w, xx, yy, zz);
+                if (fodds <= 0) continue;
+                int odds = (fodds + 40) / (age + 30);
+                if (humid) odds /= 2;
+
+                if (odds > 0 && (rand() % rate) <= odds &&
+                    !(weatherIsRainingAt(w, xx, yy, zz) || weatherIsRainingAt(w, xx - 1, yy, z) ||
+                      weatherIsRainingAt(w, xx + 1, yy, zz) || weatherIsRainingAt(w, xx, yy, zz - 1) ||
+                      weatherIsRainingAt(w, xx, yy, zz + 1)))
+                    firePlace(w, xx, yy, zz, spreadAge(age));
             }
         }
-    }
-
-    if (age == 15) {
-        checkBurn(w, x + 1, y, z, 1);
-        checkBurn(w, x - 1, y, z, 1);
-        checkBurn(w, x, y - 1, z, 1);
-        checkBurn(w, x, y + 1, z, 1);
-        checkBurn(w, x, y, z - 1, 1);
-        checkBurn(w, x, y, z + 1, 1);
-    }
-
-    if (worldBlock(w, x, y, z) == BLOCK_FIRE) {
-        particlesLargeSmoke((float)x + fr01(), (float)y + 0.5f + fr01() * 0.5f, (float)z + fr01());
-        if (rand() % 24 == 0)
-            g_level.playSound((float)x + 0.5f, (float)y + 0.5f, (float)z + 0.5f, "fire.fire",
-                              1.0f + fr01(), fr01() * 0.7f + 0.3f);
     }
 }
 

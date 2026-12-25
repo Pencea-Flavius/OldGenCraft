@@ -1,0 +1,10 @@
+MINECRAFT: OLD-GEN EDITION - PLAYSTATION 2
+
+1. Copy the MCOLDGEN folder onto a USB stick (FAT32), an MX4SIO card, a memory
+   card adapter that takes an SD card (MMCE), or the internal hard drive.
+2. Start mcps2.elf from a launcher such as wLaunchELF.
+
+PCSX2: turn on "Enable Host Filesystem" in the settings, then start mcps2.elf.
+
+The controller is a DualShock 2. Widescreen and Progressive Scan are in
+Settings > Graphics.

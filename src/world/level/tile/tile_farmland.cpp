@@ -1,5 +1,6 @@
 
 #include "world/level/tile/tile_behavior.h"
+#include "world/level/weather.h"
 
 static bool farmlandHasNearbyWater(World* w, int x, int y, int z) {
     for (int dx = -4; dx <= 4; dx++)
@@ -10,7 +11,8 @@ static bool farmlandHasNearbyWater(World* w, int x, int y, int z) {
 }
 void tickFarmland(World* w, int x, int y, int z) {
     unsigned char moisture = worldData(w, x, y, z);
-    if (farmlandHasNearbyWater(w, x, y, z)) {
+
+    if (farmlandHasNearbyWater(w, x, y, z) || weatherIsRainingAt(w, x, y + 1, z)) {
         if (moisture < 7) worldSetData(w, x, y, z, 7);
     } else if (moisture > 0) {
         worldSetData(w, x, y, z, moisture - 1);

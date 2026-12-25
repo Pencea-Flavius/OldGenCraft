@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Minecraft: Old-Gen Edition</name>
+  <coder>Pencea-Flavius</coder>
+  <version>@VERSION@</version>
+  <short_description>Work in progress</short_description>
+  <long_description>An unofficial Minecraft port for old consoles. The Wii build is a work in progress.
+
+Not affiliated with Mojang, Microsoft or Nintendo.</long_description>
+</app>

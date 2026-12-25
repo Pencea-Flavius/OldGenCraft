@@ -4,6 +4,10 @@
 
 namespace Facing {
     enum { DOWN = 0, UP = 1, NORTH = 2, SOUTH = 3, WEST = 4, EAST = 5 };
+
+    static const int STEP_X[6] = { 0, 0, 0, 0, -1, 1 };
+    static const int STEP_Y[6] = { -1, 1, 0, 0, 0, 0 };
+    static const int STEP_Z[6] = { 0, 0, -1, 1, 0, 0 };
 }
 
 namespace Direction {
@@ -14,6 +18,11 @@ namespace Direction {
     };
 
     static const int DIRECTION_OPPOSITE[4] = { NORTH, EAST, SOUTH, WEST };
+
+    static const int DIRECTION_CLOCKWISE[4] = { WEST, NORTH, EAST, SOUTH };
+
+    static const int STEP_X[4] = { 0, -1, 0, 1 };
+    static const int STEP_Z[4] = { 1, 0, -1, 0 };
 }
 
 #endif

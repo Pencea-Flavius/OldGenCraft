@@ -1,0 +1,20 @@
+MINECRAFT: OLD-GEN EDITION - NINTENDO 3DS        *** WORK IN PROGRESS ***
+
+The .cia next to this zip is the same game as a title on the HOME menu: install it
+with FBI and skip the steps below. Worlds are in 3ds/mcoldgen/saves on the SD card
+either way.
+
+1. Copy the 3ds folder onto the SD card. You should end up with:
+       3ds/mcoldgen/mcoldgen.3dsx
+       3ds/mcoldgen/data/
+2. Start it from the Homebrew Launcher.
+
+No sound? The game needs 3ds/dspfirm.cdc on the SD card. Luma3DS can make it:
+open the Rosalina menu (L + Down + Select), Miscellaneous options, Dump DSP
+firmware.
+
+Controls: A jumps, L places, R mines, X opens the inventory, Y crafting. Draw the
+stylus over the map to look around. The other layouts are in Settings > Controls.
+
+Azahar: put the 3ds folder on its emulated SD card and open mcoldgen.3dsx there.
+

@@ -1,20 +1,17 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/falling_tile_renderer.h"
 #include "world/entity/falling_tile.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "util/mth.h"
-#include <pspgu.h>
-#include <pspgum.h>
-#include <pspkernel.h>
 
 extern World g_world;
 extern bool g_haveTerrain;
 extern Texture g_terrain;
 
-static ChunkVertex s_mesh[36];
+static ChunkVertex s_mesh[8 * 36];
 static int s_meshCount = 0;
 static int s_lastTile = -1;
 static int s_lastData = -1;
@@ -27,33 +24,35 @@ void FallingTileRenderer::render(Entity* entity, float x, float y, float z, floa
     if (ft->tile != s_lastTile || ft->data != s_lastData) {
         s_lastTile = ft->tile; s_lastData = ft->data;
 
-        s_meshCount = emitPartialBox(&g_world, 0, 150, 0, (unsigned char)ft->tile, (unsigned char)ft->data,
-                                     0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,
-                                     0, 0, s_mesh, 0);
+        if (ft->tile == BLOCK_ANVIL)
+            s_meshCount = emitAnvil(&g_world, 0, 150, 0, (unsigned char)ft->tile, (unsigned char)ft->data,
+                                    s_mesh, 0, true);
+        else if (ft->tile == BLOCK_DRAGON_EGG)
+            s_meshCount = emitEgg(&g_world, 0, 150, 0, (unsigned char)ft->tile, (unsigned char)ft->data, s_mesh, 0);
+        else
+            s_meshCount = emitPartialBox(&g_world, 0, 150, 0, (unsigned char)ft->tile, (unsigned char)ft->data,
+                                         0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,
+                                         0, 0, s_mesh, 0);
     }
     if (s_meshCount <= 0) return;
 
-    int br = lightRawAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
-    unsigned int brCol = brightColorFloored(br, ENTITY_LIGHT_FLOOR);
-
-    ChunkVertex* mesh = (ChunkVertex*)guFrameAlloc(s_meshCount * sizeof(ChunkVertex));
+    const unsigned int key = lightKeyColor(lightKeyAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z)));
+    ChunkVertex* mesh = (ChunkVertex*)g_renderer.FrameAlloc(s_meshCount * sizeof(ChunkVertex));
     if (!mesh) return;
     for (int i = 0; i < s_meshCount; i++) {
         mesh[i] = s_mesh[i];
-        mesh[i].color = mulColor(s_mesh[i].color, brCol);
+        mesh[i].color = mulColor(s_mesh[i].color, key);
     }
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
 
-    ScePspFVector3 tr = { x - 0.5f - g_relBaseX, y - 150.5f - g_relBaseY, z - 0.5f - g_relBaseZ };
-    sceGumTranslate(&tr);
+    RenderVec3 tr = { x - 0.5f - g_relBaseX, y - 150.5f - g_relBaseY, z - 0.5f - g_relBaseZ };
+    g_renderer.MatrixTranslateV(&tr);
 
     textureBind(&g_terrain);
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    s_meshCount, 0, mesh);
+    meshDrawLit(mesh, s_meshCount, g_world.lightningBoltTime > 0);
 
-    sceGumPopMatrix();
+    g_renderer.MatrixPop();
 }

@@ -1,64 +1,80 @@
 
 #include "world/level/tile/tile_behavior.h"
-#include "world/level/levelgen/features.h"
-#include "world/level/levelgen/Random.h"
+#include "world/level/levelgen/gen_features.h"
+#include "world/level/levelgen/gen_random.h"
 #include <stdlib.h>
 
-bool bushMayPlaceOn(World* w, unsigned char id, int data, int x, int y, int z) {
-    unsigned char below = worldBlock(w, x, y - 1, z);
-
-    if (id == BLOCK_TALLGRASS) {
-        const bool shrub = (data == TG_DEAD_SHRUB);
-        const bool plant = (data != TG_DEAD_SHRUB);
-        if (data < 0) return below == BLOCK_SAND || below == BLOCK_GRASS ||
-                             below == BLOCK_DIRT || below == BLOCK_FARMLAND;
-        if (shrub) return below == BLOCK_SAND;
-        (void)plant;
-        return below == BLOCK_GRASS || below == BLOCK_DIRT || below == BLOCK_FARMLAND;
-    }
-    switch (id) {
-        case BLOCK_FLOWER: case BLOCK_ROSE: case BLOCK_SAPLING:
-
-            return below == BLOCK_GRASS || below == BLOCK_DIRT || below == BLOCK_FARMLAND;
-        case BLOCK_WHEAT: case BLOCK_CARROTS: case BLOCK_POTATOES:
-        case BLOCK_BEETROOT: case BLOCK_MELON_STEM: case BLOCK_PUMPKIN_STEM:
-
-            return below == BLOCK_FARMLAND;
-        case BLOCK_MUSHROOM_BROWN: case BLOCK_MUSHROOM_RED:
-
-            return isOpaque(below);
-        default:
-            return true;
-    }
+static bool mushroomCanSurvive(World* w, int x, int y, int z) {
+    if (y < 0 || y >= WORLD_H) return false;
+    const unsigned char below = worldBlock(w, x, y - 1, z);
+    return below == BLOCK_MYCELIUM || (lightDaytimeRawAt(w, x, y, z) < 13 && isOpaque(below));
 }
 
 bool bushCanSurviveWith(World* w, unsigned char id, int data, int x, int y, int z) {
+    if (id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED) return mushroomCanSurvive(w, x, y, z);
     if (!bushMayPlaceOn(w, id, data, x, y, z)) return false;
-    if (id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED)
-        return lightRawAt(w, x, y, z) < 13;
     return lightRawAt(w, x, y, z) >= 8 || worldCanSeeSky(w, x, y, z);
 }
 
 bool bushFamilyCanSurvive(World* w, unsigned char id, int x, int y, int z) {
+    if (id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED) return mushroomCanSurvive(w, x, y, z);
 
     if (!bushMayPlaceOn(w, id, (int)worldData(w, x, y, z), x, y, z)) return false;
 
-    if (id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED)
-        return lightRawAt(w, x, y, z) < 13;
     return lightRawAt(w, x, y, z) >= 8 || worldCanSeeSky(w, x, y, z);
+}
+
+static bool isJungleSapling(World* w, int x, int y, int z) {
+    return worldBlock(w, x, y, z) == BLOCK_SAPLING && (worldData(w, x, y, z) & 3) == 3;
 }
 
 void saplingGrow(World* w, int x, int y, int z) {
     unsigned char data = worldData(w, x, y, z);
-    Random rnd(rand());
-    worldSetTileUpdate(w, x, y, z, BLOCK_AIR, 0);
-    if ((data & 3) == 1)      treeSpruce(w, rnd, x, y, z);
-    else if ((data & 3) == 2) treeBirch(w, rnd, x, y, z);
+    gen::Random rnd(rand());
 
-    else if ((data & 3) == 3) treeJungle(w, rnd, x, y, z);
-    else                      treeOak(w, rnd, x, y, z);
+    if ((data & 3) == 3) {
+        for (int ox = 0; ox >= -1; ox--) {
+            for (int oz = 0; oz >= -1; oz--) {
+                if (isJungleSapling(w, x + ox, y, z + oz) &&
+                    isJungleSapling(w, x + ox + 1, y, z + oz) &&
+                    isJungleSapling(w, x + ox, y, z + oz + 1) &&
+                    isJungleSapling(w, x + ox + 1, y, z + oz + 1)) {
+                    int baseHeight = 10 + rnd.nextInt(20);
+                    worldSetTileUpdate(w, x + ox, y, z + oz, BLOCK_AIR, 0);
+                    worldSetTileUpdate(w, x + ox + 1, y, z + oz, BLOCK_AIR, 0);
+                    worldSetTileUpdate(w, x + ox, y, z + oz + 1, BLOCK_AIR, 0);
+                    worldSetTileUpdate(w, x + ox + 1, y, z + oz + 1, BLOCK_AIR, 0);
+                    if (!treeMegaJungle(w, rnd, x + ox, y, z + oz, baseHeight)) {
+                        worldSetTileUpdate(w, x + ox, y, z + oz, BLOCK_SAPLING, data);
+                        worldSetTileUpdate(w, x + ox + 1, y, z + oz, BLOCK_SAPLING, data);
+                        worldSetTileUpdate(w, x + ox, y, z + oz + 1, BLOCK_SAPLING, data);
+                        worldSetTileUpdate(w, x + ox + 1, y, z + oz + 1, BLOCK_SAPLING, data);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    worldSetTileUpdate(w, x, y, z, BLOCK_AIR, 0);
+
+    if ((data & 3) == 1)      gen::spruceFeature(w, rnd, x, y, z);
+    else if ((data & 3) == 2) gen::birchFeature(w, rnd, x, y, z);
+    else if ((data & 3) == 3) gen::treeFeature(w, rnd, x, y, z, 4 + rnd.nextInt(7), 3, 3, false);
+
+    else if (rnd.nextInt(10) == 0) treeFancyOak(w, rnd, x, y, z, false);
+    else                      gen::treeFeature(w, rnd, x, y, z, 4, 0, 0, false);
     if (worldBlock(w, x, y, z) == BLOCK_AIR)
         worldSetTileUpdate(w, x, y, z, BLOCK_SAPLING, data);
+}
+
+bool mushroomGrowTree(World* w, int x, int y, int z) {
+    const unsigned char id = worldBlock(w, x, y, z);
+    const unsigned char data = worldData(w, x, y, z);
+    gen::Random rnd(rand());
+    worldSetTileUpdate(w, x, y, z, BLOCK_AIR, 0);
+    if (gen::hugeMushroomFeature(w, rnd, x, y, z, id == BLOCK_MUSHROOM_RED ? 1 : 0)) return true;
+    worldSetTileUpdate(w, x, y, z, id, data);
+    return false;
 }
 
 void saplingTick(World* w, int x, int y, int z) {

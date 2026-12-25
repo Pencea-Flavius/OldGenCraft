@@ -16,6 +16,8 @@ public:
 
     void render(Entity* entity, float a);
 
+    void renderModelOnly(Entity* entity, float a);
+
 private:
     EntityRenderDispatcher();
     void assign(EntityRendererId id, EntityRenderer* r);

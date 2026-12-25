@@ -1,22 +1,28 @@
 
+#include "platform/sys.h"
+#include "world/level/game_options.h"
+#include <cstring>
+#include "world/level/dimension.h"
 #include "world/entity/local_player.h"
 #include "world/level/level.h"
 #include "world/level/world.h"
+#include "world/level/weather.h"
 
 extern Level g_level;
 #include "world/level/tile/redstone_ore.h"
 #include "world/level/tile/fire.h"
-#include "world/inventory/inventory.h"
+#include "world/level/tile/tile.h"
+#include "world/level/tile/material.h"
 #include "client/renderer/particle.h"
 #include "platform/audio/sound.h"
 
 #include <stdlib.h>
 #include <math.h>
-#include <pspkernel.h>
+bool g_worldSettling = false;
 #include "util/prof.h"
 
 bool liquidStopsWater(unsigned char id) {
-    return id == BLOCK_REEDS || isSign(id) || isLadder(id) || id == BLOCK_DOOR_WOOD;
+    return id == BLOCK_REEDS || isSign(id) || isLadder(id) || isDoor(id);
 }
 
 static bool isWaterBlocking(const World* w, int x, int y, int z) {
@@ -24,7 +30,8 @@ static bool isWaterBlocking(const World* w, int x, int y, int z) {
     if (id == BLOCK_AIR) return false;
     if (liquidStopsWater(id)) return true;
 
-    return isSolidPhys(id);
+    const Material& m = materialOf(id);
+    return &m == &Material::portal || m.blocksMotion();
 }
 
 static int getFlowDepth(const World* w, int x, int y, int z, unsigned char liquidId) {
@@ -35,7 +42,14 @@ static int getFlowDepth(const World* w, int x, int y, int z, unsigned char liqui
 }
 
 static inline bool blocksFlow(unsigned char id) {
-    return !(id == BLOCK_AIR || isLiquidId(id) || isCrossShaped(id));
+    return materialOf(id).blocksMotion();
+}
+
+static bool liquidSolidFace(const World* w, int x, int y, int z, unsigned char liquidId) {
+    unsigned char id = worldBlock(w, x, y, z);
+    if (sameLiquid(id, liquidId)) return false;
+    if (id == BLOCK_ICE) return false;
+    return materialOf(id).isSolid();
 }
 
 void liquidFlow(const World* w, int x, int y, int z, unsigned char id,
@@ -69,6 +83,16 @@ void liquidFlow(const World* w, int x, int y, int z, unsigned char id,
     }
     float len = sqrtf(flowX * flowX + flowY * flowY + flowZ * flowZ);
     if (len > 0.0f) { flowX /= len; flowY /= len; flowZ /= len; }
+    if (worldData(w, x, y, z) >= 8) {
+        if (liquidSolidFace(w, x, y, z - 1, id) || liquidSolidFace(w, x, y, z + 1, id) ||
+            liquidSolidFace(w, x - 1, y, z, id) || liquidSolidFace(w, x + 1, y, z, id) ||
+            liquidSolidFace(w, x, y + 1, z - 1, id) || liquidSolidFace(w, x, y + 1, z + 1, id) ||
+            liquidSolidFace(w, x - 1, y + 1, z, id) || liquidSolidFace(w, x + 1, y + 1, z, id)) {
+            flowY -= 6.0f;
+            len = sqrtf(flowX * flowX + flowY * flowY + flowZ * flowZ);
+            flowX /= len; flowY /= len; flowZ /= len;
+        }
+    }
     *fx = flowX; *fy = flowY; *fz = flowZ;
 }
 
@@ -89,7 +113,40 @@ static int getHighest(const World* w, int x, int y, int z, int highest, int* max
     return highest;
 }
 
-static int getSlopeDistance(const World* w, int x, int y, int z, int pass, int from, unsigned char liquidId) {
+namespace {
+struct SpreadCache {
+    const World* w;
+    int x0, y, z0;
+    unsigned char liquid;
+
+    unsigned char st[11 * 11];
+    unsigned char& slot(int x, int z) { return st[(x - x0 + 5) * 11 + (z - z0 + 5)]; }
+
+    unsigned char at(int x, int z) {
+        unsigned char& s = slot(x, z);
+        if (!(s & 1)) {
+            s |= 1;
+            if (isWaterBlocking(w, x, y, z)) s |= 2;
+            else if (sameLiquid(worldBlock(w, x, y, z), liquid) && worldData(w, x, y, z) == 0) s |= 4;
+        }
+        return s;
+    }
+    bool blockingBelow(int x, int z) {
+        unsigned char& s = slot(x, z);
+        if (!(s & 8)) { s |= 8; if (isWaterBlocking(w, x, y - 1, z)) s |= 16; }
+        return (s & 16) != 0;
+    }
+};
+
+unsigned short s_memoGen[11 * 11][4][5];
+unsigned short s_memoVal[11 * 11][4][5];
+unsigned short s_spreadGen = 0;
+}
+
+static int getSlopeDistance(SpreadCache& c, int x, int z, int pass, int from) {
+    const int cell = (x - c.x0 + 5) * 11 + (z - c.z0 + 5);
+    unsigned short& gen = s_memoGen[cell][from][pass];
+    if (gen == s_spreadGen) return s_memoVal[cell][from][pass];
     int lowest = 1000;
     for (int d = 0; d < 4; d++) {
         if (d == 0 && from == 1) continue;
@@ -97,51 +154,43 @@ static int getSlopeDistance(const World* w, int x, int y, int z, int pass, int f
         if (d == 2 && from == 3) continue;
         if (d == 3 && from == 2) continue;
 
-        int xx = x, yy = y, zz = z;
+        int xx = x, zz = z;
         if (d == 0) xx--;
         if (d == 1) xx++;
         if (d == 2) zz--;
         if (d == 3) zz++;
 
-        if (isWaterBlocking(w, xx, yy, zz)) {
-            continue;
-        } else if (sameLiquid(worldBlock(w, xx, yy, zz), liquidId) && worldData(w, xx, yy, zz) == 0) {
-            continue;
-        } else {
-            if (!isWaterBlocking(w, xx, yy - 1, zz)) {
-                return pass;
-            } else {
-                if (pass < 4) {
-                    int v = getSlopeDistance(w, xx, yy, zz, pass + 1, d, liquidId);
-                    if (v < lowest) lowest = v;
-                }
-            }
+        if (c.at(xx, zz) & 6) continue;
+        if (!c.blockingBelow(xx, zz)) return pass;
+        if (pass < 4) {
+            int v = getSlopeDistance(c, xx, zz, pass + 1, d);
+            if (v < lowest) lowest = v;
         }
     }
+    gen = s_spreadGen;
+    s_memoVal[cell][from][pass] = (unsigned short)lowest;
     return lowest;
 }
 
 static void getSpread(const World* w, int x, int y, int z, unsigned char liquidId, bool* result) {
+    SpreadCache c;
+    c.w = w; c.x0 = x; c.y = y; c.z0 = z; c.liquid = liquidId;
+    memset(c.st, 0, sizeof(c.st));
+    if (++s_spreadGen == 0) {
+        memset(s_memoGen, 0, sizeof(s_memoGen));
+        s_spreadGen = 1;
+    }
     int dist[4];
     for (int d = 0; d < 4; d++) {
         dist[d] = 1000;
-        int xx = x, yy = y, zz = z;
+        int xx = x, zz = z;
         if (d == 0) xx--;
         if (d == 1) xx++;
         if (d == 2) zz--;
         if (d == 3) zz++;
 
-        if (isWaterBlocking(w, xx, yy, zz)) {
-            continue;
-        } else if (sameLiquid(worldBlock(w, xx, yy, zz), liquidId) && worldData(w, xx, yy, zz) == 0) {
-            continue;
-        } else {
-            if (!isWaterBlocking(w, xx, yy - 1, zz)) {
-                dist[d] = 0;
-            } else {
-                dist[d] = getSlopeDistance(w, xx, yy, zz, 1, d, liquidId);
-            }
-        }
+        if (c.at(xx, zz) & 6) continue;
+        dist[d] = c.blockingBelow(xx, zz) ? getSlopeDistance(c, xx, zz, 1, d) : 0;
     }
 
     int lowest = dist[0];
@@ -152,6 +201,10 @@ static void getSpread(const World* w, int x, int y, int z, unsigned char liquidI
     for (int d = 0; d < 4; d++) {
         result[d] = (dist[d] == lowest);
     }
+}
+
+void liquidGetSpread(const World* w, int x, int y, int z, unsigned char liquidId, bool* result) {
+    getSpread(w, x, y, z, liquidId, result);
 }
 
 static bool canSpreadTo(const World* w, int x, int y, int z, unsigned char liquidId) {
@@ -171,7 +224,7 @@ static void wakeLiquid(World* w, int x, int y, int z, unsigned char liquidId) {
     if (!sameLiquid(nb, liquidId)) return;
     unsigned char dyn = dynOf(nb);
     if (nb != dyn) blockPut(w, x, y, z, dyn);
-    worldScheduleTick(w, x, y, z, dyn, isWaterId(dyn) ? 5 : 30);
+    worldScheduleTick(w, x, y, z, dyn, liquidTickDelay(dyn));
 }
 
 extern bool g_worldBuilt;
@@ -194,10 +247,12 @@ static void hardenLava(World* w, int x, int y, int z) {
               || isWaterId(worldBlock(w, x, y + 1, z));
     if (!water) return;
     int d = worldData(w, x, y, z);
+    bool hardened = true;
     if (d == 0)            worldSetBlockAndData(w, x, y, z, BLOCK_OBSIDIAN, 0);
-    else if (d >= 1 && d <= 4) worldSetBlockAndData(w, x, y, z, BLOCK_COBBLESTONE, 0);
-    else return;
+    else if (d <= 4)       worldSetBlockAndData(w, x, y, z, BLOCK_COBBLESTONE, 0);
+    else hardened = false;
     fizz(x, y, z);
+    if (!hardened) return;
 
     static const signed char nb6[6][3] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
     for (int i = 0; i < 6; i++) {
@@ -213,34 +268,67 @@ static void checkHarden(World* w, int x, int y, int z) {
         hardenLava(w, x + nb6[d][0], y + nb6[d][1], z + nb6[d][2]);
 }
 
-static void neighborChanged(World* w, int x, int y, int z) {
+static void neighborChanged(World* w, int x, int y, int z, int type) {
     unsigned char nb = worldBlock(w, x, y, z);
     if (isLiquidId(nb)) wakeLiquid(w, x, y, z, dynOf(nb));
-    tileNeighborChanged(w, x, y, z);
+    tileNeighborChanged(w, x, y, z, type);
+}
+
+void worldNeighborChanged(World* w, int x, int y, int z, int type) { neighborChanged(w, x, y, z, type); }
+
+void worldUpdateNeighborsAt(World* w, int x, int y, int z, int type) {
+    neighborChanged(w, x - 1, y, z, type);
+    neighborChanged(w, x + 1, y, z, type);
+    neighborChanged(w, x, y - 1, z, type);
+    neighborChanged(w, x, y + 1, z, type);
+    neighborChanged(w, x, y, z - 1, type);
+    neighborChanged(w, x, y, z + 1, type);
+}
+
+bool worldGetDirectSignal(World* w, int x, int y, int z, int dir) {
+    int t = worldBlock(w, x, y, z);
+    if (t == 0) return false;
+    return Tile::tiles[t]->getDirectSignal(w, x, y, z, dir);
+}
+
+bool worldHasDirectSignal(World* w, int x, int y, int z) {
+    if (worldGetDirectSignal(w, x, y - 1, z, 0)) return true;
+    if (worldGetDirectSignal(w, x, y + 1, z, 1)) return true;
+    if (worldGetDirectSignal(w, x, y, z - 1, 2)) return true;
+    if (worldGetDirectSignal(w, x, y, z + 1, 3)) return true;
+    if (worldGetDirectSignal(w, x - 1, y, z, 4)) return true;
+    if (worldGetDirectSignal(w, x + 1, y, z, 5)) return true;
+    return false;
+}
+
+bool worldGetSignal(World* w, int x, int y, int z, int dir) {
+
+    unsigned char t = worldBlock(w, x, y, z);
+    if (t && Tile::tiles[t]->material->isSolidBlocking() && Tile::tiles[t]->cube && !Tile::tiles[t]->isSignalSource())
+        return worldHasDirectSignal(w, x, y, z);
+    if (t == 0) return false;
+    return Tile::tiles[t]->getSignal(w, x, y, z, dir);
+}
+
+bool worldHasNeighborSignal(World* w, int x, int y, int z) {
+    if (worldGetSignal(w, x, y - 1, z, 0)) return true;
+    if (worldGetSignal(w, x, y + 1, z, 1)) return true;
+    if (worldGetSignal(w, x, y, z - 1, 2)) return true;
+    if (worldGetSignal(w, x, y, z + 1, 3)) return true;
+    if (worldGetSignal(w, x - 1, y, z, 4)) return true;
+    if (worldGetSignal(w, x + 1, y, z, 5)) return true;
+    return false;
 }
 
 void worldUpdateNeighbors(World* w, int x, int y, int z, unsigned char liquidId) {
     (void)liquidId;
-    neighborChanged(w, x - 1, y, z);
-    neighborChanged(w, x + 1, y, z);
-    neighborChanged(w, x, y - 1, z);
-    neighborChanged(w, x, y + 1, z);
-    neighborChanged(w, x, y, z - 1);
-    neighborChanged(w, x, y, z + 1);
+    worldUpdateNeighborsAt(w, x, y, z, worldBlock(w, x, y, z));
     checkHarden(w, x, y, z);
 }
 
 void worldNotifyNeighborsChanged(World* w, int x, int y, int z) {
-    neighborChanged(w, x - 1, y, z);
-    neighborChanged(w, x + 1, y, z);
-    neighborChanged(w, x, y - 1, z);
-    neighborChanged(w, x, y + 1, z);
-    neighborChanged(w, x, y, z - 1);
-    neighborChanged(w, x, y, z + 1);
-    leafFlagNeighbors(w, x, y, z);
 
-    unsigned char here = worldBlock(w, x, y, z);
-    if (isHeavyTile(here)) worldScheduleTick(w, x, y, z, here, 2);
+    worldUpdateNeighborsAt(w, x, y, z, worldBlock(w, x, y, z));
     checkHarden(w, x, y, z);
 }
 
@@ -254,12 +342,14 @@ static void trySpreadTo(World* w, int x, int y, int z, int neighbor, unsigned ch
     if (canSpreadTo(w, x, y, z, liquidId)) {
 
         unsigned char flooded = worldBlock(w, x, y, z);
-        if (flooded == BLOCK_FIRE && isWaterId(liquidId))
-            fireExtinguishFx(x, y, z);
-        else if (flooded != BLOCK_AIR && !isLiquidId(flooded))
-            worldSpawnResources(w, x, y, z, flooded, worldData(w, x, y, z));
+        if (flooded != BLOCK_AIR) {
+            if (isLavaId(liquidId)) fizz(x, y, z);
+            else if (flooded == BLOCK_FIRE) fireExtinguishFx(x, y, z);
+            else if (!isLiquidId(flooded))
+                worldSpawnResources(w, x, y, z, flooded, worldData(w, x, y, z));
+        }
         worldSetBlockAndData(w, x, y, z, liquidId, neighbor);
-        worldScheduleTick(w, x, y, z, liquidId, isWaterId(liquidId) ? 5 : 30);
+        worldScheduleTick(w, x, y, z, liquidId, liquidTickDelay(liquidId));
         worldUpdateNeighbors(w, x, y, z, liquidId);
     }
 }
@@ -269,7 +359,7 @@ static void tickLiquid(World* w, int x, int y, int z, unsigned char id) {
     if (depth < 0) return;
 
     int dropOff = 1;
-    if (isLavaId(id)) dropOff = 2;
+    if (isLavaId(id) && !dimUltraWarm()) dropOff = 2;
 
     if (depth > 0) {
         int highest = -100;
@@ -291,9 +381,10 @@ static void tickLiquid(World* w, int x, int y, int z, unsigned char id) {
         }
 
         if (maxCount >= 2 && isWaterId(id)) {
-            if (isWaterBlocking(w, x, y - 1, z)) {
+            unsigned char below = worldBlock(w, x, y - 1, z);
+            if (materialOf(below).isSolid()) {
                 newDepth = 0;
-            } else if (sameLiquid(worldBlock(w, x, y - 1, z), id) && worldData(w, x, y, z) == 0) {
+            } else if (sameLiquid(below, id) && worldData(w, x, y - 1, z) == 0) {
                 newDepth = 0;
             }
         }
@@ -325,22 +416,15 @@ static void tickLiquid(World* w, int x, int y, int z, unsigned char id) {
 
     if (canSpreadTo(w, x, y - 1, z, id)) {
 
-        if (isLavaId(id) && isWaterId(worldBlock(w, x, y - 1, z)) && worldData(w, x, y - 1, z) == 0) {
+        if (isLavaId(id) && isWaterId(worldBlock(w, x, y - 1, z))) {
             worldSetBlockAndData(w, x, y - 1, z, BLOCK_STONE, 0);
             fizz(x, y - 1, z);
 
             worldUpdateNeighbors(w, x, y - 1, z, BLOCK_WATER);
             return;
         }
-        if (depth >= 8) {
-            worldSetBlockAndData(w, x, y - 1, z, id, depth);
-            worldScheduleTick(w, x, y - 1, z, id, isWaterId(id) ? 5 : 30);
-            worldUpdateNeighbors(w, x, y - 1, z, id);
-        } else {
-            worldSetBlockAndData(w, x, y - 1, z, id, depth + 8);
-            worldScheduleTick(w, x, y - 1, z, id, isWaterId(id) ? 5 : 30);
-            worldUpdateNeighbors(w, x, y - 1, z, id);
-        }
+
+        trySpreadTo(w, x, y - 1, z, depth >= 8 ? depth : depth + 8, id);
     } else if (depth >= 0 && (depth == 0 || isWaterBlocking(w, x, y - 1, z))) {
         bool spreads[4];
         getSpread(w, x, y, z, id, spreads);
@@ -357,31 +441,6 @@ static void tickLiquid(World* w, int x, int y, int z, unsigned char id) {
     }
 }
 
-void worldSettleLiquids(World* w) {
-    const int MAX_PASSES = 8192;
-    std::vector<TickNextTickData> batch;
-    for (int pass = 0; pass < MAX_PASSES; pass++) {
-        if (w->tickNextTickList.empty()) break;
-        batch.clear();
-        int keep = 0;
-        for (size_t i = 0; i < w->tickNextTickList.size(); i++) {
-            TickNextTickData& td = w->tickNextTickList[i];
-            if (isLiquidId(td.tileId)) batch.push_back(td);
-            else w->tickNextTickList[keep++] = td;
-        }
-        w->tickNextTickList.resize(keep);
-        if (batch.empty()) break;
-
-        for (size_t i = 0; i < batch.size(); i++)
-            w->tickSet.erase((unsigned int)worldIndex(w, batch[i].x, batch[i].y, batch[i].z));
-        for (size_t i = 0; i < batch.size(); i++) {
-            TickNextTickData& td = batch[i];
-            if (worldBlock(w, td.x, td.y, td.z) == td.tileId)
-                tickLiquid(w, td.x, td.y, td.z, td.tileId);
-        }
-    }
-}
-
 static void scheduleFire(World* w, int x, int y, int z) {
     worldScheduleTick(w, x, y, z, BLOCK_FIRE, FIRE_TICK_DELAY + rand() % 10);
 }
@@ -395,44 +454,47 @@ void worldScheduleChunkTicks(World* w, int cx, int cz) {
                       || isLiquidId(u) || u == BLOCK_FIRE
                       || u == BLOCK_ORE_REDSTONE_LIT;
     }
+    bool any = false;
+    for (int si = 0; si < N_SECTIONS; si++) any |= hasTick[si];
+    if (!any) return;
+
+    unsigned char col[WORLD_H];
     for (int lx = 0; lx < 16; lx++)
     for (int lz = 0; lz < 16; lz++) {
         int x = cx * 16 + lx, z = cz * 16 + lz;
+        blockColumnGet(w, x, z, col);
         for (int y = 0; y < WORLD_H; y++) {
             if (!hasTick[y >> 4]) { y |= (SECTION_SY - 1); continue; }
-            unsigned char id = worldBlock(w, x, y, z);
+            unsigned char id = col[y];
             if (id == BLOCK_FIRE) { scheduleFire(w, x, y, z); continue; }
             if (id == BLOCK_ORE_REDSTONE_LIT) { worldScheduleTick(w, x, y, z, id, REDSTONE_LIT_DELAY); continue; }
+
+            if (id == BLOCK_REPEATER_OFF || id == BLOCK_REPEATER_ON || id == BLOCK_COMPARATOR) {
+                Tile::tiles[id]->neighborChanged(w, x, y, z, 0);
+                continue;
+            }
+            if (id == BLOCK_REDSTONE_TORCH_ON || id == BLOCK_REDSTONE_TORCH_OFF ||
+                id == BLOCK_REDSTONE_LAMP_LIT || id == BLOCK_BUTTON_STONE || id == BLOCK_BUTTON_WOOD ||
+                id == BLOCK_PRESSURE_PLATE_STONE || id == BLOCK_PRESSURE_PLATE_WOOD ||
+                id == BLOCK_PRESSURE_PLATE_GOLD || id == BLOCK_PRESSURE_PLATE_IRON || id == BLOCK_DAYLIGHT_SENSOR ||
+                id == BLOCK_DETECTOR_RAIL || id == BLOCK_TRIPWIRE || id == BLOCK_TRIPWIRE_HOOK) {
+                worldScheduleTick(w, x, y, z, id, Tile::tiles[id]->getTickDelay());
+                continue;
+            }
             if (!isLiquidId(id)) continue;
             if (worldData(w, x, y, z) == 0) continue;
-            unsigned char dyn = dynOf(id);
-            if (id != dyn) blockPut(w, x, y, z, dyn);
-            worldScheduleTick(w, x, y, z, dyn, isWaterId(dyn) ? 5 : 30);
-        }
-    }
-}
 
-void worldScheduleLoadedTicks(World* w) {
-    for (int x = 0; x < WORLD_W; x++)
-    for (int z = 0; z < WORLD_D; z++)
-    for (int y = 0; y < WORLD_H; y++) {
-        unsigned char id = worldBlock(w, x, y, z);
-        if (id == BLOCK_FIRE) { scheduleFire(w, x, y, z); continue; }
-        if (id == BLOCK_ORE_REDSTONE_LIT) { worldScheduleTick(w, x, y, z, id, REDSTONE_LIT_DELAY); continue; }
-        if (!isLiquidId(id)) continue;
-        if (worldData(w, x, y, z) == 0) continue;
-        unsigned char dyn = dynOf(id);
-        if (id != dyn) blockPut(w, x, y, z, dyn);
-        worldScheduleTick(w, x, y, z, dyn, isWaterId(dyn) ? 5 : 30);
+            if (id != dynOf(id)) continue;
+            worldScheduleTick(w, x, y, z, id, liquidTickDelay(id));
+        }
     }
 }
 
 void worldTick(World* w) {
     w->time++;
 
-    if (worldNightModeTick(w)) {}
-    else if (!g_level.player->inventory->isCreative()) w->dayTime++;
-    else if (w->dayTime != CREATIVE_STOP_TIME) w->dayTime = CREATIVE_STOP_TIME;
+    if (gameRule(RULE_DAYLIGHT_CYCLE)) w->dayTime++;
+    weatherTick(w);
     worldUpdateSkyDarken(w);
 
     profBegin(PROF_TRAND);
@@ -442,32 +504,30 @@ void worldTick(World* w) {
     profAdd(PROFC_PENDLIST, (int)w->tickNextTickList.size());
     if (w->tickNextTickList.empty()) return;
 
-    const unsigned int TICK_BUDGET_US = 4000;
+    const unsigned int TICK_BUDGET_US = g_worldSettling ? 25000 : 4000;
 
-    static size_t cursor = 0;
     profBegin(PROF_TPEND);
-    unsigned int tStart = sceKernelGetSystemTimeLow();
-    size_t pass = w->tickNextTickList.size();
-    for (size_t scanned = 0; scanned < pass; scanned++) {
-        if (cursor >= w->tickNextTickList.size()) cursor = 0;
-        if (w->tickNextTickList.empty()) break;
-        TickNextTickData td = w->tickNextTickList[cursor];
-        if (td.delay > w->time) { cursor++; continue; }
+    unsigned int tStart = sysTimeUs();
+    std::vector<TickNextTickData>& q = w->tickNextTickList;
+    size_t count = q.size();
+    for (size_t i = 0; i < count && !q.empty(); i++) {
+        if (q.front().delay > w->time) break;
+        std::pop_heap(q.begin(), q.end(), TickLater());
+        TickNextTickData td = q.back();
+        q.pop_back();
 
-        w->tickNextTickList[cursor] = w->tickNextTickList.back();
-        w->tickNextTickList.pop_back();
-
-        w->tickSet.erase((unsigned int)worldIndex(w, td.x, td.y, td.z));
+        w->tickSet.erase(tickKey(w, td.x, td.y, td.z, td.tileId));
 
         unsigned char currentId = worldBlock(w, td.x, td.y, td.z);
         if (currentId == td.tileId) {
             if (isLeaf(currentId))         leafDecayTick(w, td.x, td.y, td.z);
-            else if (isHeavyTile(currentId)) heavyTileTick(w, td.x, td.y, td.z, currentId);
             else if (currentId == BLOCK_ORE_REDSTONE_LIT) redstoneOreRevert(w, td.x, td.y, td.z);
             else if (currentId == BLOCK_FIRE) fireTileTick(w, td.x, td.y, td.z);
+
+            else if (Tile::tiles[currentId]->scheduledTick) Tile::tiles[currentId]->tick(w, td.x, td.y, td.z);
             else                           tickLiquid(w, td.x, td.y, td.z, currentId);
         }
-        if (sceKernelGetSystemTimeLow() - tStart >= TICK_BUDGET_US) break;
+        if (sysTimeUs() - tStart >= TICK_BUDGET_US) break;
     }
     profEnd(PROF_TPEND);
 }

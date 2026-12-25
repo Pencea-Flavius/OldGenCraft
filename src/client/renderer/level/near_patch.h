@@ -11,7 +11,7 @@ bool nearPatchUpdate(const World* w, float ex, float ey, float ez, float fov);
 void nearPatchRefresh(const World* w);
 
 enum { NEAR_PATCH_OPAQUE, NEAR_PATCH_CUTOUT, NEAR_PATCH_LAVA, NEAR_PATCH_LEAVES,
-       NEAR_PATCH_WATER, NEAR_PATCH_RANGES };
+       NEAR_PATCH_PLANTS, NEAR_PATCH_WATER, NEAR_PATCH_RANGES };
 bool nearPatchHas(int range);
 void nearPatchDraw(int range);
 

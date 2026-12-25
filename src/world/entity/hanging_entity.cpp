@@ -4,6 +4,7 @@
 #include "world/level/level.h"
 #include "nbt/compound_tag.h"
 #include "util/mth.h"
+#include "client/gamemode/gamemode.h"
 
 HangingEntity::HangingEntity(Level* level) : super(level) { init(); }
 
@@ -120,17 +121,6 @@ bool HangingEntity::survives() {
 bool HangingEntity::isHangingEntity() { return true; }
 bool HangingEntity::isPickable() { return true; }
 
-bool HangingEntity::interact() {
-
-    if (!removed && !level->isClientSide) {
-        remove();
-        markHurt();
-        dropItem();
-        return true;
-    }
-    return !removed;
-}
-
 void HangingEntity::move(float xa, float ya, float za) {
     if (!level->isClientSide && !removed && (xa * xa + ya * ya + za * za) > 0) {
         dropItem();
@@ -177,6 +167,14 @@ int HangingEntity::getRawBrightness() {
     return 0;
 }
 
+int HangingEntity::getLightKey() {
+    int xt = Mth::floor(x);
+    int zt = Mth::floor(z);
+    if (level->hasChunksAt(xt, 0, zt, xt, 0, zt))
+        return lightKeyAt(level->w, xt, Mth::floor(y), zt);
+    return 0;
+}
+
 float HangingEntity::getBrightness(float ) {
     int xt = Mth::floor(x);
     int zt = Mth::floor(z);
@@ -187,10 +185,13 @@ float HangingEntity::getBrightness(float ) {
     return 0;
 }
 
-bool HangingEntity::hurt(Entity* , int ) {
+bool HangingEntity::hurt(const DamageSource& source, int ) {
     if (!removed && !level->isClientSide) {
         remove();
         markHurt();
+
+        Entity* e = source.getEntity();
+        if (e && e->isPlayer() && g_gameMode && g_gameMode->isCreative()) return true;
         dropItem();
     }
     return true;

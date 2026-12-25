@@ -20,6 +20,11 @@ public:
         return Mth::sqrt(xd * xd + yd * yd + zd * zd);
     }
 
+    float distanceToSqr(Node* to) const {
+        float xd = (float)(to->x - x), yd = (float)(to->y - y), zd = (float)(to->z - z);
+        return xd * xd + yd * yd + zd * zd;
+    }
+
     bool operator==(const Node& rhs) const {
         return hash == rhs.hash && x == rhs.x && y == rhs.y && z == rhs.z;
     }

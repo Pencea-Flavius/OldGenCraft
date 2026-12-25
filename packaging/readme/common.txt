@@ -1,0 +1,4 @@
+
+Unofficial fan project, not affiliated with or endorsed by Mojang, Microsoft,
+Sony or Nintendo. No warranty of any kind.
+Source code and bug reports: https://github.com/Pencea-Flavius/OldGenCraft

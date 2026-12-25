@@ -3,14 +3,33 @@
 
 class SignTileEntity;
 class FurnaceTileEntity;
-class ChestTileEntity;
+class Container;
+class Villager;
+class BrewingStandTileEntity;
+class BeaconTileEntity;
 
 void guiOpenSignEditor(SignTileEntity* te);
 void guiOpenFurnace(FurnaceTileEntity* te);
-void guiOpenChest(ChestTileEntity* te);
-void guiOpenCrafting(bool stonecutter);
+void guiOpenContainer(Container* c);
+void guiOpenCrafting();
 void guiChatMessage(const char* msg);
 
-bool chestGuiSuppressed();
+void guiPlayRecord(int disc, int x, int y, int z);
+
+void guiOpenBrewingStand(BrewingStandTileEntity* te);
+void guiOpenBeacon(BeaconTileEntity* te);
+
+void guiOpenEnchanting(int x, int y, int z);
+
+void guiOpenEndPoem();
+void guiOpenRepairing(int x, int y, int z);
+void guiOpenFireworks();
+void guiOpenBook();
+
+void guiOpenTrading(Villager* v);
+
+bool guiContainerMenuOpen();
+
+const char* guiPlayerName();
 
 #endif

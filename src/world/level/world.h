@@ -2,6 +2,11 @@
 #ifndef MCPSP_WORLD_WORLD_H
 #define MCPSP_WORLD_WORLD_H
 
+#ifndef TILE_MAX_BOXES
+#define TILE_MAX_BOXES 5
+#endif
+
+#include "world/level/dimension.h"
 #include "world/level/levelgen/level_source.h"
 
 #include "world/level/chunk/chunk.h"
@@ -9,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#include <algorithm>
 #include <unordered_set>
 #include <unordered_map>
 
@@ -16,8 +22,15 @@ struct TickNextTickData {
     int x, y, z;
     unsigned char tileId;
     long delay;
+    unsigned int c;
     bool operator==(const TickNextTickData& t) const {
         return x == t.x && y == t.y && z == t.z && tileId == t.tileId;
+    }
+};
+
+struct TickLater {
+    bool operator()(const TickNextTickData& a, const TickNextTickData& b) const {
+        return a.delay != b.delay ? a.delay > b.delay : (int)(a.c - b.c) > 0;
     }
 };
 
@@ -29,13 +42,26 @@ struct TickNextTickData {
 
 #define WORLD_VIEW_DIST 64.0f
 
+extern int g_windowBits;
+
+static inline float worldViewMax() {
+    return (float)((((1 << g_windowBits) - 1) / 2 - 1) * 16);
+}
+
 #ifndef WORLD_SIZE_CHUNKS
-#define WORLD_SIZE_CHUNKS 16
+#define WORLD_SIZE_CHUNKS 54
 #endif
+
+inline int g_worldChunks = WORLD_SIZE_CHUNKS;
+#define WORLD_MIN_CHUNK (-(g_worldChunks / 2))
+#define WORLD_MAX_CHUNK (g_worldChunks + WORLD_MIN_CHUNK)
+#define WORLD_MIN_BLOCK (WORLD_MIN_CHUNK * CHUNK_SX)
+#define WORLD_MAX_BLOCK (WORLD_MAX_CHUNK * CHUNK_SX)
 
 static inline bool worldChunkInBounds(int cx, int cz) {
 #if WORLD_SIZE_CHUNKS
-    return cx >= 0 && cz >= 0 && cx < WORLD_SIZE_CHUNKS && cz < WORLD_SIZE_CHUNKS;
+    return cx >= WORLD_MIN_CHUNK && cz >= WORLD_MIN_CHUNK &&
+           cx < WORLD_MAX_CHUNK && cz < WORLD_MAX_CHUNK;
 #else
     (void)cx; (void)cz; return true;
 #endif
@@ -71,6 +97,10 @@ struct LevelChunk {
     volatile bool generating;
 
     unsigned char stage;
+
+    unsigned char* pendingTail;
+    int pendingTailLen;
+    bool hadTail;
     bool isAt(int cx, int cz) const { return resident && x == cx && z == cz; }
 };
 
@@ -85,6 +115,8 @@ struct World {
     unsigned int blockPageBytes;
 
     unsigned char** dataCol;
+
+    int cols;
     int dataPages;
 
     unsigned short* lightIdx;
@@ -95,6 +127,8 @@ struct World {
     unsigned short  lightFreeHead;
     unsigned int    lightOomDrops;
     unsigned char* heightmap;
+
+    unsigned char biomes[WORLD_CHUNKS_X * WORLD_CHUNKS_Z * 256];
     ChunkMesh chunks[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
 
     LevelChunk slots[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
@@ -102,7 +136,16 @@ struct World {
     long time;
 
     long dayTime;
+
+    int rainTime, thunderTime;
+    bool raining, thundering;
+    float oRainLevel, rainLevel, oThunderLevel, thunderLevel;
+    int lightningTime;
+    int lightningBoltTime;
+
+    unsigned char* rainHeight;
     std::vector<TickNextTickData> tickNextTickList;
+    unsigned int tickC;
 
     std::unordered_set<unsigned int> tickSet;
 
@@ -111,15 +154,16 @@ struct World {
 
     bool simTick;
 
-    std::vector<std::vector<unsigned char> > preservedTileEntities;
 };
 
 extern volatile int g_terrainProgress;
 extern volatile bool g_terrainThreadDone;
 
-bool worldInitTerrain(World* w, long seed, int worldType = WORLD_TYPE_OLD);
+bool worldInitTerrain(World* w, long long seed, int worldType = WORLD_TYPE_OLD);
 
-long worldSeed(void);
+long long worldSeed(void);
+
+void worldSetSeed(long long seed);
 
 bool worldAllocArrays(World* w);
 
@@ -131,7 +175,9 @@ void worldValidateSpawn(World* w, int* x, int* y, int* z);
 
 void worldFree(World* w);
 
+#ifndef WORLD_SLOT_BITS
 #define WORLD_SLOT_BITS 4
+#endif
 static inline void worldSetWindow(World* w, int slotBits) {
     w->slotBits = slotBits;
     w->slotN    = 1 << slotBits;
@@ -160,11 +206,20 @@ static inline bool worldSlotBusy(const LevelChunk* c) { return c->generating || 
 
 static inline bool worldNeighbourSettled(const World* w, int cx, int cz) {
 
-    return !worldChunkInBounds(cx, cz) || worldChunkReady(w, cx, cz);
+    if (!worldChunkInBounds(cx, cz)) return true;
+    const LevelChunk* c = worldSlot(w, cx, cz);
+    return c->isAt(cx, cz) && !c->generating;
 }
 static inline bool worldChunkMeshable(const World* w, int cx, int cz) {
-    return worldNeighbourSettled(w, cx + 1, cz) && worldNeighbourSettled(w, cx - 1, cz) &&
-           worldNeighbourSettled(w, cx, cz + 1) && worldNeighbourSettled(w, cx, cz - 1);
+    for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+            if ((dx || dz) && !worldNeighbourSettled(w, cx + dx, cz + dz)) return false;
+
+    for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++)
+            if ((dx || dz) && worldChunkInBounds(cx + dx, cz + dz) &&
+                worldSlot(w, cx + dx, cz + dz)->stage != 0) return false;
+    return true;
 }
 static inline bool worldReady(const World* w, int x, int z) {
     return worldChunkReady(w, x >> 4, z >> 4);
@@ -172,7 +227,7 @@ static inline bool worldReady(const World* w, int x, int z) {
 
 static inline bool worldFitsInWindow(const World* w) {
 #if WORLD_SIZE_CHUNKS
-    return WORLD_SIZE_CHUNKS <= w->slotN;
+    return g_worldChunks <= w->slotN;
 #else
     (void)w; return false;
 #endif
@@ -204,8 +259,14 @@ static inline void worldWindowOrigin(const World* w, int* ox, int* oz) {
 static inline int worldColumn(const World* w, int x, int z) {
     return (worldSlotIndex(w, x >> 4, z >> 4) << 8) | ((x & 15) << 4) | (z & 15);
 }
+static inline int worldBiomeAt(const World* w, int x, int z) { return w->biomes[worldColumn(w, x, z)]; }
+static inline void worldBiomeSet(World* w, int x, int z, int b) { w->biomes[worldColumn(w, x, z)] = (unsigned char)b; }
 static inline int worldIndex(const World* w, int x, int y, int z) {
     return worldColumn(w, x, z) * WORLD_H + y;
+}
+
+static inline unsigned int tickKey(const World* w, int x, int y, int z, unsigned char id) {
+    return (unsigned int)worldIndex(w, x, y, z) | ((unsigned int)id << 24);
 }
 
 static inline int bsSection(const World* w, int x, int y, int z) {
@@ -226,6 +287,7 @@ extern const unsigned char* g_edgeColumn;
 extern int g_edgeSkyFromY;
 
 extern const unsigned char* g_seaColumn;
+extern int g_remeshAll;
 
 extern void (*g_onEdgeBlockChanged)(int x, int y, int z);
 
@@ -233,6 +295,10 @@ static inline bool edgeColumnTopRotates(const unsigned char* col) {
     for (int y = WORLD_H - 1; y >= 0; y--)
         if (col[y] != BLOCK_AIR) return (rotFaceMask(col[y]) >> 1) & 1;
     return false;
+}
+
+static inline bool worldReadsSea(int x, int z) {
+    return g_edgeColumn && !worldChunkInBounds(x >> 4, z >> 4);
 }
 
 static inline bool edgeSectionVisible(const unsigned char* col, int si) {
@@ -244,10 +310,12 @@ static inline bool edgeSectionVisible(const unsigned char* col, int si) {
     return false;
 }
 
+__attribute__((noinline, cold)) unsigned char worldBlockUnloaded(int x, int y, int z);
+
 static inline unsigned char worldBlock(const World* w, int x, int y, int z) {
     if (y < 0 || y >= WORLD_H) return BLOCK_AIR;
     if (!worldReady(w, x, z))
-        return g_edgeColumn ? g_edgeColumn[y] : BLOCK_INVISIBLE_BEDROCK;
+        return worldBlockUnloaded(x, y, z);
     const BlockSection* s = &w->bsec[bsSection(w, x, y, z)];
     if (!s->page) return s->uniform;
     int off = bsOffset(x, y, z);
@@ -261,6 +329,10 @@ void blockFree(World* w);
 bool blockPut(World* w, int x, int y, int z, unsigned char id);
 
 void blockColumnGet(const World* w, int x, int z, unsigned char* out128);
+
+void blockSpanGet(const World* w, int x, int y, int z, int n, unsigned char* out);
+
+bool blockSectionMayHold(const World* w, int x, int y, int z, const bool* want);
 void blockColumnPut(World* w, int x, int z, const unsigned char* in128);
 unsigned int blockBytes(const World* w);
 
@@ -270,18 +342,20 @@ void blockSlotRecycle(World* w, int slotIdx);
 
 bool blockSectionUniform(const World* w, int x, int y, int z, unsigned char* out);
 
+bool isTopSolidBlocking(World* w, int x, int y, int z);
+
 extern unsigned int g_blockOomDrops;
 
 #define WORLD_DATA_PAGE (WORLD_H / 2)
 
 static inline unsigned int worldDataBytes(const World* w) {
-    return (unsigned int)(WORLD_W * WORLD_D) * sizeof(unsigned char*)
+    return (unsigned int)w->cols * sizeof(unsigned char*)
          + (unsigned int)w->dataPages * WORLD_DATA_PAGE;
 }
 unsigned int lightBytes(const World* w);
 static inline unsigned int worldMemBytes(const World* w) {
     return blockBytes(w)
-         + (unsigned int)(WORLD_W * WORLD_D)
+         + (unsigned int)w->cols * 2
          + worldDataBytes(w)
          + lightBytes(w);
 }
@@ -339,7 +413,11 @@ void worldSetDataNoUpdate(World* w, int x, int y, int z, unsigned char data);
 
 void worldMarkDirty(World* w, int x, int y, int z);
 
+extern void (*g_blockShapeEditHook)(int x, int y, int z);
+
 void worldDrainPlayerEdits(World* w, int maxSections);
+
+extern int g_meshSecLo, g_meshSecHi;
 
 int worldEditQueueDepth();
 
@@ -349,11 +427,20 @@ void worldEditQueueDropSlot(int slotIdx);
 
 void worldRebuildAroundNow(World* w, int x, int y, int z);
 
-void worldRebuildRegionNow(World* w, int x0, int y0, int z0, int x1, int y1, int z1);
+void worldRebuildRegionNow(World* w, int x0, int y0, int z0, int x1, int y1, int z1,
+                           bool together = true, bool margin = true);
+
+bool chunkMeshAsyncBuilding(const ChunkMesh* c, int si);
+static inline bool worldSectionDirtyAt(const World* w, int x, int y, int z) {
+    if (y < 0 || y >= WORLD_H || !worldChunkReady(w, x >> 4, z >> 4)) return false;
+    const ChunkMesh* m = worldMesh(w, x >> 4, z >> 4);
+    const int si = y / SECTION_SY;
+    return m->sec[si].dirty || chunkMeshAsyncBuilding(m, si);
+}
 
 void lightOnBlockChanged(World* w, int x, int y, int z);
-
-void worldRelightBox(World* w, int x0, int y0, int z0, int x1, int y1, int z1);
+extern bool g_genLitCapture;
+void worldGenWroteLit(World* w, int x, int y, int z);
 
 static inline int lightPlaneIdx(const World* w, int layer, int x, int y, int z) {
     return (((worldSlotIndex(w, x >> 4, z >> 4) << 7) | y) << 1) | layer;
@@ -370,14 +457,15 @@ static inline int lightPi(int x, int z) { return ((x & 15) << 4) | (z & 15); }
 
 unsigned int lightPagePromote(World* w, int idxSlot, unsigned char prefill);
 
-static inline int lightLayerGet(const World* w, int layer, int x, int y, int z) {
-    unsigned int id = w->lightIdx[lightPlaneIdx(w, layer, x, y, z)];
+static inline int lightLayerGetAt(const World* w, int plane, int pi) {
+    unsigned int id = w->lightIdx[plane];
     if (id >= LP_SENT) return (int)(id & 1) * 15;
-    int pi = lightPi(x, z);
     return (lightPage(w, id)[pi >> 1] >> ((pi & 1) * 4)) & 15;
 }
-static inline void lightLayerSet(World* w, int layer, int x, int y, int z, int v) {
-    int slot = lightPlaneIdx(w, layer, x, y, z);
+static inline int lightLayerGet(const World* w, int layer, int x, int y, int z) {
+    return lightLayerGetAt(w, lightPlaneIdx(w, layer, x, y, z), lightPi(x, z));
+}
+static inline void lightLayerSetAt(World* w, int slot, int pi, int v) {
     unsigned int id = w->lightIdx[slot];
     if (id >= LP_SENT) {
         if (v == (int)(id & 1) * 15) return;
@@ -385,10 +473,12 @@ static inline void lightLayerSet(World* w, int layer, int x, int y, int z, int v
         if (id >= LP_SENT) return;
     }
     unsigned char* p = lightPage(w, id);
-    int pi = lightPi(x, z);
     unsigned char& b = p[pi >> 1];
     b = (pi & 1) ? (unsigned char)((b & 0x0F) | (v << 4))
                  : (unsigned char)((b & 0xF0) | v);
+}
+static inline void lightLayerSet(World* w, int layer, int x, int y, int z, int v) {
+    lightLayerSetAt(w, lightPlaneIdx(w, layer, x, y, z), lightPi(x, z), v);
 }
 
 static inline bool lightPlaneAllDark(const World* w, int layer, int x, int y, int z) {
@@ -396,9 +486,9 @@ static inline bool lightPlaneAllDark(const World* w, int layer, int x, int y, in
 }
 
 static inline int lightSkyGet(const World* w, int x, int y, int z) {
-    if (y >= WORLD_H) return 15;
+    if (y >= WORLD_H) return dimHasCeiling() ? 0 : 15;
     if (y < 0) return 0;
-    if (!worldReady(w, x, z)) return g_edgeColumn ? (y >= g_edgeSkyFromY ? 15 : 2) : 0;
+    if (!worldReady(w, x, z)) return worldReadsSea(x, z) ? (y >= g_edgeSkyFromY ? 15 : 2) : 0;
     return lightLayerGet(w, 0, x, y, z);
 }
 static inline int lightBlockGet(const World* w, int x, int y, int z) {
@@ -414,17 +504,11 @@ static inline void lightBlockSet(World* w, int x, int y, int z, int v) {
     lightLayerSet(w, 1, x, y, z, v);
 }
 
-#define TICKS_PER_DAY 19200
-
-#define CREATIVE_STOP_TIME 5000
+#define TICKS_PER_DAY 24000
 
 extern int g_skyDarken;
 
 float worldTimeOfDay(long dayTime, float a);
-
-void worldSetNightMode(World* w, bool night);
-
-bool worldNightModeTick(World* w);
 
 void worldUpdateSkyDarken(World* w);
 
@@ -437,8 +521,9 @@ static inline int lightRawAtNoProp(const World* w, int x, int y, int z) {
     if (y >= WORLD_H) { int s = 15 - g_skyDarken; return s < 0 ? 0 : s; }
     if (y < 0) return 0;
     if (!worldReady(w, x, z)) {
-        if (!g_edgeColumn) return 0;
-        int s = (y >= g_edgeSkyFromY ? 15 : 2) - g_skyDarken;
+
+        if (dimHasCeiling()) return 0;
+        int s = (worldReadsSea(x, z) && y < g_edgeSkyFromY ? 2 : 15) - g_skyDarken;
         return s < 0 ? 0 : s;
     }
 
@@ -447,9 +532,16 @@ static inline int lightRawAtNoProp(const World* w, int x, int y, int z) {
     return s > b ? s : b;
 }
 
+static inline int lightDaytimeRawAt(const World* w, int x, int y, int z) {
+    if (y < 0) return 0;
+    if (y >= WORLD_H || !worldReady(w, x, z)) return dimHasCeiling() ? 0 : 15;
+    int s = lightLayerGet(w, 0, x, y, z), b = lightLayerGet(w, 1, x, y, z);
+    return s > b ? s : b;
+}
+
 static inline int lightRawAt(const World* w, int x, int y, int z) {
     unsigned char id = worldBlock(w, x, y, z);
-    if (isSlab(id) || id == BLOCK_FARMLAND) {
+    if (isSlab(id) || id == BLOCK_FARMLAND || isStairs(id)) {
         int br = lightRawAtNoProp(w, x, y + 1, z);
         int b1 = lightRawAtNoProp(w, x + 1, y, z); if (b1 > br) br = b1;
         int b2 = lightRawAtNoProp(w, x - 1, y, z); if (b2 > br) br = b2;
@@ -460,71 +552,148 @@ static inline int lightRawAt(const World* w, int x, int y, int z) {
     return lightRawAtNoProp(w, x, y, z);
 }
 
-static inline int lightSample(const World* w, unsigned char* cache, int i, int x, int y, int z);
+static inline int lightKeyAtNoProp(const World* w, int x, int y, int z) {
+
+    if (y >= WORLD_H + 8) return LIGHT_KEY_LIT;
+    if (y >= WORLD_H) return 15 << 4;
+    if (y < 0) return 0;
+    if (!worldReady(w, x, z)) {
+        if (dimHasCeiling()) return 0;
+        return (worldReadsSea(x, z) && y < g_edgeSkyFromY ? 2 : 15) << 4;
+    }
+    return (lightLayerGet(w, 0, x, y, z) << 4) | lightLayerGet(w, 1, x, y, z);
+}
+
+static inline int lightKeyAtId(const World* w, unsigned char id, int x, int y, int z) {
+    if (isSlab(id) || id == BLOCK_FARMLAND || isStairs(id)) {
+        static const signed char d[5][3] = { {0,1,0}, {1,0,0}, {-1,0,0}, {0,0,1}, {0,0,-1} };
+        int s = 0, b = 0;
+        for (int i = 0; i < 5; i++) {
+            const int k = lightKeyAtNoProp(w, x + d[i][0], y + d[i][1], z + d[i][2]);
+            if (k == LIGHT_KEY_LIT) return k;
+            if ((k >> 4) > s) s = k >> 4;
+            if ((k & 15) > b) b = k & 15;
+        }
+        return (s << 4) | b;
+    }
+    return lightKeyAtNoProp(w, x, y, z);
+}
+static inline int lightKeyAt(const World* w, int x, int y, int z) {
+    return lightKeyAtId(w, worldBlock(w, x, y, z), x, y, z);
+}
+
+static inline unsigned int lightColorAt(const World* w, int x, int y, int z, float floorMin = 0.0f) {
+    return lightKeyRGB(lightKeyAt(w, x, y, z), floorMin);
+}
+
+static inline int lightSample(const World* w, const unsigned char* lc, unsigned char* cache, int i, int x, int y, int z);
 static inline bool translucentSample(const World* w, const unsigned char* cache, int i, int x, int y, int z);
 
-static inline int lightLazy(const World* w, unsigned char* cache, int i, int x, int y, int z) {
+static inline int lightLazy(const World* w, const unsigned char* lc, unsigned char* cache, int i, int x, int y, int z) {
     int v = cache[i];
     if (v != 0xFF) return v;
-    v = lightRawAt(w, x, y, z);
+    v = lc ? lightKeyAtId(w, lc[i], x, y, z) : lightKeyAt(w, x, y, z);
     cache[i] = (unsigned char)v;
     return v;
 }
 
 extern bool g_smoothLighting;
 
+static inline int lightKeyAvg4(int k0, int k1, int k2, int k3) {
+    if ((k0 & k1 & k2 & k3) == LIGHT_KEY_LIT) return LIGHT_KEY_LIT;
+    const int s = ((k0 >> 4) + (k1 >> 4) + (k2 >> 4) + (k3 >> 4) + 2) >> 2;
+    const int b = ((k0 & 15) + (k1 & 15) + (k2 & 15) + (k3 & 15) + 2) >> 2;
+    return (s << 4) | b;
+}
+
+static inline unsigned char aoShadeOf(unsigned char id) {
+    static unsigned char s_tab[256];
+    static bool s_built = false;
+    if (!s_built) {
+        for (int i = 0; i < 256; i++) {
+            const Tile* t = Tile::tiles[i];
+            s_tab[i] = (t && t->cube && t->material && t->material->blocksMotion()) ? 51 : 255;
+        }
+        s_built = true;
+    }
+    return s_tab[id];
+}
 static inline void smoothFaceLight(const World* w, const unsigned char* lc,
                                    unsigned char* llc, int nbi, int nx, int ny, int nz,
-                                   int f, float br[2][2]) {
+                                   int f, unsigned char br[2][2], const int* own = 0,
+                                   unsigned char (*ao)[2] = 0) {
 
     static const int kAxisStride[3] = { 18 * 18, 1, 18 };
     const int a  = f >> 1;
     const int a1 = (a + 1) % 3, a2 = (a + 2) % 3;
     const int s1 = kAxisStride[a1], s2 = kAxisStride[a2];
     const int p0[3] = { nx, ny, nz };
-    const float mid = g_brightRamp[lightSample(w, llc, nbi, nx, ny, nz)];
+
+    const int* lp = own ? own : p0;
+    int midRaw;
+    if (own && isOpaque(worldBlock(w, nx, ny, nz))) midRaw = lightKeyAt(w, own[0], own[1], own[2]);
+    else                                            midRaw = lightSample(w, lc, llc, nbi, nx, ny, nz);
+    const int mid = midRaw;
     if (!g_smoothLighting) {
         br[0][0] = br[0][1] = br[1][0] = br[1][1] = mid;
+
+        if (ao) ao[0][0] = ao[0][1] = ao[1][0] = ao[1][1] = 255;
         return;
     }
 
+    auto idAt = [&](int i, int x, int y, int z) -> unsigned char {
+        return (lc && !own) ? lc[i] : worldBlock(w, x, y, z);
+    };
+    const int midShade = ao ? aoShadeOf(lc ? lc[nbi] : worldBlock(w, nx, ny, nz)) : 255;
+
     int   ei[2], ej[2];
     int   ep1[2][3], ep2[2][3];
-    float eb1[2], eb2[2];
+    int   eb1[2], eb2[2];
     bool  et1[2], et2[2];
+    int   ea1[2], ea2[2];
     for (int i = 0; i < 2; i++) {
         const int d1 = i ? 1 : -1;
         ei[i] = nbi + d1 * s1;
-        ep1[i][0] = p0[0]; ep1[i][1] = p0[1]; ep1[i][2] = p0[2]; ep1[i][a1] += d1;
-        eb1[i] = g_brightRamp[lightSample(w, llc, ei[i], ep1[i][0], ep1[i][1], ep1[i][2])];
-        et1[i] = translucentSample(w, lc, ei[i], ep1[i][0], ep1[i][1], ep1[i][2]);
+        ep1[i][0] = lp[0]; ep1[i][1] = lp[1]; ep1[i][2] = lp[2]; ep1[i][a1] += d1;
+        eb1[i] = lightSample(w, lc, llc, ei[i], ep1[i][0], ep1[i][1], ep1[i][2]);
+        ea1[i] = ao ? aoShadeOf(idAt(ei[i], ep1[i][0], ep1[i][1], ep1[i][2])) : 255;
+        int t1[3] = { p0[0], p0[1], p0[2] }; t1[a1] += d1;
+        et1[i] = translucentSample(w, lc, ei[i], t1[0], t1[1], t1[2]);
     }
     for (int j = 0; j < 2; j++) {
         const int d2 = j ? 1 : -1;
         ej[j] = nbi + d2 * s2;
-        ep2[j][0] = p0[0]; ep2[j][1] = p0[1]; ep2[j][2] = p0[2]; ep2[j][a2] += d2;
-        eb2[j] = g_brightRamp[lightSample(w, llc, ej[j], ep2[j][0], ep2[j][1], ep2[j][2])];
-        et2[j] = translucentSample(w, lc, ej[j], ep2[j][0], ep2[j][1], ep2[j][2]);
+        ep2[j][0] = lp[0]; ep2[j][1] = lp[1]; ep2[j][2] = lp[2]; ep2[j][a2] += d2;
+        eb2[j] = lightSample(w, lc, llc, ej[j], ep2[j][0], ep2[j][1], ep2[j][2]);
+        ea2[j] = ao ? aoShadeOf(idAt(ej[j], ep2[j][0], ep2[j][1], ep2[j][2])) : 255;
+        int t2[3] = { p0[0], p0[1], p0[2] }; t2[a2] += d2;
+        et2[j] = translucentSample(w, lc, ej[j], t2[0], t2[1], t2[2]);
     }
     for (int i = 0; i < 2; i++)
     for (int j = 0; j < 2; j++) {
         const int d2 = j ? 1 : -1;
         const int i1 = ei[i];
         const int* p1 = ep1[i];
-        const float b1 = eb1[i], b2 = eb2[j];
+        const int b1 = eb1[i], b2 = eb2[j];
 
-        float bc = (a == 2) ? b1 : b2;
+        int bc = (a == 2) ? b1 : b2;
+        int bcShade = (a == 2) ? ea1[i] : ea2[j];
 
         if (et1[i] || et2[j]) {
             int pd[3] = { p1[0], p1[1], p1[2] }; pd[a2] += d2;
-            bc = g_brightRamp[lightSample(w, llc, i1 + d2 * s2, pd[0], pd[1], pd[2])];
+            bc = lightSample(w, lc, llc, i1 + d2 * s2, pd[0], pd[1], pd[2]);
+            if (ao) bcShade = aoShadeOf(idAt(i1 + d2 * s2, pd[0], pd[1], pd[2]));
         }
-        br[i][j] = (mid + b1 + b2 + bc) * 0.25f;
+
+        const int e1 = b1 ? b1 : mid, e2 = b2 ? b2 : mid, ec = bc ? bc : mid;
+        br[i][j] = (unsigned char)lightKeyAvg4(mid, e1, e2, ec);
+
+        if (ao) ao[i][j] = (unsigned char)((midShade + ea1[i] + ea2[j] + bcShade + 2) >> 2);
     }
 }
 
-static inline int lightSample(const World* w, unsigned char* cache, int i, int x, int y, int z) {
-    return cache ? lightLazy(w, cache, i, x, y, z) : lightRawAt(w, x, y, z);
+static inline int lightSample(const World* w, const unsigned char* lc, unsigned char* cache, int i, int x, int y, int z) {
+    return cache ? lightLazy(w, lc, cache, i, x, y, z) : lightKeyAt(w, x, y, z);
 }
 static inline bool translucentSample(const World* w, const unsigned char* cache, int i, int x, int y, int z) {
     unsigned char id = cache ? cache[i] : worldBlock(w, x, y, z);
@@ -533,7 +702,7 @@ static inline bool translucentSample(const World* w, const unsigned char* cache,
 }
 
 static inline void smoothFaceLightAt(const World* w, int nx, int ny, int nz,
-                                     int f, float br[2][2]) {
+                                     int f, unsigned char br[2][2]) {
     smoothFaceLight(w, 0, 0, 0, nx, ny, nz, f, br);
 }
 
@@ -551,6 +720,8 @@ static inline bool worldCanSeeSky(const World* w, int x, int y, int z) {
 }
 
 void worldInitLight(World* w);
+
+void worldInitLightAfterPipeline(World* w);
 
 void worldInitChunkLight(World* w, int cx, int cz);
 void worldRecalcChunkHeightmap(World* w, int cx, int cz);
@@ -578,13 +749,17 @@ void         lightInitSkyFromHeightmap(World* w);
 
 void         lightInitSkyChunk(World* w, int cx, int cz);
 
+void         lightChunkSnapshot(const World* w, int cx, int cz);
+void         lightChunkForEachChanged(World* w, int cx, int cz, void (*fn)(World*, int, int, int));
+int          lightChunkSnapshotGet(int layer, int lx, int y, int lz);
+
+bool lightChunkPlaneSame(const World* w, int cx, int cz, int layer, int y);
+
 void         lightLoadChunk(World* w, int cx, int cz,
                             const unsigned char* skyNib, const unsigned char* blockNib);
 
 void worldScheduleTick(World* w, int x, int y, int z, unsigned char id, int tickDelay);
 void worldTick(World* w);
-void worldSettleLiquids(World* w);
-void worldScheduleLoadedTicks(World* w);
 void worldUpdateNeighbors(World* w, int x, int y, int z, unsigned char id);
 
 void liquidFlow(const World* w, int x, int y, int z, unsigned char id,
@@ -596,7 +771,11 @@ void worldNotifyNeighborsChanged(World* w, int x, int y, int z);
 
 bool worldSetTileUpdate(World* w, int x, int y, int z, unsigned char id, unsigned char data);
 
-void worldExplode(World* w, float x, float y, float z, float r, bool inWater = false);
+class Entity;
+
+void worldExplode(World* w, float x, float y, float z, float r, bool inWater = false, bool fire = false,
+                  Entity* source = 0, bool destroyBlocks = true);
+extern Entity* g_explosionSource;
 
 void worldPrimeTnt(World* w, int x, int y, int z, int fuseTicks, bool playFuse = true);
 
@@ -605,15 +784,22 @@ void tntSpawnPrimed(World* w, int x, int y, int z, int fuseTicks, bool playFuse 
 bool tileMayPlace(World* w, unsigned char id, int x, int y, int z, int face, int data = -1);
 
 bool tileUnobstructedAt(World* w, unsigned char id, int x, int y, int z);
-void tileNeighborChanged(World* w, int x, int y, int z);
+void tileNeighborChanged(World* w, int x, int y, int z, int type);
+
+void worldUpdateNeighborsAt(World* w, int x, int y, int z, int type);
+
+void worldNeighborChanged(World* w, int x, int y, int z, int type);
+bool worldGetDirectSignal(World* w, int x, int y, int z, int dir);
+bool worldHasDirectSignal(World* w, int x, int y, int z);
+bool worldGetSignal(World* w, int x, int y, int z, int dir);
+bool worldHasNeighborSignal(World* w, int x, int y, int z);
 void tileRandomTick(World* w);
 
-void heavyTileTick(World* w, int x, int y, int z, unsigned char id);
-
-void leafFlagNeighbors(World* w, int x, int y, int z);
+void leafFlagNeighbors(World* w, int x, int y, int z, int r);
 void leafDecayTick(World* w, int x, int y, int z);
 
-void worldSpawnResources(World* w, int x, int y, int z, unsigned char id, int data, float odds = 1.0f);
+void worldSpawnResources(World* w, int x, int y, int z, unsigned char id, int data, float odds = 1.0f,
+                         int playerBonusLevel = 0);
 
 void worldSetFrustumCamera(float ex, float ey, float ez, float fx, float fy, float fz,
                            float yawDeg, float fovyDeg, float aspect, float nearD, float farD);
@@ -632,6 +818,6 @@ BlockHit worldClip(const World* w, float ax, float ay, float az,
 BlockHit worldPick(const World* w, float px, float py, float pz, float yaw, float pitch, float range,
                    bool clipLiquids = false);
 
-int worldSelectionBoxes(const World* w, int x, int y, int z, float boxes[3][6]);
+int worldSelectionBoxes(const World* w, int x, int y, int z, float boxes[TILE_MAX_BOXES][6]);
 
 #endif

@@ -6,6 +6,8 @@ class Mob;
 
 class MoveControl {
 public:
+
+    static constexpr float MIN_SPEED_SQR = 0.0005f * 0.0005f;
     MoveControl(Mob* mob);
 
     float getSpeed() const { return speedMultiplier; }

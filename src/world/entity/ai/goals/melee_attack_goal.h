@@ -11,6 +11,8 @@ class MeleeAttackGoal : public Goal {
 public:
 
     MeleeAttackGoal(Mob* attacker, float speed, bool persistent);
+
+    MeleeAttackGoal(Mob* attacker, int attackType, float speed, bool persistent);
     virtual bool canUse();
     virtual bool canContinueToUse();
     virtual void start();
@@ -18,6 +20,7 @@ public:
     virtual void tick();
 private:
     Mob*  attacker;
+    int   attackType;
     float speedMultiplier;
     bool  persistent;
     int   attackCooldown;

@@ -1,0 +1,12 @@
+MINECRAFT: OLD-GEN EDITION - GAMECUBE   *** WORK IN PROGRESS ***
+
+So far this build has only been tested in the Dolphin emulator.
+
+Minecraft-Old-Gen-Edition.iso starts like any other disc, from Dolphin, Swiss or
+a drive replacement.
+
+Worlds are saved on an SD card (mcgc folder) if one is found, otherwise on the
+memory card in slot A. With neither, they are lost when the console turns off.
+
+Dolphin: set Texture Cache Accuracy to Safe and turn off "Skip EFB Access from
+CPU", or animated textures freeze and world pictures come out black.

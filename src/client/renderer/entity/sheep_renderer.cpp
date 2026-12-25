@@ -5,15 +5,14 @@
 #include "world/entity/animal/sheep.h"
 #include "gpu/texture.h"
 #include <math.h>
-#include <pspgu.h>
 
 static const float DEG2RAD = 3.14159265f / 180.0f;
 
-static const unsigned int WOOL_TINT[16] = {
-    0xFFFFFFFFu, 0xFF33B3F2u, 0xFFD980E6u, 0xFFF2B399u, 0xFF33E6E6u, 0xFF1ACC80u,
-    0xFFCCB3F2u, 0xFF4D4D4Du, 0xFF999999u, 0xFFB3994Du, 0xFFE666B3u, 0xFFCC6633u,
-    0xFF4D6680u, 0xFF338066u, 0xFF4D4DCCu, 0xFF1A1A1Au,
-};
+unsigned int woolTint(int i) {
+    const float* c = Sheep::COLOR[i & 15];
+    return 0xFF000000u | ((unsigned)(c[2] * 255.0f + 0.5f) << 16) |
+           ((unsigned)(c[1] * 255.0f + 0.5f) << 8) | (unsigned)(c[0] * 255.0f + 0.5f);
+}
 
 enum { P_HEAD, P_BODY, P_LEG0, P_LEG1, P_LEG2, P_LEG3, P_COUNT };
 static MobPart base[P_COUNT], fur[P_COUNT];
@@ -53,11 +52,11 @@ static void setAnim(MobPart* p, float hx, float hy, float pend) {
 }
 
 void SheepRenderer::render(Entity* e, float x, float y, float z, float rot, float a) {
-    if (!g_haveBase) { g_haveBase = textureLoad16("data/images/mob/sheep.png", &g_base, GU_PSM_5551); if (!g_haveBase) return; }
+    if (!g_haveBase) { g_haveBase = textureLoad16("data/images/mob/sheep.png", &g_base, TEX_FMT_5551); if (!g_haveBase) return; }
 
     static bool s_furTried = false;
     if (!g_haveFur && !s_furTried) {
-        g_haveFur = textureLoad16("data/images/mob/sheep_fur.png", &g_fur, GU_PSM_5551);
+        g_haveFur = textureLoad16("data/images/mob/sheep_fur.png", &g_fur, TEX_FMT_5551);
         s_furTried = true;
     }
     build();
@@ -85,6 +84,6 @@ void SheepRenderer::render(Entity* e, float x, float y, float z, float rot, floa
     mobRenderParts(mob, base, P_COUNT, &g_base, x, y, z, ibody, a, 0xFFFFFFFFu, 8.0f, 4.0f);
 
     if (!sheep->isSheared() && g_haveFur) {
-        mobRenderParts(mob, fur, P_COUNT, &g_fur, x, y, z, ibody, a, WOOL_TINT[sheep->getColor() & 0x0f], 8.0f, 4.0f);
+        mobRenderParts(mob, fur, P_COUNT, &g_fur, x, y, z, ibody, a, woolTint(sheep->getColor()), 8.0f, 4.0f);
     }
 }

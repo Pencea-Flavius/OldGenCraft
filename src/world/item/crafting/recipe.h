@@ -35,6 +35,8 @@ public:
     virtual ItemInstance getResultItem() const = 0;
     virtual int getCraftingSize() = 0;
 
+    virtual void getGrid(ItemInstance out[9]) const = 0;
+
     static bool isAnyAuxValue(const ItemInstance* ii) { return isAnyAuxValue(ii->id); }
     static bool isAnyAuxValue(int id);
 
@@ -56,6 +58,12 @@ public:
     int getMaxCraftCount(const ItemPack& fromItems) { return fromItems.getMaxMultipliesOf(myItems); }
     ItemInstance getResultItem() const { return result; }
     int getCraftingSize() { return (width <= 2 && height <= 2) ? SIZE_2X2 : SIZE_3X3; }
+    void getGrid(ItemInstance out[9]) const {
+        for (int i = 0; i < 9; ++i) out[i].setNull();
+        for (int y = 0; y < height && y < 3; ++y)
+            for (int x = 0; x < width && x < 3; ++x)
+                out[x + y * 3] = recipeItems[x + y * width];
+    }
 
 private:
     int width, height;
@@ -74,7 +82,19 @@ public:
 
     int getMaxCraftCount(const ItemPack& fromItems) { return fromItems.getMaxMultipliesOf(myItems); }
     ItemInstance getResultItem() const { return result; }
+
     int getCraftingSize() { return (ingredients.size() > 4) ? SIZE_3X3 : SIZE_2X2; }
+
+    void getGrid(ItemInstance out[9]) const {
+        for (int i = 0; i < 9; ++i) out[i].setNull();
+        const bool big = ingredients.size() > 4;
+        int cell = 0;
+        for (unsigned int i = 0; i < ingredients.size() && cell < 9; ++i) {
+            if (ingredients[i].isNull()) continue;
+            out[cell++] = ingredients[i];
+            if (cell == 2 && !big) cell = 3;
+        }
+    }
 
 private:
     ItemInstance result;

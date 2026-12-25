@@ -2,6 +2,8 @@
 #include "world/entity/ai/look_control.h"
 #include "world/entity/ai/sensing.h"
 #include "world/entity/mob.h"
+#include "world/entity/player.h"
+#include "world/inventory/inventory.h"
 #include "world/level/pathfinder/path_navigation.h"
 #include "world/entity/throwable.h"
 #include "world/entity/entity_types.h"
@@ -9,38 +11,49 @@
 #include "util/mth.h"
 
 ArrowAttackGoal::ArrowAttackGoal(Mob* mob, float speed, int attackType,
-                                 int delayBetweenAttacks)
+                                 int delayBetweenAttacks, float range, int minDelay)
 :   mob(mob), speedMultiplier(speed), attackType(attackType),
-    delayBetweenAttacks(delayBetweenAttacks), attackTimeout(0), seenTicks(0) {
+    delayBetweenAttacks(delayBetweenAttacks), minDelay(minDelay ? minDelay : delayBetweenAttacks), attackTimeout(0), seenTicks(0), rangeSqr(range * range), targetId(0) {
     setRequiredControlFlags(CONTROL_MOVE | CONTROL_LOOK);
 }
 
-bool ArrowAttackGoal::canUse() { return mob->getTarget() != 0; }
-
-bool ArrowAttackGoal::canContinueToUse() {
-    if (canUse()) return true;
-    return !mob->getNavigation()->isDone();
+Entity* ArrowAttackGoal::target() const {
+    Entity* e = targetId ? mob->level->getEntity(targetId) : 0;
+    if (!e || !e->isAlive()) return 0;
+    if (e->isPlayer() && ((Player*)e)->inventory->isCreative()) return 0;
+    return e;
 }
 
-void ArrowAttackGoal::stop() { seenTicks = 0; }
+bool ArrowAttackGoal::canUse() {
+    Entity* best = mob->getTarget();
+    if (!best) return false;
+    targetId = best->entityId;
+    return true;
+}
+
+bool ArrowAttackGoal::canContinueToUse() {
+    return target() && (canUse() || !mob->getNavigation()->isDone());
+}
+
+void ArrowAttackGoal::stop() { targetId = 0; }
 
 void ArrowAttackGoal::tick() {
-    Entity* t = mob->getTarget();
+    Entity* t = target();
     if (!t) return;
 
     float d2 = mob->distanceToSqr(t->x, t->bb.y0, t->z);
     bool  canSee = mob->getSensing()->canSee(t);
     seenTicks = canSee ? seenTicks + 1 : 0;
 
-    if (d2 <= 100.0f && seenTicks > 19) mob->getNavigation()->stop();
+    if (d2 <= rangeSqr && seenTicks > 19) mob->getNavigation()->stop();
     else                                mob->getNavigation()->moveTo((Mob*)t, speedMultiplier);
 
     mob->getLookControl()->setLookAt(t, 30.0f, 30.0f);
 
     if (attackTimeout > 0) attackTimeout--;
-    if (attackTimeout == 0 && d2 <= 100.0f && canSee) {
+    if (attackTimeout == 0 && d2 <= rangeSqr && canSee) {
         fireAtTarget(t);
-        attackTimeout = delayBetweenAttacks;
+        attackTimeout = minDelay + (int)(sqrtf(d2 / rangeSqr) * (delayBetweenAttacks - minDelay));
     }
 }
 

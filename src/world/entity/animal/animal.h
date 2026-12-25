@@ -2,40 +2,37 @@
 #ifndef MCPSP_WORLD_ENTITY_ANIMAL_ANIMAL_H
 #define MCPSP_WORLD_ENTITY_ANIMAL_ANIMAL_H
 
-#include "world/entity/path_finder_mob.h"
+#include "world/entity/agable_mob.h"
 
 class CompoundTag;
 class ItemInstance;
 
-class Animal : public PathfinderMob {
+class Animal : public AgableMob {
 public:
 
-    virtual bool removeWhenFarAway() { return false; }
+    virtual bool removeWhenFarAway() { return !despawnProtected; }
     Animal(Level* level);
 
-    void setDespawnProtected();
+    virtual void setDespawnProtected();
+    virtual bool isDespawnProtected() { return despawnProtected; }
 
     virtual void aiStep();
 
-    virtual bool  hurt(Entity* source, int damage);
+    virtual bool  hurt(const DamageSource& source, int damage);
     virtual float getWalkTargetValue(int x, int y, int z);
+    virtual bool  canSpawn();
     virtual int   getCreatureBaseType() const;
 
     virtual int   getAmbientSoundInterval() { return 12 * TicksPerSecond; }
 
-    virtual bool  isBaby() { return age < 0; }
-    virtual void  baseTick();
-    int  getAge() const { return age; }
-    void setAge(int a) { age = a; }
+    virtual int   getExperienceReward() { return 1 + sharedRandom.nextInt(3); }
 
     bool isInLove() const { return inLove > 0; }
     void resetLove() { inLove = 0; }
 
-    bool canMate(Animal* other);
+    virtual bool canMate(Animal* other);
 
     virtual bool isFood(ItemInstance* item);
-
-    virtual Animal* getBreedOffspring(Animal* partner) = 0;
 
     virtual bool playerInteract();
 
@@ -47,7 +44,6 @@ protected:
 
     static const int MAX_WANDER_DISTANCE = 20;
 
-    int age = 0;
     int inLove = 0;
     bool despawnProtected = true;
     int  minWanderX = 0, maxWanderX = 0, minWanderZ = 0, maxWanderZ = 0;

@@ -21,6 +21,6 @@ void spriteDrawFull(const Texture* tex, float dx, float dy, unsigned int color);
 
 void spriteDrawTiled(const Texture* tex,
                      float dx, float dy, float dw, float dh,
-                     float tileScreenPx, unsigned int color);
+                     float tileScreenPx, unsigned int color, float scrollY = 0.0f);
 
 #endif

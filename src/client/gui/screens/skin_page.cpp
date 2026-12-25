@@ -1,8 +1,7 @@
 
-#include <pspctrl.h>
-#include <pspgu.h>
-#include "gpu/gu.h"
-#include <pspiofilemgr.h>
+#include "render/render_manager.h"
+#include "platform/input.h"
+#include "platform/fs.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,9 +18,18 @@
 #include "gpu/texture.h"
 #include "platform/path.h"
 
+#if defined(PLATFORM_3DS)
+#include "render/c3d/ctr_screens.h"
+#include <3ds/archive.h>
+#include "client/gui/screens/ctr_panel.h"
+#endif
+
 #define NSLOT 7
 
-#define SK_TOP_SHIFT   23
+#define MAXSLOT 9
+static int s_n = NSLOT;
+
+#define SK_TOP_SHIFT   0
 
 #define SK_TINT_Y      (52.0f + SK_TOP_SHIFT)
 #define SK_TINT_H     167.0f
@@ -32,6 +40,12 @@
 #define SK_STUB_W      26
 
 #define SK_BASE_BAND_Y (212 + SK_TOP_SHIFT)
+#if defined(PLATFORM_3DS)
+#define SK_BTN_Y      222
+#define SK_BTN_H       28
+#define SK_BTN_W      152
+#define SK_BTN_X(i)   (84 + (i) * 160)
+#endif
 
 #define SK_TAB_W      143
 #define SK_TAB_Y       (25 + SK_TOP_SHIFT)
@@ -53,12 +67,17 @@ static const SlotRect kSlot[NSLOT] = {
 };
 
 #define SK_SEL_X      156
-#define SK_SEL_Y      (163 + SK_TOP_SHIFT)
+#if defined(PLATFORM_3DS)
+#define SK_TOP_ADD     12
+#else
+#define SK_TOP_ADD      0
+#endif
+#define SK_SEL_Y      (163 + SK_TOP_SHIFT + SK_TOP_ADD)
 #define SK_SEL_W      168
 #define SK_SEL_H       14
 
 #define SK_NAME_X      98
-#define SK_NAME_Y     (178 + SK_TOP_SHIFT)
+#define SK_NAME_Y     (178 + SK_TOP_SHIFT + SK_TOP_ADD)
 #define SK_NAME_W     285
 #define SK_NAME_H      31
 
@@ -68,7 +87,7 @@ static const SlotRect kSlot[NSLOT] = {
 
 #define MAX_PACKS 64
 
-enum { FOCUS_SKINS, FOCUS_PACKS, FOCUS_BAR };
+enum { FOCUS_SKINS, FOCUS_PACKS };
 
 enum { PACK_DEFAULT = 0, PACK_FAVORITES = 1, PACK_FIRST_FILE = 2 };
 
@@ -101,9 +120,9 @@ static unsigned int s_openedUse[MAX_OPEN_PACKS];
 static unsigned int s_useClock = 0;
 static Entry s_entries[SKIN_MAX_SKINS];
 static int   s_entryCount = 0;
-static Slot s_store[NSLOT];
+static Slot s_store[MAXSLOT];
 static MobVertex (*s_mesh)[36] = 0;
-static unsigned char s_part[NSLOT][SKIN_MAX_BOXES];
+static unsigned char s_part[MAXSLOT][SKIN_MAX_BOXES];
 static float s_ws = 0.0f, s_wp = 0.0f;
 
 static int   s_pose = SKIN_POSE_WALK;
@@ -129,7 +148,7 @@ static void closeOpened() {
 }
 
 static void freeAll() {
-    for (int i = 0; i < NSLOT; i++) freeSlot(s_store[i]);
+    for (int i = 0; i < s_n; i++) freeSlot(s_store[i]);
     closeOpened();
 }
 
@@ -173,7 +192,7 @@ static int s_nameCount = 0;
 
 static void namesLoad() {
     s_nameCount = 0;
-    FILE* f = fopen(NAMES_CACHE, "rb");
+    FILE* f = fopen(assetPath(NAMES_CACHE), "rb");
     if (!f) return;
     char line[200];
     while (s_nameCount < MAX_PACKS && fgets(line, sizeof(line), f)) {
@@ -201,19 +220,33 @@ static void scanPacks() {
     snprintf(s_packName[PACK_DEFAULT], sizeof(s_packName[0]), "No Pack: Default Skins");
     snprintf(s_packName[PACK_FAVORITES], sizeof(s_packName[0]), "Favorite Skins");
     s_packCount = PACK_FIRST_FILE;
-    SceUID d = sceIoDopen(assetPath("data/skinpacks"));
-    if (d < 0) return;
+    char dirAbs[320];
+    snprintf(dirAbs, sizeof(dirAbs), "%s", assetPath("data/skinpacks"));
+    DIR* d = opendir(dirAbs);
+    if (!d) return;
     namesLoad();
     static NameLine seen[MAX_PACKS];
     int nSeen = 0;
     bool changed = false;
-    SceIoDirent e;
-    memset(&e, 0, sizeof(e));
-    while (sceIoDread(d, &e) > 0 && s_packCount < MAX_PACKS) {
+    for (struct dirent* de; (de = readdir(d)) != 0 && s_packCount < MAX_PACKS;) {
+        const struct dirent& e = *de;
         size_t n = strlen(e.d_name);
-        if (!FIO_S_ISDIR(e.d_stat.st_mode) && n > 4 && n < sizeof(s_packFile[0]) &&
-            strcasecmp(e.d_name + n - 4, ".pck") == 0 && nSeen < MAX_PACKS) {
-            const unsigned int size = (unsigned int)e.d_stat.st_size;
+        if (n <= 4 || n >= sizeof(s_packFile[0]) || strcasecmp(e.d_name + n - 4, ".pck") != 0 || nSeen >= MAX_PACKS)
+            continue;
+
+        char full[480];
+        snprintf(full, sizeof(full), "%s/%s", dirAbs, e.d_name);
+        struct stat st;
+#if defined(PLATFORM_3DS)
+
+        const archive_dir_t* ad = (const archive_dir_t*)d->dirData->dirStruct;
+        const bool listed = ad->magic == ARCHIVE_DIRITER_MAGIC && ad->index >= 0;
+        if (listed) { st.st_size = (off_t)ad->entry_data[ad->index].fileSize; st.st_mode = ad->entry_data[ad->index].attributes & FS_ATTRIBUTE_DIRECTORY ? S_IFDIR : S_IFREG; }
+        if ((listed || stat(full, &st) == 0) && !S_ISDIR(st.st_mode)) {
+#else
+        if (stat(full, &st) == 0 && !S_ISDIR(st.st_mode)) {
+#endif
+            const unsigned int size = (unsigned int)st.st_size;
             char name[48];
             bool ok;
             if (const NameLine* c = namesFind(e.d_name, size)) {
@@ -248,11 +281,10 @@ static void scanPacks() {
                 snprintf(s_packFile[i], sizeof(s_packFile[0]), "%s", e.d_name);
             }
         }
-        memset(&e, 0, sizeof(e));
     }
-    sceIoDclose(d);
+    closedir(d);
     if (changed || nSeen != s_nameCount) {
-        if (FILE* f = fopen(NAMES_CACHE, "wb")) {
+        if (FILE* f = fopen(assetPath(NAMES_CACHE), "wb")) {
             for (int i = 0; i < nSeen; i++)
                 fprintf(f, "%s|%u|%d|%s\n", seen[i].file, seen[i].size, seen[i].ok ? 1 : 0, seen[i].name);
             fclose(f);
@@ -261,16 +293,24 @@ static void scanPacks() {
 }
 
 static float restRot(int k) {
-    return k < 3 ? LOOK_RIGHT_EXTENT : k > 3 ? LOOK_LEFT_EXTENT : 0.0f;
+    const int mid = s_n / 2;
+    return k < mid ? LOOK_RIGHT_EXTENT : k > mid ? LOOK_LEFT_EXTENT : 0.0f;
+}
+
+static void slotOrder(int* out) {
+    const int mid = s_n / 2;
+    out[0] = mid;
+    for (int d = 1; d <= mid; d++) { out[2 * d - 1] = mid + d; out[2 * d] = mid - d; }
 }
 
 static int positionIdx(int k) {
     int n = skinCount();
-    static const int order[NSLOT] = { 3, 4, 2, 5, 1, 6, 0 };
-    int shown[NSLOT], ns = 0;
-    for (int o = 0; o < NSLOT; o++) {
+    int order[MAXSLOT];
+    slotOrder(order);
+    int shown[MAXSLOT], ns = 0;
+    for (int o = 0; o < s_n; o++) {
         int pos = order[o];
-        int idx = wrap(s_center + pos - 3, n);
+        int idx = wrap(s_center + pos - s_n / 2, n);
         bool dup = false;
         for (int j = 0; j < ns; j++) if (shown[j] == idx) dup = true;
         if (pos == k) return dup || n == 0 ? -1 : idx;
@@ -280,7 +320,7 @@ static int positionIdx(int k) {
 }
 
 static Slot* findSlot(int idx) {
-    for (int i = 0; i < NSLOT; i++) if (s_store[i].idx == idx) return &s_store[i];
+    for (int i = 0; i < s_n; i++) if (s_store[i].idx == idx) return &s_store[i];
     return 0;
 }
 
@@ -306,14 +346,14 @@ static void loadInto(int si, int idx, float rot) {
 }
 
 static void refreshSlots(bool animate) {
-    int want[NSLOT];
-    for (int k = 0; k < NSLOT; k++) want[k] = positionIdx(k);
-    for (int i = 0; i < NSLOT; i++) {
+    int want[MAXSLOT];
+    for (int k = 0; k < s_n; k++) want[k] = positionIdx(k);
+    for (int i = 0; i < s_n; i++) {
         bool used = false;
-        for (int k = 0; k < NSLOT; k++) if (want[k] >= 0 && want[k] == s_store[i].idx) used = true;
+        for (int k = 0; k < s_n; k++) if (want[k] >= 0 && want[k] == s_store[i].idx) used = true;
         if (!used) freeSlot(s_store[i]);
     }
-    for (int k = 0; k < NSLOT; k++) {
+    for (int k = 0; k < s_n; k++) {
         if (want[k] < 0) continue;
         if (Slot* sl = findSlot(want[k])) {
             float to = restRot(k);
@@ -330,12 +370,13 @@ static void refreshSlots(bool animate) {
 }
 
 static void topUpSlots() {
-    static const int order[NSLOT] = { 3, 4, 2, 5, 1, 6, 0 };
-    for (int o = 0; o < NSLOT; o++) {
+    int order[MAXSLOT];
+    slotOrder(order);
+    for (int o = 0; o < s_n; o++) {
         const int k = order[o];
         const int want = positionIdx(k);
         if (want < 0 || findSlot(want)) continue;
-        for (int i = 0; i < NSLOT; i++)
+        for (int i = 0; i < s_n; i++)
             if (s_store[i].idx < 0) { loadInto(i, want, restRot(k)); return; }
         return;
     }
@@ -353,6 +394,11 @@ static void buildEntries() {
             char* slash = strchr(file, '/');
             if (!slash) continue;
             *slash = 0;
+            if (!strcmp(file, "default")) {
+                const int d = atoi(slash + 1);
+                if (d >= 0 && d < SKIN_DEFAULT_COUNT) s_entries[s_entryCount++] = { -1, (short)d };
+                continue;
+            }
             int pk = openedPack(file);
             if (pk < 0) continue;
             for (int i = 0; i < s_opened[pk].skinCount; i++)
@@ -369,7 +415,7 @@ static void buildEntries() {
 }
 
 static void openPack(int pack, int center) {
-    for (int i = 0; i < NSLOT; i++) freeSlot(s_store[i]);
+    for (int i = 0; i < s_n; i++) freeSlot(s_store[i]);
     trimOpened();
     s_pack = pack;
     buildEntries();
@@ -387,8 +433,9 @@ static void entryOption(int i, char* out, size_t cap) {
 
 static void entryFavorite(int i, char* out, size_t cap) {
     out[0] = 0;
-    if (i < 0 || i >= s_entryCount || s_entries[i].pack < 0) return;
+    if (i < 0 || i >= s_entryCount) return;
     const Entry& en = s_entries[i];
+    if (en.pack < 0) { snprintf(out, cap, "default/%d", en.idx); return; }
     snprintf(out, cap, "%s/%s", s_openedFile[en.pack], s_opened[en.pack].skins[en.idx].file);
 }
 
@@ -410,13 +457,44 @@ const char* skinPageTriangleLabel() {
     return skinFavoriteFind(key) >= 0 ? "Unfavourite" : "Favourite";
 }
 
+static int pageLift() {
+    int ex, ey;
+    g_renderer.UiSpare(&ex, &ey);
+#if defined(PLATFORM_ANDROID)
+    if (ey * 3 / 4 > 28) return ey * 3 / 4;
+#endif
+    return ey > 0 ? 28 : 0;
+}
+#if defined(PLATFORM_ANDROID)
+
+static float modelScale() { return 1.2f * (97 + 2 * pageLift()) / 153.0f; }
+static float spreadFor(int n) {
+    static const float kOuter[3] = { 160.9f, 220.2f, 268.7f };
+    int ex, ey;
+    g_renderer.UiSpare(&ex, &ey);
+    return (240.0f + ex - 16.0f) / kOuter[(n - 5) / 2];
+}
+#endif
+
 void skinPageOpen() {
     s_open = true;
     s_focus = FOCUS_SKINS;
     s_pose = SKIN_POSE_WALK;
     s_swingT = 0.0f;
-    for (int i = 0; i < NSLOT; i++) { memset(&s_store[i], 0, sizeof(Slot)); s_store[i].idx = -1; }
-    if (!s_mesh) s_mesh = (MobVertex (*)[36])malloc(sizeof(*s_mesh) * NSLOT * SKIN_MAX_BOXES);
+    if (!s_mesh) {
+        int ex, ey;
+        g_renderer.UiSpare(&ex, &ey);
+        s_n = ex > 0 ? MAXSLOT : NSLOT;
+#if defined(PLATFORM_3DS)
+        s_n = 5;
+#endif
+#if defined(PLATFORM_ANDROID)
+        if (ex > 0 || ey > 0)
+            for (s_n = MAXSLOT; s_n > 5 && spreadFor(s_n) < 0.85f * modelScale(); ) s_n -= 2;
+#endif
+        s_mesh = (MobVertex (*)[36])malloc(sizeof(*s_mesh) * s_n * SKIN_MAX_BOXES);
+    }
+    for (int i = 0; i < s_n; i++) { memset(&s_store[i], 0, sizeof(Slot)); s_store[i].idx = -1; }
     scanPacks();
 
     const char* worn = skinOptionGet();
@@ -442,26 +520,98 @@ static void closePage() {
     s_open = false;
 }
 
-void skinPageInput(MenuState& , unsigned int pressed) {
-    if (pressed & PSP_CTRL_CIRCLE) { closePage(); return; }
+static SlotRect slotRect(int k);
+#if defined(MENU_SLIDE)
+static float slideStep();
+#endif
 
-    if (pressed & PSP_CTRL_UP)   s_focus = (s_focus == FOCUS_SKINS) ? FOCUS_PACKS : FOCUS_BAR;
-    if (pressed & PSP_CTRL_DOWN) s_focus = (s_focus == FOCUS_BAR) ? FOCUS_PACKS : FOCUS_SKINS;
-    if (s_focus == FOCUS_BAR) {
+static void tabLayout(int tabX[3], int tabW[3], int* lift) {
+    int ex, ey;
+    g_renderer.UiSpare(&ex, &ey);
+    *lift = pageLift();
 
-        if (pressed & PSP_CTRL_CROSS) closePage();
-        return;
+    for (int t = 0; t < 3; t++) { tabX[t] = kTabX[t]; tabW[t] = SK_TAB_W; }
+#if defined(PLATFORM_3DS)
+    tabX[0] = 66; tabX[1] = 166; tabX[2] = 314;
+    tabW[0] = tabW[2] = 100; tabW[1] = 148;
+#endif
+    if (ex > 0) {
+        const int X0 = -ex, X1 = 480 + ex;
+        const int w = (X1 - X0 - 2 * SK_STUB_W) / 3;
+        const int x0 = X0 + SK_STUB_W + (X1 - X0 - 2 * SK_STUB_W - 3 * w) / 2;
+        for (int t = 0; t < 3; t++) { tabX[t] = x0 + t * w; tabW[t] = w; }
     }
+}
+
+void skinPageInput(MenuState& , unsigned int pressed) {
+    if (pressed & BTN_CIRCLE) { closePage(); return; }
 
     int packStep = 0, skinStep = 0;
-    if (pressed & PSP_CTRL_LTRIGGER) packStep = -1;
-    if (pressed & PSP_CTRL_RTRIGGER) packStep = 1;
-    if (pressed & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
-        int d = (pressed & PSP_CTRL_LEFT) ? -1 : 1;
+#if defined(MENU_POINTER)
+
+    {
+        float mx, my;
+        inputPcPointer(&mx, &my);
+#if defined(PLATFORM_3DS)
+
+        const bool tapped = ctrTapped() && (pressed & BTN_CROSS);
+        if (tapped && my >= SK_BTN_Y - 2) { packStep = mx < 240 ? -1 : 1; pressed &= ~BTN_CROSS; }
+        else if (tapped) {
+#else
+        if (pressed & BTN_CROSS) {
+#endif
+            int at = -1;
+            float best = 1e9f;
+            for (int k = 0; k < s_n; k++) {
+                const SlotRect r = slotRect(k);
+                if (mx < r.x || mx >= r.x + r.w || my < r.y || my >= r.y + r.h) continue;
+                const float d = fabsf(mx - (r.x + r.w * 0.5f));
+                if (d < best) { best = d; at = k; }
+            }
+            if (at >= 0) {
+                s_focus = FOCUS_SKINS;
+                if (at != s_n / 2) { skinStep = at - s_n / 2; pressed &= ~BTN_CROSS; }
+#if defined(MENU_SLIDE)
+                if (skinStep && inputTouchActive()) { inputTouchSlideBy(skinStep * slideStep()); skinStep = 0; }
+#endif
+            }
+#if defined(PLATFORM_3DS)
+            else pressed &= ~BTN_CROSS;
+#else
+            int tabX[3], tabW[3], lift;
+            tabLayout(tabX, tabW, &lift);
+            for (int t = 0; t < 3; t++) {
+                if (mx < tabX[t] || mx >= tabX[t] + tabW[t] || my < SK_TAB_Y - lift || my >= SK_TAB_BOT - lift) continue;
+                s_focus = FOCUS_PACKS;
+#if defined(MENU_SLIDE)
+                if (inputTouchActive()) s_focus = FOCUS_SKINS;
+#endif
+                packStep = t - 1;
+                pressed &= ~BTN_CROSS;
+            }
+#endif
+        }
+    }
+#endif
+
+#if defined(PLATFORM_3DS)
+    if (pressed & (BTN_UP | BTN_DOWN)) packStep = pressed & BTN_UP ? -1 : 1;
+#else
+    if (pressed & BTN_UP)   s_focus = FOCUS_PACKS;
+    if (pressed & BTN_DOWN) s_focus = FOCUS_SKINS;
+#endif
+
+    if (pressed & BTN_LTRIGGER) packStep = -1;
+    if (pressed & BTN_RTRIGGER) packStep = 1;
+    if (pressed & (BTN_LEFT | BTN_RIGHT)) {
+        int d = (pressed & BTN_LEFT) ? -1 : 1;
         if (s_focus == FOCUS_PACKS) packStep = d; else skinStep = d;
     }
     if (packStep)
         openPack(wrap(s_pack + packStep, s_packCount), 0);
+#if defined(PLATFORM_3DS)
+    if (skinStep && skinCount() > 1) { inputTouchSlideBy(skinStep * slideStep()); skinStep = 0; }
+#endif
     if (skinStep && skinCount() > 1) {
         s_center = wrap(s_center + skinStep, skinCount());
         refreshSlots(true);
@@ -470,7 +620,7 @@ void skinPageInput(MenuState& , unsigned int pressed) {
     if (s_focus != FOCUS_SKINS || skinCount() == 0) return;
     char key[96];
     entryFavorite(s_center, key, sizeof(key));
-    if (pressed & PSP_CTRL_CROSS) {
+    if (pressed & BTN_CROSS) {
         char v[96];
         entryOption(s_center, v, sizeof(v));
         skinOptionSet(v);
@@ -479,11 +629,11 @@ void skinPageInput(MenuState& , unsigned int pressed) {
 
     }
 
-    if (pressed & PSP_CTRL_SQUARE) {
+    if (pressed & BTN_SQUARE) {
         s_pose = (s_pose + 1) % SKIN_POSE_COUNT;
         s_swingT = 0.0f;
     }
-    if ((pressed & PSP_CTRL_TRIANGLE) && key[0]) {
+    if ((pressed & BTN_TRIANGLE) && key[0]) {
         int at = skinFavoriteFind(key);
         if (at < 0) {
             skinFavoriteAdd(key);
@@ -512,16 +662,16 @@ static void slice9(MenuState& s, float sx, float sy, float sw, float sh, int l, 
         }
 }
 
-static void tabBar(MenuState& s, bool focus) {
-    const int y0 = SK_BAR_Y, W = SK_STUB_W, H = SK_BAR_BAND_Y + 7 - SK_BAR_Y;
+static void tabBar(MenuState& s, bool focus, int x0, int x1, int dy) {
+    const int y0 = SK_BAR_Y + dy, W = SK_STUB_W, H = SK_BAR_BAND_Y + 7 - SK_BAR_Y;
     if (focus) {
-        slice9(s, GA_SKIN_BAR_L_F, 0, 2, 2, 7, 0, y0, W, H);
-        slice9(s, GA_SKIN_BAR_R_F, 2, 2, 0, 7, 480 - W, y0, W, H);
-        slice9(s, GA_SKIN_BAND_F, 0, 0, 0, 0, W, SK_BAR_BAND_Y, 480 - 2 * W, 7);
+        slice9(s, LA_SKIN_BAR_L_F, 0, 2, 2, 7, x0, y0, W, H);
+        slice9(s, LA_SKIN_BAR_R_F, 2, 2, 0, 7, x1 - W, y0, W, H);
+        slice9(s, LA_SKIN_BAND_F, 0, 0, 0, 0, x0 + W, SK_BAR_BAND_Y + dy, x1 - x0 - 2 * W, 7);
     } else {
-        slice9(s, GA_SKIN_BAR_L, 0, 2, 2, 7, 0, y0, W, H);
-        slice9(s, GA_SKIN_BAR_R, 2, 2, 0, 7, 480 - W, y0, W, H);
-        slice9(s, GA_SKIN_BAND, 0, 0, 0, 0, W, SK_BAR_BAND_Y, 480 - 2 * W, 7);
+        slice9(s, LA_SKIN_BAR_L, 0, 2, 2, 7, x0, y0, W, H);
+        slice9(s, LA_SKIN_BAR_R, 2, 2, 0, 7, x1 - W, y0, W, H);
+        slice9(s, LA_SKIN_BAND, 0, 0, 0, 0, x0 + W, SK_BAR_BAND_Y + dy, x1 - x0 - 2 * W, 7);
     }
 }
 
@@ -545,59 +695,167 @@ static void label(MenuState& s, float cx, float y, const char* t, unsigned int c
     }
 }
 
+static SlotRect slotRect(int k) {
+#if defined(PLATFORM_3DS)
+    static const float kOut[3][3] = { { 0.0f, 90.0f, 136.0f }, { 80.0f, 66.0f, 100.0f }, { 134.0f, 48.0f, 72.0f } };
+    const int out = k - 2, o = out < 0 ? -out : out;
+    return SlotRect{ 240.0f + (out < 0 ? -1.0f : 1.0f) * kOut[o][0] - kOut[o][1] * 0.5f, 126.0f - kOut[o][2] * 0.5f, kOut[o][1], kOut[o][2] };
+#endif
+    int ex, ey;
+    g_renderer.UiSpare(&ex, &ey);
+    if (ex <= 0 && ey <= 0) return kSlot[k];
+
+    static const float kGeo[5][3] = {
+        {   0.0f, 90.0f, 83.3f }, {  88.5f, 72.0f, 66.9f }, { 160.9f, 57.8f, 53.3f },
+        { 220.2f, 45.8f, 42.5f }, { 268.7f, 36.6f, 34.0f } };
+    float P = 1.08f, S = 1.2f;
+    const float CY = 119.8f;
+#if defined(PLATFORM_ANDROID)
+    P = spreadFor(s_n);
+    S = modelScale();
+#endif
+    const int d = k - s_n / 2, a = d < 0 ? -d : d;
+    const float cx = 240.0f + (d < 0 ? -1.0f : 1.0f) * kGeo[a][0] * P;
+    const float w = kGeo[a][1] * S, h = kGeo[a][2] * S;
+    return SlotRect{ cx - w * 0.5f, CY - h * 0.5f, w, h };
+}
+
+#if defined(MENU_SLIDE)
+
+static float s_slide = 0.0f;
+static float slideStep() { return slotRect(s_n / 2 + 1).x + slotRect(s_n / 2 + 1).w * 0.5f - 240.0f; }
+static void slideSkins() {
+    const float step = slideStep();
+    float p = s_slide * step;
+    if (!inputTouchSlide(true, &p, skinCount() > 1 ? -1.0f : 0.0f, step)) { s_slide = 0.0f; return; }
+    s_slide = p / step;
+    const int by = (int)floorf(s_slide + 0.5f);
+    if (!by) return;
+    s_slide -= by;
+    s_center = wrap(s_center + by, skinCount());
+    refreshSlots(false);
+}
+
+static SlotRect slideRect(float t, int edge) {
+    const int mid = s_n / 2;
+    const float a = fabsf(t);
+    int i = (int)a;
+    if (i > mid - 1) i = mid - 1;
+    const float f = a - i;
+    const SlotRect p = slotRect(mid + i), q = slotRect(mid + i + 1);
+    const float c0 = p.x + p.w * 0.5f, c1 = q.x + q.w * 0.5f;
+    float cx = c0 + (c1 - c0) * f - 240.0f, w = p.w + (q.w - p.w) * f, h = p.h + (q.h - p.h) * f;
+    const float cy = p.y + p.h * 0.5f + (q.y + q.h * 0.5f - p.y - p.h * 0.5f) * f;
+    if (a > edge) { const float k = fmaxf(0.0f, 1.0f - 2.0f * (a - edge)); w *= k; h *= k; }
+    if (t < 0.0f) cx = -cx;
+    return SlotRect{ 240.0f + cx - w * 0.5f, cy - h * 0.5f, w, h };
+}
+#endif
+
 void skinPageRender(MenuState& s) {
     if (!s.haveFont) return;
+#if defined(MENU_SLIDE)
+    slideSkins();
+#endif
     topUpSlots();
 
-    sceGuDisable(GU_DEPTH_TEST);
+    g_renderer.StateSetDepthTestEnable(false);
 
-    const int steps = guFrameSteps();
+    const int steps = g_renderer.FrameSteps();
     s_ws += (0.1f - s_ws) * (1.0f - powf(0.6f, (float)steps));
     s_wp += s_ws * steps;
 
     if (s_pose == SKIN_POSE_ATTACK && (s_swingT += steps) >= SWING_FRAMES) s_swingT = 0.0f;
 
     const bool onPacks = (s_focus == FOCUS_PACKS);
-    drawRect(0.0f, SK_TINT_Y, 480.0f, SK_TINT_H, SK_TINT);
 
-    if (!s.haveGui) { sceGuEnable(GU_DEPTH_TEST); return; }
+    int ex, ey;
+    g_renderer.UiSpare(&ex, &ey);
+    const int lift = pageLift();
+#if defined(PLATFORM_3DS)
+    const int X0 = 40, X1 = 440;
+    ctrWholeScreen();
+    drawRect(80, 16, 320, 240, SK_TINT);
+#else
+    const int X0 = -ex, X1 = 480 + ex;
+    drawRect((float)X0, SK_TINT_Y - lift, (float)(X1 - X0), SK_TINT_H + 2.0f * lift, SK_TINT);
+#endif
+
+    if (!s.haveGui) { g_renderer.StateSetDepthTestEnable(true); return; }
+    {
+#if defined(PLATFORM_3DS)
+    const CtrTop top;
+    drawRect(40, 16, 400, 240, SK_TINT);
+#endif
     textureBind(&s.guiAtlas);
 
-    tabBar(s, onPacks);
+    tabBar(s, onPacks, X0, X1, -lift);
 
+    int tabX[3], tabWs[3], tabLift;
+    tabLayout(tabX, tabWs, &tabLift);
     static const int kOrder[3] = { 0, 2, 1 };
     for (int o = 0; o < 3; o++) {
         const int t = kOrder[o];
         const bool centre = (t == 1);
-        const int y = centre ? SK_TAB_Y - SK_TAB_C_DY - (onPacks ? SK_TAB_C_GROW : 0) : SK_TAB_Y;
-        const int h = (centre ? SK_TAB_BOT + SK_TAB_C_LAP : SK_TAB_BOT) - y;
+        const int tabW = tabWs[t];
+        const int y = (centre ? SK_TAB_Y - SK_TAB_C_DY - (onPacks ? SK_TAB_C_GROW : 0) : SK_TAB_Y) - lift;
+        const int h = (centre ? SK_TAB_BOT + SK_TAB_C_LAP : SK_TAB_BOT) - lift - y;
 
         textureBind(&s.guiAtlas);
-        if (centre && onPacks) slice9(s, GA_SKIN_TAB_C_F, 3, 3, 3, 1, kTabX[t], y, SK_TAB_W, h);
-        else if (centre)       slice9(s, GA_SKIN_TAB_C,   3, 3, 3, 1, kTabX[t], y, SK_TAB_W, h);
-        else if (onPacks)      slice9(s, GA_SKIN_TAB_F,   3, 3, 3, 0, kTabX[t], y, SK_TAB_W, h);
-        else                   slice9(s, GA_SKIN_TAB,     3, 3, 3, 0, kTabX[t], y, SK_TAB_W, h);
+        if (centre && onPacks) slice9(s, LA_SKIN_TAB_C_F, 3, 3, 3, 1, tabX[t], y, tabW, h);
+        else if (centre)       slice9(s, LA_SKIN_TAB_C,   3, 3, 3, 1, tabX[t], y, tabW, h);
+        else if (onPacks)      slice9(s, LA_SKIN_TAB_F,   3, 3, 3, 0, tabX[t], y, tabW, h);
+        else                   slice9(s, LA_SKIN_TAB,     3, 3, 3, 0, tabX[t], y, tabW, h);
         const char* name = packName(s_pack + t - 1);
 
         const float tw = (float)fontTextWidth(&s.font, name);
-        const float tx = tw < SK_TAB_W - 8 ? kTabX[t] + (SK_TAB_W - tw) * 0.5f : kTabX[t] + 4.0f;
-        const unsigned int tc = centre ? (onPacks ? 0xFFA0FFFFu : 0xFFE0E0E0u) : 0xFFB0B0B0u;
+        const float tx = tw < tabW - 8 ? tabX[t] + (tabW - tw) * 0.5f : tabX[t] + 4.0f;
+        const unsigned int tc = centre ? (onPacks ? 0xFFA0FFFFu : 0xFFE0E0E0u) :
+#if defined(PLATFORM_3DS)
+            0xFFE0E0E0u;
+#else
+            0xFFB0B0B0u;
+#endif
         shadowClipped(s, floorf(tx + 0.5f), floorf(y + (h - 8) * 0.5f + 0.5f), name, tc,
-                      SK_TAB_W - 8.0f);
+                      tabW - 8.0f);
     }
 
-    textureBind(&s.guiAtlas);
-    if (onPacks) slice9(s, GA_SKIN_BAND_F, 0, 0, 0, 0, 0, SK_BASE_BAND_Y, 480, 7);
-    else         slice9(s, GA_SKIN_BAND,   0, 0, 0, 0, 0, SK_BASE_BAND_Y, 480, 7);
+    }
 
-    static const int drawOrder[NSLOT] = { 0, 6, 1, 5, 2, 4, 3 };
-    for (int o = 0; o < NSLOT; o++) {
+#if defined(PLATFORM_3DS)
+    for (int i = 0; i < 2; i++) {
+        ctrBox(SK_BTN_X(i), SK_BTN_Y, SK_BTN_W, SK_BTN_H);
+        label(s, SK_BTN_X(i) + SK_BTN_W * 0.5f, SK_BTN_Y + (SK_BTN_H - 8) * 0.5f, i ? "Next Pack >" : "< Previous Pack", 0xFFFFFFFFu, SK_BTN_W - 8.0f, true);
+    }
+#else
+    textureBind(&s.guiAtlas);
+    if (onPacks) slice9(s, LA_SKIN_BAND_F, 0, 0, 0, 0, X0, SK_BASE_BAND_Y + lift, X1 - X0, 7);
+    else         slice9(s, LA_SKIN_BAND,   0, 0, 0, 0, X0, SK_BASE_BAND_Y + lift, X1 - X0, 7);
+#endif
+
+#if defined(PLATFORM_3DS)
+    SkinDraw big;
+    memset(&big, 0, sizeof(big));
+#endif
+    int drawOrder[MAXSLOT], nd = 0;
+    for (int dd = s_n / 2; dd >= 1; dd--) { drawOrder[nd++] = s_n / 2 - dd; drawOrder[nd++] = s_n / 2 + dd; }
+    drawOrder[nd++] = s_n / 2;
+    for (int o = 0; o < s_n; o++) {
         int k = drawOrder[o];
         int idx = positionIdx(k);
+
+        const int n = skinCount();
+#if defined(MENU_SLIDE)
+        const bool wide = true;
+#else
+        const bool wide = s_n == MAXSLOT;
+#endif
+        const bool twin = idx < 0 && wide && n > 0 && n % 2 == 0 && k == s_n / 2 - n / 2;
+        if (twin) idx = positionIdx(s_n / 2 + n / 2);
         if (idx < 0) continue;
         Slot* sl = findSlot(idx);
         if (!sl) continue;
-        if (sl->frame < CHANGING_SKIN_FRAMES) {
+        if (!twin && sl->frame < CHANGING_SKIN_FRAMES) {
             sl->frame += steps;
             if (sl->frame > CHANGING_SKIN_FRAMES) sl->frame = CHANGING_SKIN_FRAMES;
             sl->rot = sl->rotFrom + sl->frame * ((sl->rotTo - sl->rotFrom) / CHANGING_SKIN_FRAMES);
@@ -614,25 +872,43 @@ void skinPageRender(MenuState& s) {
             d.boxCount = s_mesh ? sl->boxCount : 0;
             d.anim = s_opened[en.pack].skins[en.idx].anim;
         }
-        const SlotRect& r = kSlot[k];
-        const bool middle = (k == 3);
-        playerModelRenderSkinPreview(d, r.x, r.y + SK_TOP_SHIFT, r.w, r.h, sl->rot, s_wp, s_ws,
+        SlotRect r = slotRect(k);
+        float rot = twin ? -sl->rot : sl->rot;
+#if defined(MENU_SLIDE)
+        if (inputTouchActive() && n > 1) {
+            const float t = k - s_n / 2 - s_slide;
+            r = slideRect(t, n / 2 < s_n / 2 ? n / 2 : s_n / 2);
+            rot = (t < -1.0f ? -1.0f : t > 1.0f ? 1.0f : t) * LOOK_LEFT_EXTENT;
+            if (r.w < 2.0f) continue;
+        }
+#endif
+        const bool middle = (k == s_n / 2);
+#if defined(PLATFORM_3DS)
+        if (middle) big = d;
+#endif
+        playerModelRenderSkinPreview(d, r.x, r.y + SK_TOP_SHIFT, r.w, r.h, rot, s_wp, s_ws,
                                      middle ? s_pose : SKIN_POSE_WALK,
                                      middle ? s_swingT / SWING_FRAMES : 0.0f);
     }
-    sceGuDisable(GU_DEPTH_TEST);
+    g_renderer.StateSetDepthTestEnable(false);
+
+#if defined(PLATFORM_3DS)
+    const CtrTop top;
+    playerModelRenderSkinPreview(big, 198, 58, 84, 112, 0.0f, s_wp, s_ws, s_pose, s_swingT / SWING_FRAMES);
+    g_renderer.StateSetDepthTestEnable(false);
+#endif
 
     char v[96];
     entryOption(s_center, v, sizeof(v));
     textureBind(&s.guiAtlas);
     if (skinCount() > 0 && strcmp(v, skinOptionGet()) == 0) {
-        slice9(s, GA_SKIN_BADGE, 2, 0, 2, 0, SK_SEL_X, SK_SEL_Y + 1, SK_SEL_W, SK_SEL_H - 2);
-        label(s, SK_SEL_X + SK_SEL_W * 0.5f, SK_SEL_Y + 3.0f, "Selected", 0xFFE0E0E0u,
+        slice9(s, LA_SKIN_BADGE, 2, 0, 2, 0, SK_SEL_X, SK_SEL_Y + 1 + lift, SK_SEL_W, SK_SEL_H - 2);
+        label(s, SK_SEL_X + SK_SEL_W * 0.5f, SK_SEL_Y + 3.0f + lift, "Selected", 0xFFE0E0E0u,
               SK_SEL_W - 8.0f, true);
         textureBind(&s.guiAtlas);
     }
 
-    slice9(s, GA_SKIN_RECESS, 2, 2, 2, 2, SK_NAME_X, SK_NAME_Y, SK_NAME_W, SK_NAME_H);
+    slice9(s, LA_SKIN_RECESS, 2, 2, 2, 2, SK_NAME_X, SK_NAME_Y + lift, SK_NAME_W, SK_NAME_H);
     const char* name = "";
     char origin[64] = "";
     if (skinCount() == 0) {
@@ -647,14 +923,12 @@ void skinPageRender(MenuState& s) {
         else snprintf(origin, sizeof(origin), "%s", s_opened[en.pack].name);
     }
     const float cx = SK_NAME_X + SK_NAME_W * 0.5f;
-    label(s, cx, SK_NAME_Y + 4.0f,  name,   0xFFFFFFFFu, SK_NAME_W - 12.0f, true);
-    label(s, cx, SK_NAME_Y + 17.0f, origin, 0xFFFFFFFFu, SK_NAME_W - 12.0f, true);
-
-    {
-        const float bw = menuBarButtonW(s, "Back");
-        const float lb = 4.0f * MENU_PX + bw;
-        drawMenuHeader(s, "Skins", 0.0f, VW, MENU_BAR_H, MENU_BAR_TEXT, lb, VW - lb * 2.0f);
-        menuBarButton(s, 4.0f * MENU_PX, bw, "Back", s_focus == FOCUS_BAR);
-    }
-    sceGuEnable(GU_DEPTH_TEST);
+#if defined(PLATFORM_3DS)
+    const float nameY = origin[0] ? 4.0f : 11.0f;
+#else
+    const float nameY = 4.0f;
+#endif
+    label(s, cx, SK_NAME_Y + nameY + lift, name,   0xFFFFFFFFu, SK_NAME_W - 12.0f, true);
+    label(s, cx, SK_NAME_Y + 17.0f + lift, origin, 0xFFFFFFFFu, SK_NAME_W - 12.0f, true);
+    g_renderer.StateSetDepthTestEnable(true);
 }

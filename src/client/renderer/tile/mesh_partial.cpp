@@ -1,4 +1,5 @@
 
+#include "gpu/terrain_names.h"
 #include "world/level/chunk/chunk.h"
 #include "world/level/world.h"
 #include "client/renderer/tile/mesh_light.h"
@@ -23,10 +24,68 @@ int boxBoundaryMask(float x0, float y0, float z0, float x1, float y1, float z1) 
     return m;
 }
 
+int g_meshFixedTex = -1;
+int g_meshUvFlip[6] = { 0, 0, 0, 0, 0, 0 };
+
+static void lceFlippedUV(int f, int flip, float X0, float Y0, float Z0, float X1, float Y1, float Z1,
+                         float cx, float cy, float cz, float* u, float* v) {
+    float u00, u11, v00, v11;
+    int rot = 0;
+    if (f == F_TOP || f == F_DOWN) {
+        u00 = X0; u11 = X1; v00 = Z0; v11 = Z1;
+        const bool a = (f == F_TOP) ? flip == MESH_FLIP_CW : flip == MESH_FLIP_CCW;
+        if (flip == MESH_FLIP_180) { u00 = 1 - X0; u11 = 1 - X1; v00 = 1 - Z0; v11 = 1 - Z1; }
+        else if (a)                { u00 = Z0; v00 = 1 - X1; u11 = Z1; v11 = 1 - X0; rot = 1; }
+        else                       { u00 = 1 - Z1; v00 = X0; u11 = 1 - Z0; v11 = X1; rot = 2; }
+    } else if (f == F_RIGHT || f == F_LEFT) {
+        u00 = Z0; u11 = Z1; v00 = 1 - Y1; v11 = 1 - Y0;
+        const bool a = (f == F_RIGHT) ? flip == MESH_FLIP_CCW : flip == MESH_FLIP_CW;
+        if (flip == MESH_FLIP_180) { u00 = 1 - Z0; u11 = 1 - Z1; v00 = Y1; v11 = Y0; }
+        else if (a) {
+            u00 = Y0; u11 = Y1;
+            if (f == F_RIGHT) { v00 = 1 - Z0; v11 = 1 - Z1; } else { v00 = 1 - Z1; v11 = 1 - Z0; }
+            rot = 1;
+        } else {
+            u00 = 1 - Y1; u11 = 1 - Y0;
+            if (f == F_RIGHT) { v00 = Z1; v11 = Z0; } else { v00 = Z0; v11 = Z1; }
+            rot = 2;
+        }
+    } else {
+        u00 = X0; u11 = X1; v00 = 1 - Y1; v11 = 1 - Y0;
+        const bool a = (f == F_BACK) ? flip == MESH_FLIP_CCW : flip == MESH_FLIP_CW;
+        if (flip == MESH_FLIP_180) { u00 = 1 - X0; u11 = 1 - X1; v00 = Y1; v11 = Y0; }
+        else if (a) {
+            u00 = Y0; u11 = Y1;
+            if (f == F_BACK) { v00 = 1 - X0; v11 = 1 - X1; } else { v00 = 1 - X1; v11 = 1 - X0; }
+            rot = 1;
+        } else {
+            u00 = 1 - Y1; u11 = 1 - Y0;
+            if (f == F_BACK) { v00 = X1; v11 = X0; } else { v00 = X0; v11 = X1; }
+            rot = 2;
+        }
+    }
+    float u01 = u11, u10 = u00, v01 = v00, v10 = v11;
+    if (rot == 1)      { u01 = u00; u10 = u11; float t = v01; v00 = v11; v11 = t; }
+    else if (rot == 2) { u00 = u01; u11 = u10; float t = v00; v01 = v11; v10 = t; }
+
+    int k;
+    if (f == F_TOP || f == F_DOWN) k = (cz ? 2 : 0) + (cx ? 1 : 0);
+    else if (f == F_RIGHT)         k = (cy ? 0 : 2) + (cz ? 0 : 1);
+    else if (f == F_LEFT)          k = (cy ? 0 : 2) + (cz ? 1 : 0);
+    else if (f == F_BACK)          k = (cy ? 0 : 2) + (cx ? 0 : 1);
+    else                           k = (cy ? 0 : 2) + (cx ? 1 : 0);
+    *u = k == 0 ? u00 : k == 1 ? u01 : k == 2 ? u10 : u11;
+    *v = k == 0 ? v00 : k == 1 ? v01 : k == 2 ? v10 : v11;
+}
+float g_meshUvInset = UV_INSET(128.0f);
+
+static bool s_crackUV = false;
+void meshCrackUV(bool on) { s_crackUV = on; }
+
 int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
                    float x0, float y0, float z0, float x1, float y1, float z1,
                    int boundaryMask, int hiddenFaces, ChunkVertex* out, int n, bool fixUV,
-                   bool fullTileUV, int edgeFaceMask) {
+                   bool fullTileUV, int edgeFaceMask, float yShift) {
     for (int f = 0; f < 6; f++) {
         bool hide = false;
 
@@ -59,6 +118,8 @@ int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsi
             int col, row; unsigned int tint;
             tileForBlock(id, data, f, &col, &row, &tint);
 
+            if (g_meshFixedTex >= 0) { col = texCol(g_meshFixedTex); row = texRow(g_meshFixedTex); }
+
             const bool edgeFace = (edgeFaceMask & (1 << f)) != 0;
 
             if (edgeFace && id == BLOCK_GLASS_PANE) { col = PANE_EDGE_COL; row = PANE_EDGE_ROW; }
@@ -71,30 +132,33 @@ int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsi
 
             if (isPane(id)) {
                 shade = 0xFFFFFFFFu;
-                faceBr = lightRawAt(w, gx, y, gz);
+                faceBr = lightKeyAt(w, gx, y, gz);
             } else {
 
-                sx = gx + kFaceNeighbor[f][0];
-                sy = y  + kFaceNeighbor[f][1];
-                sz = gz + kFaceNeighbor[f][2];
-
-                if (!(boundaryMask & (1 << f)) &&
-                    (isOpaque(worldBlock(w, sx, sy, sz)) ||
-                     (!g_smoothLighting && f != F_DOWN))) {
-                    sx = gx; sy = y; sz = gz;
+                if (boundaryMask & (1 << f)) {
+                    sx = gx + kFaceNeighbor[f][0];
+                    sy = y  + kFaceNeighbor[f][1];
+                    sz = gz + kFaceNeighbor[f][2];
                 }
                 shade = g_faceShade[f];
-                faceBr = lightRawAt(w, sx, sy, sz);
+                faceBr = lightKeyAt(w, sx, sy, sz);
             }
-            if (lightEmit(id) > faceBr) faceBr = lightEmit(id);
+            faceBr = lightKeyEmit(faceBr, lightEmit(id));
             if (lightEmit(id) > 0) shade = 0xFFFFFFFFu;
 
-            unsigned int color = mulColor(mulColor(shade, tint), g_brightColor[faceBr]);
+            unsigned int color = mulColor(mulColor(shade, tint), lightKeyColor(faceBr));
 
             unsigned int cc[2][2];
             const bool smooth = !isPane(id) && lightEmit(id) == 0;
-            if (smooth)
-                faceCornerColors(w, 0, 0, 0, sx, sy, sz, f, id, tint, shade, cc);
+            if (smooth) {
+                const int own[3] = { gx, y, gz };
+                const int fx = gx + kFaceNeighbor[f][0];
+                const int fy = y  + kFaceNeighbor[f][1];
+                const int fz = gz + kFaceNeighbor[f][2];
+                const bool inner = !(boundaryMask & (1 << f));
+                faceCornerColors(w, 0, 0, 0, fx, fy, fz, f, id, tint, shade, cc,
+                                 inner ? own : 0);
+            }
             const int ca = f >> 1, ca1 = (ca + 1) % 3, ca2 = (ca + 2) % 3;
 
             static const int tri[6] = { 0, 1, 2, 2, 3, 0 };
@@ -133,7 +197,7 @@ int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsi
 
                     bool mirror = (f == F_RIGHT || f == F_BACK);
 
-                    const bool cellMirror = isPane(id) && !edgeFace;
+                    const bool cellMirror = s_crackUV || (isPane(id) && !edgeFace);
                     if (f == F_LEFT || f == F_RIGHT) {
                         uv_u = ((cz == 0.0f) != (mirror && !cellMirror)) ? uz0 : uz1;
                     } else {
@@ -149,10 +213,12 @@ int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsi
                 if (id == BLOCK_TOPSNOW && f != F_TOP && f != F_DOWN) {
                     if (uv_v == 0) uv_v = 1.0f - y1;
                 }
+                if (g_meshUvFlip[f])
+                    lceFlippedUV(f, g_meshUvFlip[f], x0, y0, z0, x1, y1, z1, cx, cy, cz, &uv_u, &uv_v);
 
                 if (fixUV) {
 
-                    const float TE = TILE_UV / 128.0f;
+                    const float TE = g_meshUvInset;
                     float u_inset = (uv_u == 0.0f) ? TE : (uv_u == 1.0f) ? -TE : 0.0f;
                     float v_inset = (uv_v == 0.0f) ? TE : (uv_v == 1.0f) ? -TE : 0.0f;
                     out[n + t].u = u0 + uv_u * TILE_UV + u_inset;
@@ -165,7 +231,8 @@ int emitPartialBox(const World* w, int gx, int y, int gz, unsigned char id, unsi
                 const float uc[3] = { cx, cy, cz };
                 out[n + t].color = smooth ? cc[uc[ca1] > 0.5f][uc[ca2] > 0.5f] : color;
                 out[n + t].x = gx + bx;
-                out[n + t].y = y + by;
+
+                out[n + t].y = y + by + yShift;
                 out[n + t].z = gz + bz;
             }
         }
@@ -188,9 +255,25 @@ int emitCarpet(const World* w, int gx, int y, int gz, unsigned char id, unsigned
     return emitPartialBox(w, gx, y, gz, id, data, 0.0f, 0.0f, 0.0f, 1.0f, 0.0625f, 1.0f, mask, 0, out, n, true);
 }
 
+int emitWaterlily(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n) {
+    const int sides = (1 << F_LEFT) | (1 << F_RIGHT) | (1 << F_BACK) | (1 << F_FORWARD);
+    return emitPartialBox(w, gx, y, gz, id, data, 0.0f, 0.0f, 0.0f, 1.0f, 0.015625f, 1.0f,
+                          1 << F_DOWN, sides, out, n, true);
+}
+
+int emitPortal(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n) {
+    const bool alongX = worldBlock(w, gx - 1, y, gz) == id || worldBlock(w, gx + 1, y, gz) == id;
+    const int all = 0x3F;
+    if (alongX)
+        return emitPartialBox(w, gx, y, gz, id, data, 0.0f, 0.0f, 0.375f, 1.0f, 1.0f, 0.625f,
+                              0, all & ~((1 << F_BACK) | (1 << F_FORWARD)), out, n, true);
+    return emitPartialBox(w, gx, y, gz, id, data, 0.375f, 0.0f, 0.0f, 0.625f, 1.0f, 1.0f,
+                          0, all & ~((1 << F_LEFT) | (1 << F_RIGHT)), out, n, true);
+}
+
 int emitStairs(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n) {
 
-    float b[3][6];
+    float b[TILE_MAX_BOXES][6];
     int nb = stairShapeBoxes(w, gx, y, gz, data, b);
     bool upsideDown = (data & STAIR_UPSIDEDOWN_BIT) != 0;
     int dir = data & STAIR_DIR_MASK;
@@ -279,10 +362,10 @@ int emitPane(const World* w, int gx, int y, int gz, unsigned char id, unsigned c
 }
 
 int emitFence(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data, ChunkVertex* out, int n) {
-    bool north = connectsFence(worldBlock(w, gx,     y, gz - 1));
-    bool south = connectsFence(worldBlock(w, gx,     y, gz + 1));
-    bool west  = connectsFence(worldBlock(w, gx - 1, y, gz    ));
-    bool east  = connectsFence(worldBlock(w, gx + 1, y, gz    ));
+    bool north = connectsFence(id, worldBlock(w, gx,     y, gz - 1));
+    bool south = connectsFence(id, worldBlock(w, gx,     y, gz + 1));
+    bool west  = connectsFence(id, worldBlock(w, gx - 1, y, gz    ));
+    bool east  = connectsFence(id, worldBlock(w, gx + 1, y, gz    ));
 
     if (y >= 128) {
         west = true;
@@ -398,8 +481,8 @@ int emitDoor(const World* w, int gx, int y, int gz, unsigned char id, unsigned c
         flipWest  = !flipWest;  flipEast  = !flipEast;
     }
 
-    int selfBr = lightRawAt(w, gx, y, gz);
-    if (lightEmit(id) > selfBr) selfBr = lightEmit(id);
+    int selfBr = lightKeyAt(w, gx, y, gz);
+    selfBr = lightKeyEmit(selfBr, lightEmit(id));
 
     auto emitFace = [&](int f, unsigned int shade, bool isBoundary, int nx, int ny, int nz,
                         float p0x, float p0y, float p0z,
@@ -414,17 +497,17 @@ int emitDoor(const World* w, int gx, int y, int gz, unsigned char id, unsigned c
 
         int br;
         if (isBoundary) {
-            br = lightRawAt(w, nx, ny, nz);
+            br = lightKeyAt(w, nx, ny, nz);
         } else {
             br = selfBr;
         }
-        if (lightEmit(id) > 0) { shade = 0xFFFFFFFFu; br = 15; }
-        unsigned int color = mulColor(mulColor(shade, tint), g_brightColor[br]);
+        if (lightEmit(id) > 0) { shade = 0xFFFFFFFFu; br = LIGHT_KEY_LIT; }
+        unsigned int color = mulColor(mulColor(shade, tint), lightKeyColor(br));
 
         float tu = col * TILE_UV;
         float tv = row * TILE_UV;
 
-        const float TE = TILE_UV / 128.0f;
+        const float TE = UV_INSET(128.0f);
         float u_inset0 = (ua == 0.0f) ? TE : (ua == 1.0f) ? -TE : 0.0f;
         float u_inset1 = (ub == 0.0f) ? TE : (ub == 1.0f) ? -TE : 0.0f;
         float v_inset0 = (va == 0.0f) ? TE : (va == 1.0f) ? -TE : 0.0f;
@@ -710,10 +793,10 @@ int emitBed(const World* w, int gx, int y, int gz, unsigned char id, unsigned ch
 
         unsigned int shade = g_faceShade[f];
 
-        int faceBr = (f == F_DOWN) ? lightRawAt(w, gx, y, gz)
-                                   : lightRawAt(w, nx, ny, nz);
-        if (lightEmit(id) > faceBr) faceBr = lightEmit(id);
-        unsigned int color = mulColor(mulColor(shade, tint), g_brightColor[faceBr]);
+        int faceBr = (f == F_DOWN) ? lightKeyAt(w, gx, y, gz)
+                                   : lightKeyAt(w, nx, ny, nz);
+        faceBr = lightKeyEmit(faceBr, lightEmit(id));
+        unsigned int color = mulColor(mulColor(shade, tint), lightKeyColor(faceBr));
 
         for (int t = 0; t < 6; t++) {
             int k = tri[t];
@@ -731,7 +814,7 @@ int emitBed(const World* w, int gx, int y, int gz, unsigned char id, unsigned ch
             float uv_u, uv_v;
             float u_inset = 0.0f, v_inset = 0.0f;
 
-            const float TE = TILE_UV / 128.0f;
+            const float TE = UV_INSET(128.0f);
 
             if (f == F_TOP || f == F_DOWN) {
                 if (f == F_TOP && id == BLOCK_BED) {
@@ -833,5 +916,94 @@ int emitTorch(const World* w, int gx, int y, int gz, unsigned char id, unsigned 
         out[i].z = gz + tdz + rz;
     }
 
+    return n;
+}
+
+int emitEnchantTable(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                     ChunkVertex* out, int n, bool inWorld) {
+    const float h = 12.0f / 16.0f;
+    return emitPartialBox(w, gx, y, gz, id, data, 0, 0, 0, 1, h, 1,
+                          inWorld ? boxBoundaryMask(0, 0, 0, 1, h, 1) : 0, 0, out, n);
+}
+
+int emitPortalFrame(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+                    ChunkVertex* out, int n, bool inWorld) {
+    enum { SOUTH = 0, WEST = 1, NORTH = 2, EAST = 3 };
+    const int direction = inWorld ? (data & 3) : 0;
+    const bool eye = inWorld && (data & 4) != 0;
+    for (int f = 0; f < 6; f++) g_meshUvFlip[f] = MESH_FLIP_NONE;
+    if (direction == SOUTH)     g_meshUvFlip[F_TOP] = MESH_FLIP_180;
+    else if (direction == EAST) g_meshUvFlip[F_TOP] = MESH_FLIP_CW;
+    else if (direction == WEST) g_meshUvFlip[F_TOP] = MESH_FLIP_CCW;
+    const float h = 13.0f / 16.0f;
+    const int mask = (inWorld && !eye) ? boxBoundaryMask(0, 0, 0, 1, h, 1) : 0;
+    n = emitPartialBox(w, gx, y, gz, id, data, 0, 0, 0, 1, h, 1, mask, 0, out, n);
+    if (eye) {
+        g_meshFixedTex = TEX_endframe_eye;
+        n = emitPartialBox(w, gx, y, gz, id, data, 4.0f / 16, h, 4.0f / 16, 12.0f / 16, 1, 12.0f / 16, 0, 0, out, n);
+        g_meshFixedTex = -1;
+    }
+    for (int f = 0; f < 6; f++) g_meshUvFlip[f] = MESH_FLIP_NONE;
+    return n;
+}
+
+int emitEgg(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+            ChunkVertex* out, int n) {
+    int y0 = 0;
+    for (int i = 0; i < 8; i++) {
+        int ww = 0, hh = 1;
+        if (i == 0) ww = 2;
+        if (i == 1) ww = 3;
+        if (i == 2) ww = 4;
+        if (i == 3) { ww = 5; hh = 2; }
+        if (i == 4) { ww = 6; hh = 3; }
+        if (i == 5) { ww = 7; hh = 5; }
+        if (i == 6) { ww = 6; hh = 2; }
+        if (i == 7) ww = 3;
+        const float wd = ww / 16.0f;
+        const float yy1 = 1 - (y0 / 16.0f);
+        const float yy0 = 1 - ((y0 + hh) / 16.0f);
+        y0 += hh;
+        n = emitPartialBox(w, gx, y, gz, id, data, 0.5f - wd, yy0, 0.5f - wd, 0.5f + wd, yy1, 0.5f + wd,
+                           0, 0, out, n);
+    }
+    return n;
+}
+
+int emitAnvil(const World* w, int gx, int y, int gz, unsigned char id, unsigned char data,
+              ChunkVertex* out, int n, bool inWorld) {
+    enum { SOUTH = 0, WEST = 1, NORTH = 2, EAST = 3 };
+    const int facing = inWorld ? (data & 3) : 0;
+    bool rotate = false;
+    for (int f = 0; f < 6; f++) g_meshUvFlip[f] = MESH_FLIP_NONE;
+    switch (facing) {
+        case NORTH: g_meshUvFlip[F_RIGHT] = MESH_FLIP_CW;  g_meshUvFlip[F_LEFT] = MESH_FLIP_CCW; break;
+        case SOUTH: g_meshUvFlip[F_RIGHT] = MESH_FLIP_CCW; g_meshUvFlip[F_LEFT] = MESH_FLIP_CW;
+                    g_meshUvFlip[F_TOP] = MESH_FLIP_180;  g_meshUvFlip[F_DOWN] = MESH_FLIP_180; break;
+        case WEST:  g_meshUvFlip[F_BACK] = MESH_FLIP_CW;   g_meshUvFlip[F_FORWARD] = MESH_FLIP_CCW;
+                    g_meshUvFlip[F_TOP] = MESH_FLIP_CCW;   g_meshUvFlip[F_DOWN] = MESH_FLIP_CW; rotate = true; break;
+        case EAST:  g_meshUvFlip[F_BACK] = MESH_FLIP_CCW;  g_meshUvFlip[F_FORWARD] = MESH_FLIP_CW;
+                    g_meshUvFlip[F_TOP] = MESH_FLIP_CW;    g_meshUvFlip[F_DOWN] = MESH_FLIP_CCW; rotate = true; break;
+    }
+
+    static const float piece[4][3] = {
+        { 12.0f / 16, 4.0f / 16, 12.0f / 16 }, { 8.0f / 16, 1.0f / 16, 10.0f / 16 },
+        {  4.0f / 16, 5.0f / 16,  8.0f / 16 }, { 10.0f / 16, 6.0f / 16, 16.0f / 16 },
+    };
+    float bottom = 0;
+    for (int p = 0; p < 4; p++) {
+        float width = piece[p][0], length = piece[p][2];
+        const float height = piece[p][1];
+        if (rotate) { float s = width; width = length; length = s; }
+        width /= 2; length /= 2;
+        const float x0 = 0.5f - width, x1 = 0.5f + width, z0 = 0.5f - length, z1 = 0.5f + length;
+        const float y1 = bottom + height;
+        g_meshFixedTex = (p == 3) ? -1 : TEX_anvil_base;
+
+        n = emitPartialBox(w, gx, y, gz, id, data, x0, bottom, z0, x1, y1, z1, 0, 0, out, n);
+        bottom = y1;
+    }
+    g_meshFixedTex = -1;
+    for (int f = 0; f < 6; f++) g_meshUvFlip[f] = MESH_FLIP_NONE;
     return n;
 }

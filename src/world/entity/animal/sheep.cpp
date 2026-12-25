@@ -1,3 +1,4 @@
+#include "client/achievements.h"
 #include "world/entity/player.h"
 #include "world/entity/local_player.h"
 #include "world/entity/animal/sheep.h"
@@ -10,6 +11,25 @@
 #include "world/level/chunk/chunk.h"
 #include "world/level/world.h"
 #include "nbt/compound_tag.h"
+
+const float Sheep::COLOR[16][3] = {
+    { 1.0f, 1.0f, 1.0f },
+    { 0.85f, 0.5f, 0.2f },
+    { 0.7f, 0.3f, 0.85f },
+    { 0.4f, 0.6f, 0.85f },
+    { 0.9f, 0.9f, 0.2f },
+    { 0.5f, 0.8f, 0.1f },
+    { 0.95f, 0.5f, 0.65f },
+    { 0.3f, 0.3f, 0.3f },
+    { 0.6f, 0.6f, 0.6f },
+    { 0.3f, 0.5f, 0.65f },
+    { 0.5f, 0.25f, 0.7f },
+    { 0.2f, 0.3f, 0.7f },
+    { 0.4f, 0.3f, 0.2f },
+    { 0.4f, 0.5f, 0.2f },
+    { 0.6f, 0.2f, 0.2f },
+    { 0.1f, 0.1f, 0.1f },
+};
 #include "client/gamemode/gamemode.h"
 #include "world/entity/ai/goals/float_goal.h"
 #include "world/entity/ai/goals/panic_goal.h"
@@ -83,7 +103,7 @@ Sheep::~Sheep() { delete eatTileGoal; }
 
 bool Sheep::isFood(ItemInstance* item) { return item && item->id == ITEM_WHEAT; }
 
-Animal* Sheep::getBreedOffspring(Animal* partner) {
+AgableMob* Sheep::getBreedOffspring(AgableMob* partner) {
     Sheep* lamb = new Sheep(level);
     int other = ((Sheep*)partner)->getColor();
     int mixed = mixWoolColors(woolColor, other);
@@ -120,7 +140,7 @@ static void dropWool(Level* level, float x, float y, float z, int color) {
     level->addEntity(ie);
 }
 
-void Sheep::dropDeathLoot() {
+void Sheep::dropDeathLoot(bool, int) {
     if (!sheared) dropWool(level, x, y, z, woolColor);
 }
 
@@ -128,7 +148,7 @@ bool Sheep::playerInteract() {
     ItemInstance* sel = g_level.player->inventory->getSelected();
     if (!sel || sel->isNull()) return false;
 
-    if (sel->id == ITEM_BONEMEAL && !isSheared()) {
+    if (sel->id == ITEM_DYE_POWDER && !isSheared()) {
         int newColor = 15 - sel->data;
         if (!level->isClientSide && getColor() != newColor) {
             setColor(newColor);
@@ -144,7 +164,10 @@ bool Sheep::playerInteract() {
         sheared = true;
         int count = 1 + sharedRandom.nextInt(3);
         for (int i = 0; i < count; i++) dropWool(level, x, y, z, woolColor);
+        achievementAward(ACH_HAVE_A_SHEARFUL_DAY);
     }
+
+    level->playSound(this, "mob.sheep.shear", 1.0f, 1.0f);
 
     g_level.player->inventory->hurtSelected(1);
     return true;

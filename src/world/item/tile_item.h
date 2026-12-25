@@ -14,6 +14,8 @@ public:
         maxDamage = 0;
     }
 
+    virtual unsigned short getUseDescriptionId(const ItemInstance* item) const;
+
     int icon;
     TileItem(short id, short tile, int icon_ = -1) : Item(id), tileId(tile), icon(icon_) {
         maxStackSize = 64;
@@ -26,6 +28,14 @@ public:
     virtual short placedTileId() const { return tileId; }
 };
 
+class WaterLilyItem : public TileItem {
+public:
+    explicit WaterLilyItem(short id) : TileItem(id) {}
+    virtual bool isLiquidClipItem(short) const { return true; }
+    virtual bool useOn(ItemInstance* item, Player* player, World* world, int x, int y, int z, int face,
+                       float clickX, float clickY, float clickZ);
+};
+
 class SlabItem : public TileItem {
 public:
     short doubleId;
@@ -36,6 +46,8 @@ private:
 
     bool mergeAt(ItemInstance* item, Player* player, World* w, int x, int y, int z, int slabType);
 };
+
+void doorPlaceTiles(World* w, int x, int y, int z, int dir, short tileId);
 
 class DoorItem : public Item {
 public:
@@ -68,6 +80,16 @@ public:
     int icon;
     FlintAndSteelItem(short id, int icon) : Item(id), icon(icon) { maxStackSize = 1; maxDamage = 64; }
     virtual int  getIcon(short) const { return icon; }
+    virtual bool useOn(ItemInstance* item, Player* player, World* world, int x, int y, int z, int face,
+                       float clickX, float clickY, float clickZ);
+};
+
+class FireChargeItem : public Item {
+public:
+    int icon;
+    static const int DRAGON_FIREBALL_ICON = 15 | 14 << 4;
+    FireChargeItem(short id, int icon) : Item(id), icon(icon) {}
+    virtual int  getIcon(short aux) const { return aux > 0 ? DRAGON_FIREBALL_ICON : icon; }
     virtual bool useOn(ItemInstance* item, Player* player, World* world, int x, int y, int z, int face,
                        float clickX, float clickY, float clickZ);
 };

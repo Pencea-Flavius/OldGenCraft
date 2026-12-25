@@ -1,9 +1,14 @@
 
+#if defined(PLATFORM_3DS)
+#include "render/c3d/ctr_screens.h"
+#endif
+#include "render/render_manager.h"
+#include "platform/sys.h"
+#include "world/item/item_instance.h"
+#include "platform/audio/sound.h"
 #include "client/gui/screens/skin_page.h"
-#include <pspgu.h>
-#include <pspkernel.h>
-#include <pspctrl.h>
-#include <psputility.h>
+#include "platform/input.h"
+#include "platform/dialog.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -12,7 +17,8 @@
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/panorama.h"
 #include "client/gui/hud.h"
-#include "gpu/gu.h"
+#include "client/gui/screens/screen.h"
+#include "client/renderer/render.h"
 #include "gpu/button_icons.h"
 #include "world/level/tile/entity/sign_tile_entity.h"
 
@@ -21,14 +27,12 @@ unsigned int g_heldButtons = 0;
 unsigned int menuSelectionSig(const MenuState& s) {
     unsigned int h = 2166136261u;
     const int fields[] = {
-        (int)s.screen, s.worldSelected, s.deleteSelected, s.createSelected,
-        s.newWorldGamemode, s.uiRow, s.topSelected, s.selected,
-        s.joinUiRow, s.joinBarSel, s.joinRow, s.joinEditMode, s.addSelected,
-        s.optFocus, s.optCategory, s.optTabHighlight, s.optItemHighlight,
+        (int)s.screen, s.worldSelected,
     };
     for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
         h = (h ^ (unsigned int)fields[i]) * 16777619u;
     h = (h ^ optionsValueSig()) * 16777619u;
+    h = (h ^ lceSelectionSig()) * 16777619u;
     return (h ^ skinPageSig()) * 16777619u;
 }
 
@@ -36,123 +40,21 @@ void drawRect(float x, float y, float w, float h, unsigned int color) {
     guiFill(x, y, w, h, color);
 }
 
-void uiDraw(MenuState& s, float x, float y, float w, float h,
-            float tsx, float tsy, float asx, float asy,
-            float sw, float sh, unsigned int tint) {
-
-    Texture* tex = s.haveTouch ? &s.touchGui : &s.guiAtlas;
-    float sx = s.haveTouch ? tsx : asx, sy = s.haveTouch ? tsy : asy;
-    textureBind(tex);
-    spriteDraw(tex, x, y, w, h, sx, sy, sw, sh, tint);
-}
-
-void guiOptionSwitch(MenuState& s, float x, float y, float w, float h,
-                     bool on, bool hovered, unsigned int tint, float scale) {
-
-    (void)hovered;
-    if (scale < 1.5f) scale = 1.0f; else scale = 2.0f;
-    const float dw = TOGGLE_CELL_W * scale, dh = TOGGLE_CELL_H * scale;
-    const float px = floorf(x * UI_SCALE + (w * UI_SCALE - dw) / 2.0f);
-    const float py = floorf(y * UI_SCALE + (h * UI_SCALE - dh) / 2.0f);
-    float onOff = on ? TOGGLE_CELL_W : 0.0f;
-    uiDraw(s, px, py, dw, dh,
-           160.0f + onOff, 206.0f, GA_SS_TOGGLE_X + onOff, GA_SS_TOGGLE_Y,
-           TOGGLE_CELL_W, TOGGLE_CELL_H, tint);
-}
-
-void drawMenuHeader(MenuState& s, const char* title, float x, float w, float h, float textScale,
-                    float titleX, float titleW) {
-    uiDraw(s, x * UI_SCALE, MENU_BAR_Y * UI_SCALE, 2.0f * UI_SCALE, (h - 1.0f) * UI_SCALE,
-           150.0f, 26.0f, GA_HDR_LEFT_X, GA_HDR_LEFT_Y, 2.0f, 25.0f, WHITE);
-    uiDraw(s, (x + 2.0f) * UI_SCALE, MENU_BAR_Y * UI_SCALE, (w - 4.0f) * UI_SCALE, (h - 1.0f) * UI_SCALE,
-           153.0f, 26.0f, GA_HDR_BODY_X, GA_HDR_BODY_Y, 8.0f, 25.0f, WHITE);
-    uiDraw(s, (x + w - 2.0f) * UI_SCALE, MENU_BAR_Y * UI_SCALE, 2.0f * UI_SCALE, (h - 1.0f) * UI_SCALE,
-           162.0f, 26.0f, GA_HDR_RIGHT_X, GA_HDR_RIGHT_Y, 2.0f, 25.0f, WHITE);
-    uiDraw(s, x * UI_SCALE, (MENU_BAR_Y + h - 1.0f) * UI_SCALE, w * UI_SCALE, 3.0f * UI_SCALE,
-           153.0f, 52.0f, GA_HDR_SHADOW_X, GA_HDR_SHADOW_Y, 8.0f, 3.0f, WHITE);
-    if (!title || !s.haveFont) return;
-
-    if (titleW <= 0.0f) { titleX = x; titleW = w; }
-    float tw = fontTextWidth(&s.font, title) * textScale;
-
-    while (textScale > 1.0f && tw > titleW * UI_SCALE) {
-        textScale -= 1.0f;
-        tw = fontTextWidth(&s.font, title) * textScale;
-    }
-    fontDrawTextShadow(&s.font, (titleX + titleW / 2.0f) * UI_SCALE - tw / 2.0f,
-                       (MENU_BAR_Y + h / 2.0f) * UI_SCALE - 4.0f * textScale, title, 0xFFE0E0E0u, textScale);
-}
-
-float menuBarButtonW(MenuState& s, const char* label) {
-    if (!s.haveFont) return 38.0f * MENU_PX;
-
-    return (fontTextWidth(&s.font, label) * MENU_BAR_TEXT + 14.0f) * MENU_PX;
-}
-
-void menuBarButton(MenuState& s, float x, float w, const char* label, bool hovered) {
-    guiTButton(s, x, MENU_BAR_Y + MENU_BAR_BTNY, w, MENU_BAR_BTNH, hovered, MENU_BEVEL);
-    guiTButtonLabel(s, x, MENU_BAR_Y + MENU_BAR_BTNY, w, MENU_BAR_BTNH, label, hovered, true, MENU_BAR_TEXT);
-}
-
-void drawTextField(MenuState& s, float x, float y, float w, float h,
-                   const char* text, const char* placeholder, bool focused, float scale) {
-    const unsigned int FILL   = 0xFF353737u;
-    const unsigned int BORDER = 0xFF606067u;
-    drawRect(x * UI_SCALE, y * UI_SCALE, w * UI_SCALE, h * UI_SCALE, FILL);
-
-    unsigned int edge = focused ? 0xFFFFFFFFu : BORDER;
-    drawRect(x * UI_SCALE, y * UI_SCALE, w * UI_SCALE, UI_SCALE, edge);
-    drawRect(x * UI_SCALE, (y + h - 1.0f) * UI_SCALE, w * UI_SCALE, UI_SCALE, edge);
-    drawRect(x * UI_SCALE, y * UI_SCALE, UI_SCALE, h * UI_SCALE, edge);
-    drawRect((x + w - 1.0f) * UI_SCALE, y * UI_SCALE, UI_SCALE, h * UI_SCALE, edge);
-    if (!s.haveFont) return;
-    bool empty = !text || !text[0];
-    const char* shown = empty ? placeholder : text;
-    if (!shown || !shown[0]) return;
-
-    fontDrawTextClipped(&s.font, (x + 5.0f) * UI_SCALE, (y + h / 2.0f) * UI_SCALE - 4.0f * scale,
-                        shown, empty ? 0xFF808080u : 0xFFFFFFFFu, scale,
-                        (w - 10.0f) * UI_SCALE / scale);
-}
-
-void drawHeaderBar(MenuState& s, bool shadow) {
-    if (!s.haveGui) { guiFill(0, 0, G(VW), G(HEADER_H), 0xFF5B535Fu); return; }
-    textureBind(&s.guiAtlas);
-    spriteDraw(&s.guiAtlas, 0,             0, G(2),      G(HEADER_H), GA_HDR_LEFT,  0xFFFFFFFFu);
-    spriteDraw(&s.guiAtlas, G(2),          0, G(VW - 4), G(HEADER_H), GA_HDR_BODY,  0xFFFFFFFFu);
-    spriteDraw(&s.guiAtlas, G(VW - 2),     0, G(2),      G(HEADER_H), GA_HDR_RIGHT, 0xFFFFFFFFu);
-    if (shadow)
-        spriteDraw(&s.guiAtlas, 0, G(HEADER_H), G(VW), G(3), GA_HDR_SHADOW, 0xFFFFFFFFu);
-}
-
-void drawWindowFrame(MenuState& s) {
-    drawNinePatch(s, GA_SS_WINDOW_X, GA_SS_WINDOW_Y, 16, 16, 4, 0, 0, VW, VH);
-    drawHeaderBar(s);
-}
-
-void drawHeaderTitle(MenuState& s, const char* title, unsigned int color,
-                     float centreX, float width) {
-    if (!s.haveFont) return;
-    float tw = fontTextWidth(&s.font, title) * UI_SCALE;
-    fontDrawTextShadow(&s.font, G(centreX) + (G(width) - tw) / 2.0f,
-                       (G(HEADER_H) - 8.0f * UI_SCALE) / 2.0f, title, color, UI_SCALE);
-}
-
 void drawDirtBackground(MenuState& s, float y, float h, float uOffset, unsigned int tint) {
     if (!s.haveBg) return;
     if (h < 0.0f) h = VH * UI_SCALE - y;
     textureBind(&s.dirtBg);
-    sceGuTexWrap(GU_REPEAT, GU_REPEAT);
+    g_renderer.StateSetTextureWrap(false);
     float tileScale = (float)s.dirtBg.realW / (32.0f * UI_SCALE);
     spriteDraw(&s.dirtBg, 0.0f, y, VW * UI_SCALE, h,
                uOffset * tileScale, 0.0f, (VW * UI_SCALE) * tileScale, h * tileScale, tint);
-    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+    g_renderer.StateSetTextureWrap(true);
 }
 
 int holdChargeUpdate(HoldCharge& c, int slotKey, int count, bool crossHeld) {
     const int MIN_CHARGE_MS = 200;
     if (crossHeld && count > 0) {
-        unsigned int now = sceKernelGetSystemTimeLow();
+        unsigned int now = sysTimeUs();
         if (c.key != slotKey) { c.key = slotKey; c.start = now; }
         int heldMs = (int)((now - c.start) / 1000);
         float share = (heldMs - MIN_CHARGE_MS) / (700.0f + 10.0f * count);
@@ -161,7 +63,7 @@ int holdChargeUpdate(HoldCharge& c, int slotKey, int count, bool crossHeld) {
         return 0;
     }
     if (c.key == slotKey && count > 0) {
-        int heldMs = (int)((sceKernelGetSystemTimeLow() - c.start) / 1000);
+        int heldMs = (int)((sysTimeUs() - c.start) / 1000);
         int want = (int)(count * c.share);
         if (want < 1 || heldMs < MIN_CHARGE_MS) want = 1;
         c.reset();
@@ -173,11 +75,16 @@ int holdChargeUpdate(HoldCharge& c, int slotKey, int count, bool crossHeld) {
 
 #include "gpu/sprite.h"
 #include "gpu/gui_atlas.h"
+#if defined(PLATFORM_ANDROID)
+#include "client/gui/screens/lce/lce_theme.h"
+#include "client/gui/screens/lce/lce_widgets.h"
+#endif
 
 void drawNinePatch(MenuState& s, float sx, float sy, float sw, float sh, float corner,
                    float gx, float gy, float gw, float gh, float destCorner,
-                   unsigned int tint) {
-    if (!s.haveGui) {
+                   unsigned int tint, Texture* tex) {
+    if (!tex) tex = s.haveGui ? &s.guiAtlas : nullptr;
+    if (!tex) {
         drawRect(gx * UI_SCALE, gy * UI_SCALE, gw * UI_SCALE, gh * UI_SCALE, 0xFF444444u);
         return;
     }
@@ -191,12 +98,12 @@ void drawNinePatch(MenuState& s, float sx, float sy, float sw, float sh, float c
     const float ys[4] = { Y0, Y0 + dcp, Y1 - dcp, Y1 };
     const float us[4] = { 0, c, sw - c, sw };
     const float vs[4] = { 0, c, sh - c, sh };
-    textureBind(&s.guiAtlas);
+    textureBind(tex);
     for (int j = 0; j < 3; ++j)
         for (int i = 0; i < 3; ++i) {
             float dw = xs[i + 1] - xs[i], dh = ys[j + 1] - ys[j];
             if (dw <= 0 || dh <= 0) continue;
-            spriteDraw(&s.guiAtlas, xs[i], ys[j], dw, dh,
+            spriteDraw(tex, xs[i], ys[j], dw, dh,
                        sx + us[i], sy + vs[j], us[i + 1] - us[i], vs[j + 1] - vs[j], tint);
         }
 }
@@ -227,7 +134,7 @@ void fontDrawTextClipped(const Font* font, float x, float y, const char* text,
 }
 
 void fontDrawTextWrapped(const Font* font, float x, float y, const char* text,
-                         unsigned int color, float scale, float maxWidthRaw) {
+                         unsigned int color, float scale, float maxWidthRaw, bool shadow) {
     float lineH = font->lineHeight * scale;
     char line[96]; line[0] = '\0';
     char word[64];
@@ -246,12 +153,44 @@ void fontDrawTextWrapped(const Font* font, float x, float y, const char* text,
         if (!line[0] || fontTextWidth(font, trial) <= maxWidthRaw) {
             snprintf(line, sizeof(line), "%s", trial);
         } else {
-            fontDrawTextShadow(font, x, y, line, color, scale);
+            if (shadow) fontDrawTextShadow(font, x, y, line, color, scale);
+            else        fontDrawText(font, x, y, line, color, scale);
             y += lineH;
             snprintf(line, sizeof(line), "%s", word);
         }
     }
-    if (line[0]) fontDrawTextShadow(font, x, y, line, color, scale);
+    if (line[0]) {
+        if (shadow) fontDrawTextShadow(font, x, y, line, color, scale);
+        else        fontDrawText(font, x, y, line, color, scale);
+    }
+}
+
+static const unsigned short kFontExtra[48] = {
+    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF,
+    0x00EE, 0x00EC, 0x00C4, 0x00C5, 0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
+    0x00FF, 0x00D6, 0x00DC, 0x00F8, 0x00A3, 0x00D8, 0x00D7, 0x0192, 0x00E1, 0x00ED, 0x00F3, 0x00FA,
+    0x00F1, 0x00D1, 0x00AA, 0x00BA, 0x00BF, 0x00AE, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+};
+static int fontByteFor(unsigned short c) {
+    if (c >= 0x20 && c < 0x7F) return c;
+    for (int i = 0; i < 48; i++) if (kFontExtra[i] == c) return 0x80 + i;
+    return 0;
+}
+
+void fontBytesFromUtf16(const unsigned short* in, char* out, int cap, bool lines) {
+    int n = 0;
+    for (; *in && n < cap - 1; in++)
+        if (*in == '\n' && lines) out[n++] = '\n';
+        else if (int b = fontByteFor(*in)) out[n++] = (char)b;
+    out[n] = 0;
+}
+static void utf16FromFontBytes(const char* in, unsigned short* out, int cap) {
+    int n = 0;
+    for (; *in && n < cap - 1; in++) {
+        const unsigned char b = (unsigned char)*in;
+        out[n++] = (b >= 0x80 && b < 0xB0) ? kFontExtra[b - 0x80] : b;
+    }
+    out[n] = 0;
 }
 
 static bool oskActive = false;
@@ -259,50 +198,37 @@ static int oskTarget = 0;
 
 static SignTileEntity* g_oskSign = 0;
 static int g_oskSignLine = 0;
-static unsigned short oskDesc[128];
-static unsigned short oskInText[128];
-static unsigned short oskOutText[128];
-static SceUtilityOskData oskData;
-static SceUtilityOskParams oskParams;
-
-void startOsk(int target, const char* desc, const char* intext, int maxLen) {
+bool (*keyboardFits)(const unsigned short* text) = 0;
+void startOsk(int target, const char* desc, const char* intext, int maxLen, int caret) {
     oskTarget = target;
-    memset(&oskData, 0, sizeof(oskData));
-    memset(&oskParams, 0, sizeof(oskParams));
-    memset(oskDesc, 0, sizeof(oskDesc));
-    memset(oskInText, 0, sizeof(oskInText));
-    memset(oskOutText, 0, sizeof(oskOutText));
 
-    for (int i = 0; desc[i] && i < 127; i++) oskDesc[i] = desc[i];
-    for (int i = 0; intext[i] && i < 127; i++) oskInText[i] = intext[i];
+    unsigned short title[128], text[KEYBOARD_MAX + 1];
+    memset(title, 0, sizeof(title));
+    memset(text, 0, sizeof(text));
+    ItemInstance::utf8ToUtf16(desc, title, 127);
 
-    oskData.language = PSP_UTILITY_OSK_LANGUAGE_DEFAULT;
-    oskData.lines = 1;
-    oskData.unk_24 = 1;
+    if (target == OSK_TARGET_ANVIL) ItemInstance::utf8ToUtf16(intext, text, 127);
+    else                            utf16FromFontBytes(intext, text, KEYBOARD_MAX + 1);
 
-    oskData.inputtype = PSP_UTILITY_OSK_INPUTTYPE_ALL;
-    oskData.desc = oskDesc;
-    oskData.intext = oskInText;
-    if (maxLen > 64) maxLen = 64;
-
-    oskData.outtextlength = (int)(sizeof(oskOutText) / sizeof(oskOutText[0]));
-    oskData.outtextlimit  = maxLen;
-    oskData.outtext = oskOutText;
-
-    oskParams.base.size = sizeof(oskParams);
-    sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &oskParams.base.language);
-    sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_UNKNOWN, &oskParams.base.buttonSwap);
-    oskParams.base.graphicsThread = 17;
-    oskParams.base.accessThread = 19;
-    oskParams.base.fontThread = 18;
-    oskParams.base.soundThread = 16;
-    oskParams.datacount = 1;
-    oskParams.data = &oskData;
-
-    sceUtilityOskInitStart(&oskParams);
+#if defined(PLATFORM_PC)
+    const bool inPlace = true;
+    g_pcKeyboardKind = target == OSK_TARGET_SIGN ? KEYBOARD_LINES
+                     : target == OSK_TARGET_BOOK && maxLen > 64 ? KEYBOARD_PAGE : KEYBOARD_FIELD;
+#else
+    const bool inPlace = target == OSK_TARGET_SIGN || target == OSK_TARGET_BOOK
+#if defined(PLATFORM_3DS)
+                         || target == OSK_TARGET_RENAME
+#endif
+                         ;
+#endif
+    keyboardFits = target == OSK_TARGET_BOOK ? bookOskFits : 0;
+#if defined(PLATFORM_3DS)
+    g_keyboardMore = target == OSK_TARGET_SIGN && g_oskSignLine < SignTileEntity::NUM_LINES - 1;
+#endif
+    if (!keyboardOpen(title, text, maxLen, inPlace, caret)) return;
     oskActive = true;
 
-    guSuspendForDialog();
+    g_renderer.SuspendForDialog();
 }
 
 void signStartEdit(SignTileEntity* ste) {
@@ -310,6 +236,9 @@ void signStartEdit(SignTileEntity* ste) {
     g_signEditing = ste;
     signEditRemember(ste->x, ste->y, ste->z);
     ste->selectedLine = 0;
+#if defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+    signEditLine(0);
+#endif
 }
 
 void signOskForget() { g_oskSign = 0; }
@@ -325,65 +254,108 @@ void signEditLine(int line) {
              SignTileEntity::MAX_LINE_LENGTH);
 }
 
+extern bool g_worldBuilt;
+bool menuOskUp() { return oskActive; }
+
+static void oskTextOut(MenuState& s, const unsigned short* typed) {
+    char text[KEYBOARD_MAX + 1];
+    switch (oskTarget) {
+        case OSK_TARGET_SIGN:
+            fontBytesFromUtf16(typed, text, SignTileEntity::MAX_LINE_LENGTH + 1);
+
+            if (SignTileEntity* ste = signEditLive()) ste->messages[g_oskSignLine] = text;
+            break;
+        case OSK_TARGET_BOOK:
+            fontBytesFromUtf16(typed, text, sizeof text, true);
+            bookOskDone(text, s.haveFont ? &s.font : 0);
+            break;
+        case OSK_TARGET_ANVIL: {
+            unsigned short name[ItemInstance::MAX_NAME + 1];
+            int n = 0;
+            for (; n < ItemInstance::MAX_NAME && typed[n]; n++) name[n] = typed[n];
+            name[n] = 0;
+            anvilOskDone(name);
+            break;
+        }
+#if defined(PLATFORM_TV)
+        case OSK_TARGET_PLAYER:
+            fontBytesFromUtf16(typed, text, PLAYER_NAME_MAX + 1);
+            playerNameSet(text);
+            break;
+#endif
+
+        case OSK_TARGET_RENAME:
+        case OSK_TARGET_WORLD_NAME: fontBytesFromUtf16(typed, s.newWorldName, sizeof s.newWorldName); break;
+        case OSK_TARGET_WORLD_SEED: fontBytesFromUtf16(typed, s.newWorldSeed, sizeof s.newWorldSeed); break;
+    }
+}
+
+static void drawGameBehindOsk(MenuState& s) {
+    if (keyboardLive()) oskTextOut(s, keyboardLive());
+
+    extern bool g_photoPending;
+    const bool photo = g_photoPending;
+    g_photoPending = false;
+    gameRender(s);
+    g_photoPending = photo;
+    g_renderer.SetupOrtho2D();
+    g_renderer.StateSetDepthTestEnable(false);
+    if (Screen* over = overlayScreen()) over->render(s);
+}
+
 bool menuOskUpdate(MenuState& s) {
     if (!oskActive) return false;
 
-    int status = sceUtilityOskGetStatus();
+    int status = keyboardStatus();
 
-    if (status == PSP_UTILITY_DIALOG_QUIT ||
-        status == PSP_UTILITY_DIALOG_FINISHED) {
-        sceUtilityOskShutdownStart();
-    } else if (status == PSP_UTILITY_DIALOG_NONE) {
+    if (status == KEYBOARD_CLOSED) {
+        const unsigned short* oskOutText = keyboardResult();
 
         oskActive = false;
-        guResumeFromDialog();
+        g_renderer.ResumeFromDialog();
 
-        if (oskTarget == OSK_TARGET_SIGN) {
-            char line[SignTileEntity::MAX_LINE_LENGTH + 1];
-            int n = 0;
-            for (int i = 0; i < SignTileEntity::MAX_LINE_LENGTH && oskOutText[i]; i++)
-                line[n++] = (char)oskOutText[i];
-            line[n] = 0;
+        textureBindLastBoundReset();
 
-            if (SignTileEntity* live = signEditLive())
-                live->messages[g_oskSignLine] = line;
-            g_oskSign = 0;
-            return true;
-        }
-
-        char* targetStr = 0;
-        int   targetCap = 0;
-        switch (oskTarget) {
-            case OSK_TARGET_WORLD_NAME: targetStr = s.newWorldName; targetCap = sizeof(s.newWorldName); break;
-            case OSK_TARGET_WORLD_SEED: targetStr = s.newWorldSeed; targetCap = sizeof(s.newWorldSeed); break;
-            case OSK_TARGET_SRV_NAME:   targetStr = s.addName;      targetCap = sizeof(s.addName);      break;
-            case OSK_TARGET_SRV_ADDR:   targetStr = s.addAddr;      targetCap = sizeof(s.addAddr);      break;
-            case OSK_TARGET_SRV_PORT:   targetStr = s.addPort;      targetCap = sizeof(s.addPort);      break;
-            default: return true;
-        }
-
-        for (int i = 0; i < targetCap - 1 && oskOutText[i]; i++) {
-            targetStr[i] = (char)oskOutText[i];
-            targetStr[i+1] = 0;
-        }
-        if (oskOutText[0] == 0) targetStr[0] = 0;
+        oskTextOut(s, oskOutText);
+        g_oskSign = 0;
+#if defined(PLATFORM_PC)
+        const int by = keyboardEndedBy();
+        if (by == KEYBOARD_END_CLICK) return false;
+        if (oskTarget == OSK_TARGET_BOOK) bookPcTypingEnded(by);
+        if (oskTarget == OSK_TARGET_SIGN)
+            if (SignTileEntity* ste = signEditLive()) {
+                if (by == KEYBOARD_END_ESC) { ste->selectedLine = -1; signStopEdit(); }
+                else {
+                    ste->selectedLine = by >= KEYBOARD_END_LINE0 ? by - KEYBOARD_END_LINE0 : (g_oskSignLine + (by == KEYBOARD_END_UP ? 3 : 1)) & 3;
+                    signEditLine(ste->selectedLine);
+                }
+            }
+#elif defined(PLATFORM_3DS)
+        if (oskTarget == OSK_TARGET_SIGN && g_keyboardMore)
+            if (SignTileEntity* ste = signEditLive()) signEditLine(ste->selectedLine = g_oskSignLine + 1);
+#endif
         return true;
     }
 
-    guDialogBegin(0xFF000000u);
-
-    guOrtho();
-    sceGuDisable(GU_DEPTH_TEST);
+    const bool inGame = s.screen == SCREEN_GAME && g_worldBuilt;
+    g_renderer.DialogBegin(inGame ? g_clearColorNow : 0xFF000000u);
+    g_renderer.SetupOrtho2D();
+    g_renderer.StateSetDepthTestEnable(false);
 
     textureBindLastBoundReset();
-    drawDirtBackground(s);
-    guDialogEnd();
-    if (status == PSP_UTILITY_DIALOG_VISIBLE) {
-        sceUtilityOskUpdate(1);
-
-        guWaitGeIdle();
-    }
-    guDialogPresent();
+    if (inGame) drawGameBehindOsk(s);
+#if defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+    else if (Screen* cur = menuScreen(s.screen)) { if (keyboardLive()) oskTextOut(s, keyboardLive()); cur->render(s); }
+#endif
+    else if (!panoramaRender()) drawDirtBackground(s);
+    g_renderer.DialogEnd();
+    keyboardStep(status);
+#if !defined(PLATFORM_PSP) && !defined(PLATFORM_PC) && !defined(PLATFORM_3DS)
+    extern ButtonHint keyboardCancelHint();
+    const ButtonHint keys[] = { menuFaceHint(true, "Type"), keyboardCancelHint() };
+    buttonHintsDraw(s, keys, 2);
+#endif
+    g_renderer.DialogPresent();
     return true;
 }
 
@@ -399,13 +371,73 @@ void drawNameTag(MenuState& s, float centreX, float y, const char* name, float s
     fontDrawText(&s.font, centreX - half, y, name, 0xFFFFFFFFu, scale);
 }
 
+#if defined(PLATFORM_ANDROID)
+
+static void touchHintsDraw(MenuState& s, const ButtonHint* hints, int n) {
+    int spareX, spareY;
+    g_renderer.UiSpare(&spareX, &spareY);
+    g_renderer.UiShift(spareX > 10 ? -(spareX - 10) : 0, spareY);
+    for (int i = 0; i < n; i++) {
+        const char* t = hints[i].label;
+        const unsigned int b = hints[i].btn;
+        if (!b || hints[i].icon == BTN_ICON_DPAD || (b & (BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT))) continue;
+        if (!strcmp(t, "Select") || (g_craftOpen && b != menuFaceSwap(BTN_CIRCLE))) continue;
+        if (inputTouchPointer() && (!strncmp(t, "Take", 4) || !strncmp(t, "Place", 5) || !strcmp(t, "Swap") || !strncmp(t, "Drop", 4) ||
+                                    (b == BTN_TRIANGLE && (!strncmp(t, "Quick", 5) || !strcmp(t, "Move Fuel"))))) continue;
+        if (!strcmp(t, "Save Options")) continue;
+        if (skinPageIsOpen() && (b & (BTN_LTRIGGER | BTN_RTRIGGER))) continue;
+
+        const bool second = i > 0 && !hints[i - 1].label[0] && (hints[i - 1].btn & BTN_LTRIGGER);
+        static const struct { const char* label; int art; } kArt[] = {
+            { "Back", 0 }, { "Exit", 0 }, { "Cancel", 0 }, { "Previous Page", 1 }, { "Next Page", 2 }, { "Continue", 2 },
+            { "Done", 3 }, { "Sign and Close", 3 }, { "What's This?", 4 }, { "Show Description", 4 }, { "Hide Description", 4 },
+            { "Write", 5 }, { "Type", 5 }, { "Sign", 6 }, { "Title", 6 }, { "Clear Quick Select", 7 },
+            { "Favourite", 12 }, { "Unfavourite", 13 }, { "Sneak", 14 }, { "Attack", 14 }, { "Walk", 14 },
+            { "Equip", 15 }, { "Dye", 16 }, { "Repair", 17 } };
+        int art = second ? 2 : (b & BTN_LTRIGGER) ? 1 : 3;
+        for (const auto& k : kArt) if (!strcmp(k.label, t)) art = k.art;
+        inputTouchIcon(art, b);
+    }
+    (void)s;
+    g_renderer.UiShift(0, 0);
+}
+#endif
+
 void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, float scale) {
     if (!g_btnIconsHave || !s.haveFont) return;
+#if defined(PLATFORM_ANDROID)
+    if (inputTouchActive()) { touchHintsDraw(s, hints, n); return; }
+#endif
 
+#if defined(PLATFORM_3DS)
+
+    static float up = 0;
+    if (up == 0 && ctrItemsOn()) {
+        int cut = 0, words = 0;
+        while (cut < n && words < 2) if (hints[cut++].label[0]) words++;
+        up = 18; buttonHintsDraw(s, hints, cut, y, scale);
+        up = 0.01f; if (cut < n) buttonHintsDraw(s, hints + cut, n - cut, y, scale);
+        up = 0;
+        return;
+    }
+
+    float rowW = 0;
+    for (int i = 0; i < n; i++)
+        rowW += buttonIconRect(hints[i].icon, false).w + 3 + (hints[i].label[0] ? fontTextWidth(&s.font, hints[i].label) + (i + 1 < n ? 10 : 0) : 0);
+    const float k = rowW > 396 ? 396 / rowW : 1;
+    y = 0; scale = 1;
+    struct Row { CtrPlace was; ~Row() { ctrUi(was.screen, was.x, was.y, was.k); } }
+        row = { ctrUi(CTR_TOP, floorf((400 - rowW * k) / 2) - 6 * k, floorf(240 - 17 * k - up), k) };
+    if (ctrMenuOn()) drawRect(-400, -3, 1200, 40, 0x60000000u);
+#endif
     const float BASE_H = 15.0f;
     const float MID    = (BASE_H - 1.0f) * 0.5f;
 
     const float TEXT_TOP = floorf(MID - 3.0f + 0.5f);
+
+    int spareX, spareY;
+    g_renderer.UiSpare(&spareX, &spareY);
+    g_renderer.UiShift(spareX > 10 ? -(spareX - 10) : 0, spareY > 8 ? spareY - 8 : 0);
     float x = 6.0f;
     for (int i = 0; i < n; i++) {
 
@@ -414,6 +446,11 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
         const float iconTop = floorf(MID - (r.h - 1.0f) * 0.5f + 0.5f);
         buttonIconDraw(hints[i].icon, x, y + iconTop * scale, held, scale,
                        0xC8FFFFFFu);
+#if defined(PLATFORM_ANDROID)
+
+        inputTouchHint(x, y - 3.0f, r.w * scale + (hints[i].label[0] ? 3.0f + fontTextWidth(&s.font, hints[i].label) : 0.0f) * scale,
+                       (BASE_H + 6.0f) * scale, hints[i].btn);
+#endif
         x += r.w * scale + 3.0f * scale;
         if (hints[i].label[0]) {
             fontDrawTextShadow(&s.font, x, y + TEXT_TOP * scale,
@@ -421,18 +458,14 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
             x += fontTextWidth(&s.font, hints[i].label) * scale + 10.0f * scale;
         }
     }
-}
-
-bool optionsScreenUp(const MenuState& s) {
-    extern bool g_optionsOpen;
-    return s.screen == SCREEN_OPTIONS || g_optionsOpen;
+    g_renderer.UiShift(0, 0);
 }
 
 ButtonHint menuFaceHint(bool confirm, const char* label) {
 
     const bool circle = confirm ? (g_japaneseLayout != 0) : (g_japaneseLayout == 0);
     return (ButtonHint){ circle ? BTN_ICON_CIRCLE : BTN_ICON_CROSS,
-                         circle ? PSP_CTRL_CIRCLE : PSP_CTRL_CROSS, label };
+                         circle ? BTN_CIRCLE : BTN_CROSS, label };
 }
 
 ButtonIcon menuShoulderIcon(bool right) {
@@ -444,69 +477,65 @@ void menuHintsDraw(MenuState& s) {
     ButtonHint hints[8];
     int n = 0;
 
+#if defined(PLATFORM_ANDROID)
+    if (g_touchEdit) return;
+#endif
     if (controlsPageIsOpen()) {
         if (controlsPageEditing()) {
-            hints[n++] = (ButtonHint){ BTN_ICON_UP,    PSP_CTRL_UP,       "" };
-            hints[n++] = (ButtonHint){ BTN_ICON_DOWN,  PSP_CTRL_DOWN,     "Place" };
-            hints[n++] = (ButtonHint){ menuShoulderIcon(false), PSP_CTRL_LTRIGGER, "" };
-            hints[n++] = (ButtonHint){ menuShoulderIcon(true),  PSP_CTRL_RTRIGGER, "Anchor" };
+            hints[n++] = (ButtonHint){ BTN_ICON_UP,    BTN_UP,       "" };
+            hints[n++] = (ButtonHint){ BTN_ICON_DOWN,  BTN_DOWN,     "Place" };
+            hints[n++] = (ButtonHint){ menuShoulderIcon(false), BTN_LTRIGGER, "" };
+            hints[n++] = (ButtonHint){ menuShoulderIcon(true),  BTN_RTRIGGER, "Anchor" };
             hints[n++] = menuFaceHint(true, "Step");
             buttonHintsDraw(s, hints, n);
             return;
         }
-        hints[n++] = (ButtonHint){ BTN_ICON_UP,     PSP_CTRL_UP,     "" };
-        hints[n++] = (ButtonHint){ BTN_ICON_DOWN,   PSP_CTRL_DOWN,   "Move" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(false), PSP_CTRL_LTRIGGER, "" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(true),  PSP_CTRL_RTRIGGER, "Layout" };
-        hints[n++] = (ButtonHint){ BTN_ICON_LEFT,   PSP_CTRL_LEFT,   "" };
-        hints[n++] = (ButtonHint){ BTN_ICON_RIGHT,  PSP_CTRL_RIGHT,  "Change" };
+        hints[n++] = (ButtonHint){ BTN_ICON_UP,     BTN_UP,     "" };
+        hints[n++] = (ButtonHint){ BTN_ICON_DOWN,   BTN_DOWN,   "Move" };
+        hints[n++] = (ButtonHint){ menuShoulderIcon(false), BTN_LTRIGGER, "" };
+        hints[n++] = (ButtonHint){ menuShoulderIcon(true),  BTN_RTRIGGER, "Layout" };
+        hints[n++] = (ButtonHint){ BTN_ICON_LEFT,   BTN_LEFT,   "" };
+        hints[n++] = (ButtonHint){ BTN_ICON_RIGHT,  BTN_RIGHT,  "Change" };
         hints[n++] = menuFaceHint(true, "Select");
         hints[n++] = menuFaceHint(false, "Back");
         buttonHintsDraw(s, hints, n);
         return;
     }
     if (skinPageIsOpen()) {
-        hints[n++] = (ButtonHint){ menuShoulderIcon(false), PSP_CTRL_LTRIGGER, "" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(true),  PSP_CTRL_RTRIGGER, "Pack" };
-        hints[n++] = (ButtonHint){ BTN_ICON_LEFT,  PSP_CTRL_LEFT,  "" };
-        hints[n++] = (ButtonHint){ BTN_ICON_RIGHT, PSP_CTRL_RIGHT, "Navigate" };
+        hints[n++] = (ButtonHint){ menuShoulderIcon(false), BTN_LTRIGGER, "" };
+        hints[n++] = (ButtonHint){ menuShoulderIcon(true),  BTN_RTRIGGER, "Pack" };
+#if !defined(PLATFORM_3DS)
+        hints[n++] = (ButtonHint){ BTN_ICON_LEFT,  BTN_LEFT,  "" };
+        hints[n++] = (ButtonHint){ BTN_ICON_RIGHT, BTN_RIGHT, "Navigate" };
+#endif
         hints[n++] = menuFaceHint(true, "Select");
         hints[n++] = menuFaceHint(false, "Back");
         if (const char* fav = skinPageTriangleLabel())
-            hints[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, PSP_CTRL_TRIANGLE, fav };
+            hints[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, fav };
 
-        hints[n++] = (ButtonHint){ BTN_ICON_SQUARE, PSP_CTRL_SQUARE, skinPagePoseLabel() };
+        hints[n++] = (ButtonHint){ BTN_ICON_SQUARE, BTN_SQUARE, skinPagePoseLabel() };
         buttonHintsDraw(s, hints, n);
         return;
     }
-    const bool onOptions = optionsScreenUp(s);
 
-    hints[n++] = menuFaceHint(true, onOptions ? "Toggle" : "Select");
-    if (s.screen != SCREEN_TITLE)
-        hints[n++] = menuFaceHint(false, "Back");
-
-    if (s.screen == SCREEN_CREATE)
-        hints[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, PSP_CTRL_TRIANGLE, "Advanced" };
-    if (onOptions) {
-        hints[n++] = (ButtonHint){ BTN_ICON_LEFT,  PSP_CTRL_LEFT,  "" };
-        hints[n++] = (ButtonHint){ BTN_ICON_RIGHT, PSP_CTRL_RIGHT, "Change" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(false), PSP_CTRL_LTRIGGER, "" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(true),  PSP_CTRL_RTRIGGER, "Group" };
-    }
-    buttonHintsDraw(s, hints, n);
 }
 
 #include "world/level/tile/tile_gui_hooks.h"
-#include "client/gamemode/gamemode.h"
 #include "world/item/crafting/recipe.h"
+#include "world/level/level.h"
+#include "world/entity/local_player.h"
+#include "world/inventory/inventory.h"
+extern Level g_level;
 #include "client/gui/hud.h"
+#include "world/item/record_item.h"
 
-void guiOpenSignEditor(SignTileEntity* te) { if (te) signStartEdit(te); }
-void guiOpenFurnace(FurnaceTileEntity* te) { if (te) furnaceOpen(te); }
-void guiOpenChest(ChestTileEntity* te)     { if (te) chestOpen(te); }
-
-bool chestGuiSuppressed() { return g_gameMode && g_gameMode->isCreative(); }
-void guiOpenCrafting(bool stonecutter) {
-    craftOpen(Recipe::SIZE_3X3, stonecutter ? CRAFT_STONECUTTER : CRAFT_WORKBENCH);
-}
+void guiOpenSignEditor(SignTileEntity* te) { if (te) { signStartEdit(te); uiSound(UI_SFX_PRESS); } }
+void guiOpenFurnace(FurnaceTileEntity* te) { if (te) { lceFurnaceOpen(te); uiSound(UI_SFX_PRESS); } }
+void guiOpenContainer(Container* c)        { if (c) { lceChestOpen(c); uiSound(UI_SFX_PRESS); } }
+void guiOpenCrafting() { craftOpen(Recipe::SIZE_3X3); uiSound(UI_SFX_PRESS); }
 void guiChatMessage(const char* msg) { hudChatMessage(msg); }
+
+void guiPlayRecord(int disc, int x, int y, int z) {
+    soundPlayRecord(disc, (float)x, (float)y, (float)z);
+    if (disc >= 0) hudSetNowPlaying(recordName((short)(ITEM_RECORD_13 + disc)));
+}

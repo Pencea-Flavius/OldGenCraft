@@ -2,16 +2,21 @@
 #ifndef MCPSP_WORLD_ENTITY_ENTITY_H
 #define MCPSP_WORLD_ENTITY_ENTITY_H
 
+#include <vector>
+
 #include "world/phys/aabb.h"
 #include <cstddef>
 #include "world/entity/entity_renderer_id.h"
 #include "world/level/levelgen/Random.h"
+#include "world/damagesource/damage_source.h"
 
 class Level;
+class Mob;
 class ItemEntity;
 class ItemInstance;
 class SynchedEntityData;
 class CompoundTag;
+class Player;
 
 class Entity {
 public:
@@ -22,7 +27,24 @@ public:
     Entity(Level* level);
     virtual ~Entity();
 
-    static const int ENTITY_POOL = 96;
+    static const int ENTITY_POOL_MAX = 120;
+    static const int ENTITY_POOL_LOWMEM = 88;
+
+    static const unsigned DROP_SLOT = sizeof(void*) == 8 ? 576 : 384;
+#if defined(PLATFORM_PC)
+    static const int DROP_POOL_MAX = 320;
+#else
+    static const int DROP_POOL_MAX = 128;
+#endif
+    static const int DROP_POOL_LOWMEM = 96;
+    static int   dropPoolSize();
+    static int   freeDropSlots();
+    static void* dropAlloc(size_t n);
+    static void  initPool(bool lowMem);
+    static int   poolSize();
+
+    struct HeapAllocScope { HeapAllocScope(); ~HeapAllocScope(); };
+    static bool allocatingOnHeap();
 
     static const unsigned ENTITY_SLOT = 2688;
     static bool  hasFreeSlot();
@@ -59,7 +81,13 @@ public:
     virtual bool isFree(float xa, float ya, float za, float grow);
     virtual bool isFree(float xa, float ya, float za);
     virtual bool isInWall();
-    virtual bool isInWater();
+
+    bool isInWater() { return wasInWater; }
+
+    virtual bool updateInWaterState();
+    bool isInWaterOrRain();
+
+    virtual void thunderHit();
 
     bool isInWaterQuiet();
     virtual bool isInLava();
@@ -80,9 +108,11 @@ public:
 
     void ride(Entity* e);
 
-    void positionRider(bool dying);
+    virtual void positionRider(bool dying);
 
-    void rideTick();
+    virtual void rideTick();
+
+    void applyRideRotation();
 
     virtual float getRideHeight() { return bbHeight * 0.75f; }
 
@@ -93,27 +123,54 @@ public:
 
     virtual bool isPickable();
     virtual bool isPushable();
+
+    virtual bool triggersPlates() { return true; }
+    void checkInsideTiles();
+
+    virtual const AABB* getCollideAgainstBox(Entity* e) { (void)e; return 0; }
+
+    virtual const AABB* getCollideBox() { return 0; }
     virtual bool isShootable();
     virtual bool isSneaking();
     virtual bool isAlive();
     virtual bool isOnFire();
+    bool isFireImmune() const { return fireImmune; }
+
+    virtual bool isFullBright() { return false; }
+
+    virtual bool getSpriteItem(short* id, short* data) const { (void)id; (void)data; return false; }
 
     void setOnFire(int seconds);
+    void clearFire() { onFire = 0; }
+
+    virtual bool isAttackable() { return true; }
     virtual bool isPlayer();
+
+    virtual bool canCreateParticles() const { return true; }
     virtual bool isCreativeModeAllowed();
 
     virtual bool shouldRender(float cx, float cy, float cz);
     virtual bool shouldRenderAtSqrDistance(float distance);
 
-    virtual bool hurt(Entity* source, int damage);
+    virtual bool shouldAlwaysRender() { return false; }
+
+    virtual bool isLevelGlobal() { return false; }
+
+    virtual const std::vector<Entity*>* getSubEntities() { return 0; }
+
+    virtual bool hurt(const DamageSource& source, int damage);
     virtual void animateHurt();
     virtual void handleEntityEvent(char eventId) {}
     virtual float getPickRadius();
 
-    virtual ItemEntity* spawnAtLocation(int resource, int count);
-    virtual ItemEntity* spawnAtLocation(int resource, int count, float yOffs);
+    virtual void spawnAtLocation(int resource, int count);
+    virtual void spawnAtLocation(int resource, int count, float yOffs);
+
+    virtual void spawnAtLocation(const ItemInstance& item, float yOffs);
 
     virtual void awardKillScore(Entity* victim, int score);
+
+    virtual void killed(Mob* ) {}
     virtual void setEquippedSlot(int slot, int item, int auxValue);
 
     virtual bool save(CompoundTag* entityTag);
@@ -127,8 +184,18 @@ public:
     virtual EntityRendererId queryEntityRenderer() { return ER_DEFAULT_RENDERER; }
 
     virtual bool isMob() { return false; }
+
+    static const int MAX_EQUIPMENT_SLOTS = 5;
+    virtual int getEquipmentSlots(ItemInstance** out) { return 0; }
     virtual bool isItemEntity();
     virtual bool isHangingEntity();
+
+    virtual bool isDespawnProtected() { return false; }
+    virtual void setDespawnProtected() {}
+
+    virtual void handleInsidePortal() {}
+
+    virtual void playerTouch(Player* ) {}
     virtual int  getAuxData();
     virtual bool isBaby() { return false; }
 
@@ -141,6 +208,8 @@ protected:
 
     void checkFireAndWaterTiles();
 
+    bool checkInTile(float x, float y, float z);
+
     virtual void checkFallDamage(float ya, bool onGround);
     virtual void causeFallDamage(float fallDamage2);
     virtual void markHurt();
@@ -152,6 +221,8 @@ protected:
     virtual void addAdditonalSaveData(CompoundTag* tag) = 0;
 
     virtual void playStepSound(int xt, int yt, int zt, int t);
+
+    virtual const char* getStepSound() { return 0; }
 
 public:
     float x, y, z;
@@ -184,6 +255,7 @@ public:
 
     Entity* rider;
     Entity* riding;
+    float yRideRotA, xRideRotA;
 
     EntityRendererId entityRendererId;
 
@@ -205,13 +277,14 @@ public:
     static Random sharedRandom;
 
 protected:
+    bool isStuckInWeb;
     int airCapacity;
     bool makeStepSound;
     bool wasInWater;
     bool fireImmune;
     bool firstTick;
     int  nextStep;
-    bool isStuckInWeb;
+    float stepDist;
 };
 
 #endif

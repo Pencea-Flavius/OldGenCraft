@@ -21,14 +21,14 @@ static int getSelectionAABBs(const World* w, int x, int y, int z, SelectionAABB 
         return 1;
     }
 
-    float b[3][6];
+    float b[TILE_MAX_BOXES][6];
     int n = tileShapeBoxes(w, x, y, z, id, worldData(w, x, y, z), b);
     for (int i = 0; i < n; i++)
         out[i] = { b[i][0], b[i][1], b[i][2], b[i][3], b[i][4], b[i][5] };
     return n;
 }
 
-int worldSelectionBoxes(const World* w, int x, int y, int z, float out[3][6]) {
+int worldSelectionBoxes(const World* w, int x, int y, int z, float out[TILE_MAX_BOXES][6]) {
     SelectionAABB b[3];
     int n = getSelectionAABBs(w, x, y, z, b, false);
     for (int i = 0; i < n; i++) {
@@ -85,7 +85,7 @@ static bool pickCell(const World* w, int cx, int cy, int cz,
     if (isLiquidId(blk) && !clipLiquids) return false;
 
     if (solidOnly) {
-        BlockAABB cb[3];
+        BlockAABB cb[TILE_MAX_BOXES];
         if (getBlockAABBs(w, cx, cy, cz, cb) == 0) return false;
     }
     SelectionAABB boxes[3];

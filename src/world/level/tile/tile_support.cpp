@@ -2,10 +2,20 @@
 #include "world/level/tile/tile_behavior.h"
 #include "world/level/tile/material.h"
 
+static bool isSolidBlockingCube(unsigned char id) {
+    return id != 0 && materialOf(id).isSolidBlocking() && isCubeShaped(id);
+}
+
+static bool isTrapdoorAttachable(unsigned char id) {
+    if (isSolidBlockingCube(id)) return true;
+    return id == BLOCK_GLOWSTONE || isSlab(id) || isStairs(id);
+}
+
 bool supportCanSurvive(World* w, unsigned char id, int x, int y, int z, int data) {
     switch (id) {
         case BLOCK_TOPSNOW:
-            return isSolidPhys(worldBlock(w, x, y - 1, z));
+            return isSolidPhys(worldBlock(w, x, y - 1, z)) ||
+                   (worldBlock(w, x, y - 1, z) == BLOCK_TOPSNOW && (worldData(w, x, y - 1, z) & 7) == 7);
         case BLOCK_CARPET:
 
             return worldBlock(w, x, y - 1, z) != BLOCK_AIR;
@@ -45,16 +55,16 @@ bool supportCanSurvive(World* w, unsigned char id, int x, int y, int z, int data
             if (d == 5) return isOpaque(worldBlock(w, x - 1, y, z));
             return false;
         }
-        case BLOCK_TORCH: {
+        case BLOCK_TORCH: case BLOCK_REDSTONE_TORCH_OFF: case BLOCK_REDSTONE_TORCH_ON: {
             unsigned char d = (data == -1) ? worldData(w, x, y, z) : data;
 
             if (d == 5) { unsigned char below = worldBlock(w, x, y - 1, z);
-                          return isOpaque(below) || isFence(below) || isWall(below) ||
+                          return isTopSolidBlocking(w, x, y - 1, z) || isFence(below) || isWall(below) ||
                                  below == BLOCK_GLASS; }
-            if (d == 1) return isOpaque(worldBlock(w, x - 1, y, z));
-            if (d == 2) return isOpaque(worldBlock(w, x + 1, y, z));
-            if (d == 3) return isOpaque(worldBlock(w, x, y, z - 1));
-            if (d == 4) return isOpaque(worldBlock(w, x, y, z + 1));
+            if (d == 1) return isSolidBlockingCube(worldBlock(w, x - 1, y, z));
+            if (d == 2) return isSolidBlockingCube(worldBlock(w, x + 1, y, z));
+            if (d == 3) return isSolidBlockingCube(worldBlock(w, x, y, z - 1));
+            if (d == 4) return isSolidBlockingCube(worldBlock(w, x, y, z + 1));
             return false;
         }
         case BLOCK_BED: {

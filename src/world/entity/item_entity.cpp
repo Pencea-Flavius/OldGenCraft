@@ -1,5 +1,7 @@
 
+#include "client/achievements.h"
 #include "world/entity/item_entity.h"
+#include "world/level/tile/entity/hopper_tile_entity.h"
 #include "world/level/tile/tile.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
@@ -11,6 +13,9 @@
 #include "util/mth.h"
 #include "client/player/player_state.h"
 #include "world/inventory/inventory.h"
+#include "client/gui/game_hints.h"
+
+extern World g_world;
 
 static const int LIFETIME = 5 * 60 * 20;
 
@@ -71,6 +76,7 @@ void ItemEntity::tick() {
     zd *= friction;
     if (onGround) yd *= -0.5f;
 
+    if (!removed) hopper::announceItem(bb, hopperKey);
     if (throwTime == 0) tryPlayerPickup();
 
     if (throwTime == 0 && !removed && item.isStackable() && (age % 20) == 0)
@@ -90,7 +96,7 @@ void ItemEntity::tryMergeNearby() {
         if (e == this) continue;
         ItemEntity* o = (ItemEntity*)e;
         if (o->throwTime > 0) continue;
-        if (o->item.id != item.id || o->item.data != item.data) continue;
+        if (!o->item.matches(&item)) continue;
         if (o->item.count + item.count > item.getMaxStackSize()) continue;
         float dx = o->x - x, dy = o->y - y, dz = o->z - z;
         if (dx * dx + dy * dy + dz * dz > 0.75f * 0.75f) continue;
@@ -104,6 +110,131 @@ void ItemEntity::tryMergeNearby() {
     }
 }
 
+namespace drops {
+
+struct Waiting { ItemInstance item; float x, y, z; int born; };
+#if defined(PLATFORM_PC)
+static const int QUEUE = 1024;
+#else
+static const int QUEUE = 256;
+#endif
+static Waiting s_q[QUEUE];
+static int s_n = 0;
+static const int KEEP = 8;
+
+static bool rubble(const ItemInstance& it) {
+    if (it.hasTag()) return false;
+    switch (it.id) {
+        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_DIRT: case BLOCK_GRASS: case BLOCK_SAND: case BLOCK_SANDSTONE:
+        case BLOCK_GRAVEL: case BLOCK_NETHERRACK: case BLOCK_END_STONE: case ITEM_SEEDS_WHEAT: case ITEM_SNOWBALL: return true;
+    }
+    return false;
+}
+static int now() { return (int)g_world.time; }
+static float dist2(float ax, float ay, float az, float bx, float by, float bz) {
+    return (ax - bx) * (ax - bx) + (ay - by) * (ay - by) + (az - bz) * (az - bz);
+}
+
+static void pour(ItemInstance& from, ItemInstance& to) {
+    if (!to.isStackable() || !to.matches(&from)) return;
+    int n = to.getMaxStackSize() - to.count;
+    if (n > from.count) n = from.count;
+    if (n > 0) { to.count += n; from.count -= n; }
+}
+static void removeAt(int i) {
+    s_n--;
+    if (i != s_n) s_q[i] = s_q[s_n];
+    s_q[s_n].item.setNull();
+}
+static void queue(ItemInstance item, float x, float y, float z, int age) {
+    const int born = now() - age;
+    for (int i = 0; i < s_n && item.count > 0; i++) {
+        if (dist2(s_q[i].x, s_q[i].y, s_q[i].z, x, y, z) > 8.0f * 8.0f) continue;
+        const int before = item.count;
+        pour(item, s_q[i].item);
+        if (item.count != before && born > s_q[i].born) s_q[i].born = born;
+    }
+    if (item.count <= 0) return;
+    if (s_n == QUEUE) {
+        int out = -1;
+        for (int i = 0; i < s_n; i++)
+            if (rubble(s_q[i].item) && (out < 0 || s_q[i].born < s_q[out].born)) out = i;
+        if (out < 0 && rubble(item)) return;
+        if (out < 0) { out = 0; for (int i = 1; i < s_n; i++) if (s_q[i].born < s_q[out].born) out = i; }
+        removeAt(out);
+    }
+    Waiting& w = s_q[s_n++];
+    w.item = item; w.x = x; w.y = y; w.z = z; w.born = born;
+}
+
+bool take(ItemEntity* e) {
+    const int freeN = Entity::freeDropSlots(), all = Entity::dropPoolSize();
+    if (freeN > all / 2) return false;
+    static EntityList near;
+    g_level.getEntitiesOfType(EntityTypes::IdItemEntity, e->bb.grow(3.0f, 3.0f, 3.0f), near);
+    for (size_t i = 0; i < near.size() && e->item.count > 0; i++) {
+        ItemEntity* o = (ItemEntity*)near[i];
+        if (o == e || o->removed) continue;
+        const int before = e->item.count;
+        pour(e->item, o->item);
+        if (e->item.count != before && e->age < o->age) o->age = e->age;
+    }
+    if (e->item.count > 0) {
+        if (freeN >= KEEP) return false;
+
+        if (!rubble(e->item)) {
+            ItemEntity* out = 0;
+            for (size_t i = 0; i < g_level.entities.size(); i++) {
+                Entity* o = g_level.entities[i];
+                if (o->removed || o->getEntityTypeId() != EntityTypes::IdItemEntity || !rubble(((ItemEntity*)o)->item)) continue;
+                if (!out || ((ItemEntity*)o)->age > out->age) out = (ItemEntity*)o;
+            }
+            if (out) { queue(out->item, out->x, out->y, out->z, out->age); out->remove(); }
+        }
+        queue(e->item, e->x, e->y, e->z, e->age);
+    }
+    delete e;
+    return true;
+}
+
+void settle() {
+    for (int i = 0; i < s_n; ) if (now() - s_q[i].born >= LIFETIME) removeAt(i); else i++;
+    const Entity* p = (const Entity*)g_level.player;
+    while (s_n && Entity::freeDropSlots() > KEEP) {
+        int best = 0;
+        bool bestRubble = true;
+        float bestD = 0;
+        for (int i = 0; i < s_n; i++) {
+            const bool r = rubble(s_q[i].item);
+            const float d = p ? dist2(s_q[i].x, s_q[i].y, s_q[i].z, p->x, p->y, p->z) : 0;
+            if (i && (r != bestRubble ? r : d >= bestD)) continue;
+            best = i; bestRubble = r; bestD = d;
+        }
+        const Waiting w = s_q[best];
+        removeAt(best);
+        ItemEntity* e = new ItemEntity(&g_level, w.x, w.y, w.z, w.item);
+        e->age = now() - w.born;
+        e->throwTime = 10;
+        g_level.addEntity(e);
+    }
+}
+
+static bool in(const Waiting& w, int cx, int cz) { return (Mth::floor(w.x) >> 4) == cx && (Mth::floor(w.z) >> 4) == cz; }
+int  waiting() { return s_n; }
+bool anyIn(int cx, int cz) { for (int i = 0; i < s_n; i++) if (in(s_q[i], cx, cz)) return true; return false; }
+void saveChunk(int cx, int cz, void (*put)(CompoundTag*, void*), void* arg) {
+    for (int i = 0; i < s_n; i++) {
+        if (!in(s_q[i], cx, cz)) continue;
+        ItemEntity e(&g_level, s_q[i].x, s_q[i].y, s_q[i].z, s_q[i].item);
+        e.age = now() - s_q[i].born;
+        CompoundTag* t = new CompoundTag();
+        if (e.save(t)) put(t, arg); else delete t;
+    }
+}
+void dropChunk(int cx, int cz) { for (int i = 0; i < s_n; ) if (in(s_q[i], cx, cz)) removeAt(i); else i++; }
+void clear() { while (s_n) removeAt(s_n - 1); }
+}
+
 class TakeAnimationEntity : public ItemEntity {
     int life;
     float startX, startY, startZ;
@@ -111,9 +242,9 @@ public:
     TakeAnimationEntity(Level* level, ItemEntity* srcItem)
         : ItemEntity(level) {
         item = srcItem->item;
-        x = xo = xOld = srcItem->x;
-        y = yo = yOld = srcItem->y;
-        z = zo = zOld = srcItem->z;
+
+        setPos(srcItem->x, srcItem->y, srcItem->z);
+        xo = xOld = x; yo = yOld = y; zo = zOld = z;
         startX = x;
         startY = y;
         startZ = z;
@@ -128,7 +259,7 @@ public:
         xo = x; yo = y; zo = z;
 
         life++;
-        if (life >= 3) {
+        if (life > 3) {
             remove();
             return;
         }
@@ -141,9 +272,9 @@ public:
         float time = (float)life / 3.0f;
         time = time * time;
 
-        x = startX + (g_level.player->x - startX) * time;
-        y = startY + ((g_level.player->y - 0.5f) - startY) * time;
-        z = startZ + (g_level.player->z - startZ) * time;
+        setPos(startX + (g_level.player->x - startX) * time,
+               startY + ((g_level.player->y - 0.5f) - startY) * time,
+               startZ + (g_level.player->z - startZ) * time);
         age++;
     }
 
@@ -160,29 +291,44 @@ void ItemEntity::tryPlayerPickup() {
         z >= g_level.player->z - r && z <= g_level.player->z + r &&
         y >= feet && y <= feet + PLAYER_H) {
 
-        if (!g_level.player->inventory->isCreative()) {
-            ItemInstance stack(item);
-            if (!g_level.player->inventory->add(stack)) return;
-            g_level.player->inventory->ensureHotbar(item.id, item.data);
-        }
+        Inventory* inv = g_level.player->inventory;
+        ItemInstance stack(item);
+        const int before = stack.count;
+        bool taken = inv->add(stack) || stack.count < before;
 
+        if (!taken && inv->isCreative()) { stack.count = 0; taken = true; }
+        if (!taken) return;
+        {
+            int anyAux = 0, thisAux = 0;
+            for (int k = 0; k < inv->getContainerSize(); ++k) {
+                const ItemInstance* it = inv->getItem(k);
+                if (!it || it->isNull() || it->id != item.id) continue;
+                anyAux += it->count;
+                if (it->data == item.data) thisAux += it->count;
+            }
+            hintsOnTake(item.id, item.data, anyAux, thisAux);
+        }
+        achievementsOnPickup(item.id, item.data);
         level->playSound(this, "random.pop", 0.3f,
                          ((sharedRandom.nextFloat() - sharedRandom.nextFloat()) * 0.7f + 1.0f) * 2.0f);
         level->addEntity(new TakeAnimationEntity(level, this));
-        remove();
+        item.count = stack.count;
+        if (item.count <= 0) remove();
     }
 }
 
-bool ItemEntity::hurt(Entity* , int damage) {
+bool ItemEntity::hurt(const DamageSource& source, int damage) {
+
+    if (item.id == ITEM_NETHER_STAR && (source.msg == DamageSource::Explosion || source.msg == DamageSource::ControlledExplosion)) return false;
     markHurt();
     health -= damage;
     if (health <= 0) remove();
     return false;
 }
 
-void ItemEntity::burn(int dmg) { hurt(0, dmg); }
+void ItemEntity::burn(int dmg) { hurt(DamageSource::inFire, dmg); }
 
-bool ItemEntity::checkInTile(float px, float py, float pz) {
+bool Entity::checkInTile(float px, float py, float pz) {
     int xTile = Mth::floor(px);
     int yTile = Mth::floor(py);
     int zTile = Mth::floor(pz);
@@ -223,24 +369,18 @@ void ItemEntity::addAdditonalSaveData(CompoundTag* tag) {
     tag->putShort("Health", (short)(health & 0xff));
     tag->putShort("Age", (short)age);
     CompoundTag* it = new CompoundTag();
-    it->putShort("id", (short)item.id);
-    it->putByte("Count", (char)item.count);
-    it->putShort("Damage", (short)item.data);
+    item.save(it);
     tag->put("Item", it);
 }
 
 void ItemEntity::readAdditionalSaveData(CompoundTag* tag) {
     health = tag->getShort("Health") & 0xff;
     age    = tag->getShort("Age");
-    if (CompoundTag* it = tag->getCompound("Item")) {
-        item.id    = it->getShort("id");
-        item.count = (unsigned char)it->getByte("Count");
-        item.data  = it->getShort("Damage");
-    }
+    if (CompoundTag* it = tag->getCompound("Item")) item.load(it);
 }
 
 bool ItemEntity::isItemEntity()        { return true; }
 
-bool ItemEntity::isInWater()           { return level->isInWater(this, bb); }
+bool ItemEntity::updateInWaterState() { return level->isInWater(this, bb); }
 int  ItemEntity::getEntityTypeId() const { return EntityTypes::IdItemEntity; }
 int  ItemEntity::getLifeTime() const   { return lifeTime; }

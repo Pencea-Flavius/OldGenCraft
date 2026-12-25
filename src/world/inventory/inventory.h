@@ -4,11 +4,12 @@
 #include "world/inventory/filling_container.h"
 
 class Entity;
+class Player;
 
 class Inventory : public FillingContainer {
 public:
-    static const int HOTBAR   = 8;
-
+    static const int HOTBAR   = 9;
+    static const int POP_TIME_DURATION = 5;
     static const int SURVIVAL_SLOTS = 36;
 
     explicit Inventory(bool creative);
@@ -27,24 +28,10 @@ public:
 
     int           getAttackDamage(Entity* target);
 
-    void          ensureHotbar(short id, short data);
+    void          tick(Player* owner);
+
     void          selectSlot(int slot) { selected = slot; }
     ItemInstance* getSelected() { return getLinked(selected); }
-
-    int  getLinkedSlotForItem(int invSlot) const;
-
-    int  survivalAddItem(int gridIndex);
-
-    int  getLinkedSlotForItemAndAux(short id, short aux) const;
-
-    int  creativeAddItem(short id, short count, short aux);
-
-    int  classicSurvivalAddItem(int gridIndex);
-    int  classicCreativeAddItem(short id, short count, short aux);
-
-    int  ownableGridSlot(int h);
-
-    int gridSize() const { return SURVIVAL_SLOTS; }
 
     int           firstGridSlot() const { return numLinkedSlots; }
     ItemInstance* gridItem(int gridIndex) { return getItem(gridIndex + numLinkedSlots); }

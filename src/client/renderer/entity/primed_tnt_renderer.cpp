@@ -1,14 +1,11 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/primed_tnt_renderer.h"
 #include "world/entity/primed_tnt.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "util/mth.h"
-#include <pspgu.h>
-#include <pspgum.h>
-#include <pspkernel.h>
 
 extern World g_world;
 extern bool g_haveTerrain;
@@ -34,10 +31,9 @@ void PrimedTntRenderer::render(Entity* entity, float x, float y, float z, float 
     }
     if (s_meshCount <= 0) return;
 
-    int br = lightRawAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
-    unsigned int brCol = brightColorFloored(br, ENTITY_LIGHT_FLOOR);
+    unsigned int brCol = lightColorAt(&g_world, Mth::floor(x), Mth::floor(y), Mth::floor(z));
 
-    ChunkVertex* mesh = (ChunkVertex*)guFrameAlloc(s_meshCount * sizeof(ChunkVertex));
+    ChunkVertex* mesh = (ChunkVertex*)g_renderer.FrameAlloc(s_meshCount * sizeof(ChunkVertex));
     if (!mesh) return;
     for (int i = 0; i < s_meshCount; i++) {
         mesh[i] = s_mesh[i];
@@ -55,36 +51,34 @@ void PrimedTntRenderer::render(Entity* entity, float x, float y, float z, float 
         s = 1.0f + g * 0.3f;
     }
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
 
-    ScePspFVector3 tr = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
-    sceGumTranslate(&tr);
-    ScePspFVector3 sc = { s, s, s };
-    sceGumScale(&sc);
-    ScePspFVector3 c = { -0.5f, -150.5f, -0.5f };
-    sceGumTranslate(&c);
+    RenderVec3 tr = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ };
+    g_renderer.MatrixTranslateV(&tr);
+    RenderVec3 sc = { s, s, s };
+    g_renderer.MatrixScaleV(&sc);
+    RenderVec3 c = { -0.5f, -150.5f, -0.5f };
+    g_renderer.MatrixTranslateV(&c);
 
     textureBind(&g_terrain);
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    s_meshCount, 0, mesh);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, s_meshCount, mesh, Renderer::VERTEX_TYPE_PCT);
 
     if (((tnt->life / 5) & 1) == 0) {
         float br = (1.0f - lifeF / 100.0f) * 0.8f;
         if (br < 0) br = 0;
         if (br > 0.8f) br = 0.8f;
         unsigned int col = ((unsigned int)(br * 255.0f) << 24) | 0x00FFFFFFu;
-        sceGuDisable(GU_TEXTURE_2D);
-        sceGuColor(col);
+        g_renderer.StateSetTextureEnable(false);
+        g_renderer.StateSetColour(col);
 
     int ovCount = s_meshCount < 36 ? s_meshCount : 36;
-    void* ov = guFrameCopy(s_overlay, ovCount * sizeof(PosVertex));
-        if (ov) sceGumDrawArray(GU_TRIANGLES, GU_VERTEX_32BITF | GU_TRANSFORM_3D, ovCount, 0, ov);
-        sceGuColor(0xFFFFFFFFu);
-        sceGuEnable(GU_TEXTURE_2D);
+    void* ov = g_renderer.FrameCopy(s_overlay, ovCount * sizeof(PosVertex));
+        if (ov) g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, ovCount, ov, Renderer::VERTEX_TYPE_P);
+        g_renderer.StateSetColour(0xFFFFFFFFu);
+        g_renderer.StateSetTextureEnable(true);
     }
 
-    sceGumPopMatrix();
+    g_renderer.MatrixPop();
 }

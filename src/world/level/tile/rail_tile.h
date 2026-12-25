@@ -31,6 +31,6 @@ static inline void exits(int dir, int out[2][3]) {
 
 void railUpdateDir(World* w, int x, int y, int z, bool first);
 
-bool railSupportOk(World* w, int x, int y, int z);
+int railCountPotentialConnections(World* w, int x, int y, int z);
 
 #endif

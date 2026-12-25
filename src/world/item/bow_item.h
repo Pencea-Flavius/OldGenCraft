@@ -11,6 +11,8 @@ public:
     }
     virtual bool isHandEquipped() const { return true; }
     virtual int  getIcon(short data) const { return 5 + 1 * 16; }
+    virtual int  getEnchantmentValue() const { return 1; }
+    virtual bool isBow() const { return true; }
 
     virtual void use(ItemInstance* item, Player* player, World* world);
     virtual int  getMaxUseDuration() const { return 72000; }

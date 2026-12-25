@@ -11,6 +11,7 @@
 #include "nbt/double_tag.h"
 #include "nbt/string_tag.h"
 #include "nbt/list_tag.h"
+#include "nbt/byte_array_tag.h"
 #include <map>
 #include <vector>
 
@@ -52,6 +53,14 @@ public:
     void putBoolean(const std::string& n, bool v)     { putByte(n, v ? 1 : 0); }
     void putCompound(const std::string& n, CompoundTag* v) { if (v) replace(n, v->setName(n)); }
 
+    void putByteArray(const std::string& n, const void* bytes, int len) {
+        TagMemoryChunk c;
+        c.len  = len > 0 ? len : 0;
+        c.data = c.len ? new char[c.len] : 0;
+        if (c.len) memcpy(c.data, bytes, c.len);
+        replace(n, new ByteArrayTag(n, c));
+    }
+
     bool contains(const std::string& n) const { return tags.find(n) != tags.end(); }
     bool contains(const std::string& n, int type) const {
         Tag* t = get(n); return t && t->getId() == type;
@@ -66,9 +75,14 @@ public:
     int   getInt(const std::string& n) const   { return contains(n, TAG_Int)   ? ((IntTag*)  get(n))->data  : 0; }
     long long getLong(const std::string& n) const { return contains(n, TAG_Long) ? ((LongTag*)get(n))->data : 0; }
     float getFloat(const std::string& n) const { return contains(n, TAG_Float) ? ((FloatTag*)get(n))->data  : 0.0f; }
+    double getDouble(const std::string& n) const { return contains(n, TAG_Double) ? ((DoubleTag*)get(n))->data : 0.0; }
     bool  getBoolean(const std::string& n) const { return getByte(n) != 0; }
     std::string getString(const std::string& n) const {
         return contains(n, TAG_String) ? ((StringTag*)get(n))->data : std::string();
+    }
+
+    TagMemoryChunk getByteArray(const std::string& n) const {
+        return contains(n, TAG_Byte_Array) ? ((ByteArrayTag*)get(n))->data : TagMemoryChunk();
     }
     CompoundTag* getCompound(const std::string& n) const {
         return contains(n, TAG_Compound) ? (CompoundTag*)get(n) : NULL;

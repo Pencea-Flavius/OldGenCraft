@@ -4,7 +4,7 @@
 
 #include "world/level/world.h"
 
-#define SAMPLES_PER_CHUNK 20
+#define SAMPLES_PER_CHUNK 40
 
 typedef char assert_pow2_dims[((CHUNK_SX & (CHUNK_SX - 1)) == 0 &&
                                (CHUNK_SZ & (CHUNK_SZ - 1)) == 0 &&

@@ -6,6 +6,7 @@
 #include <climits>
 #include <string>
 #include <vector>
+#include "util/endian.h"
 
 class IDataOutput {
 public:
@@ -38,24 +39,24 @@ public:
 class BytesDataOutput : public IDataOutput {
 public:
     virtual void writeString(const std::string& v);
-    virtual void writeFloat(float v)        { writeBytes(&v, 4); }
-    virtual void writeDouble(double v)      { writeBytes(&v, 8); }
+    virtual void writeFloat(float v)        { leFix(v); writeBytes(&v, 4); }
+    virtual void writeDouble(double v)      { leFix(v); writeBytes(&v, 8); }
     virtual void writeByte(char v)          { writeBytes(&v, 1); }
-    virtual void writeShort(short v)        { writeBytes(&v, 2); }
-    virtual void writeInt(int v)            { writeBytes(&v, 4); }
-    virtual void writeLongLong(long long v) { writeBytes(&v, 8); }
+    virtual void writeShort(short v)        { leFix(v); writeBytes(&v, 2); }
+    virtual void writeInt(int v)            { leFix(v); writeBytes(&v, 4); }
+    virtual void writeLongLong(long long v) { leFix(v); writeBytes(&v, 8); }
     virtual void writeBytes(const void* data, int bytes) = 0;
 };
 
 class BytesDataInput : public IDataInput {
 public:
     virtual std::string readString();
-    virtual float     readFloat()    { float o;     readBytes(&o, 4); return o; }
-    virtual double    readDouble()   { double o;    readBytes(&o, 8); return o; }
+    virtual float     readFloat()    { float o;     readBytes(&o, 4); leFix(o); return o; }
+    virtual double    readDouble()   { double o;    readBytes(&o, 8); leFix(o); return o; }
     virtual char      readByte()     { char o;      readBytes(&o, 1); return o; }
-    virtual short     readShort()    { short o;     readBytes(&o, 2); return o; }
-    virtual int       readInt()      { int o;       readBytes(&o, 4); return o; }
-    virtual long long readLongLong() { long long o; readBytes(&o, 8); return o; }
+    virtual short     readShort()    { short o;     readBytes(&o, 2); leFix(o); return o; }
+    virtual int       readInt()      { int o;       readBytes(&o, 4); leFix(o); return o; }
+    virtual long long readLongLong() { long long o; readBytes(&o, 8); leFix(o); return o; }
     virtual void      readBytes(void* data, int bytes) = 0;
 protected:
     static const int MAX_STRING_LENGTH = SHRT_MAX;

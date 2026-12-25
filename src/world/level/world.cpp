@@ -1,11 +1,16 @@
 
+#include "world/level/storage/chunk_entities.h"
+#include "world/level/levelgen/tutorial_rules.h"
+#include "world/level/levelgen/gen_features.h"
+#include "world/level/dimension.h"
 #include "world/level/world.h"
+#include "world/level/weather.h"
 #include "world/level/storage/chunk_storage.h"
 #include "world/level/chunk/chunk_cache.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
-#include "world/level/levelgen/PerlinNoise.h"
-#include "world/level/levelgen/mcpegen.h"
+#include "world/level/levelgen/world_gen.h"
+#include "util/prof.h"
 #include "world/level/levelgen/Random.h"
 
 #include <stdlib.h>
@@ -17,12 +22,12 @@
 #include <time.h>
 #endif
 #include <math.h>
-#include <pspkernel.h>
 
 static int g_meshBuildCursor = 0;
-static long g_worldSeed = 0;
+static long long g_worldSeed = 0;
 
-long worldSeed(void) { return g_worldSeed; }
+long long worldSeed(void) { return g_worldSeed; }
+void worldSetSeed(long long seed) { g_worldSeed = seed; }
 
 int g_skyDarken = 0;
 
@@ -36,39 +41,24 @@ float worldTimeOfDay(long dayTime, float a) {
     return tdo + (td - tdo) / 3.0f;
 }
 
-static int calcSkyDarken(long dayTime) {
-    float td = worldTimeOfDay(dayTime, 1.0f);
+static int calcSkyDarken(const World* w) {
+
+    if (dimHasCeiling()) { g_skyDarkenF = 0.0f; return 0; }
+    float td = worldTimeOfDay(w->dayTime, 1.0f);
     float br = 1.0f - (cosf(td * 2.0f * 3.14159265f) * 2.0f + 0.5f);
     if (br < 0.0f) br = 0.0f;
+    if (br > 1.0f) br = 1.0f;
+    float lit = 1.0f - br;
+    lit *= 1.0f - weatherRainLevel(w, 1) * 5.0f / 16.0f;
+    lit *= 1.0f - weatherThunderLevel(w, 1) * 5.0f / 16.0f;
+    br = 1.0f - lit;
     if (br > 0.80f) br = 0.80f;
+    g_skyDarkenF = br * 11.0f;
     return (int)(br * 11.0f);
 }
 
-static const long MIDDLE_OF_NIGHT_TIME = 12000;
-static bool g_nightMode = false;
-void worldSetNightMode(World* w, bool night) { (void)w; g_nightMode = night; }
-
-bool worldNightModeTick(World* w) {
-    if (!g_nightMode) return false;
-    long curTime = w->dayTime;
-    if (curTime % TICKS_PER_DAY != MIDDLE_OF_NIGHT_TIME) {
-        if (curTime % TICKS_PER_DAY < MIDDLE_OF_NIGHT_TIME && (curTime + 20) % TICKS_PER_DAY > MIDDLE_OF_NIGHT_TIME)
-            curTime = MIDDLE_OF_NIGHT_TIME;
-        else
-            curTime += 20;
-        w->dayTime = curTime % TICKS_PER_DAY;
-    }
-    return true;
-}
-
 void worldUpdateSkyDarken(World* w) {
-    int nd = calcSkyDarken(w->dayTime);
-    if (nd == g_skyDarken) return;
-    g_skyDarken = nd;
-    for (int ci = 0; ci < WORLD_CHUNKS_X * WORLD_CHUNKS_Z; ci++)
-        for (int si = 0; si < N_SECTIONS; si++)
-            if (w->chunks[ci].sec[si].skyLit)
-                w->chunks[ci].sec[si].dirty = true;
+    g_skyDarken = calcSkyDarken(w);
 }
 
 volatile int g_terrainProgress = 0;
@@ -76,45 +66,55 @@ volatile bool g_terrainThreadDone = false;
 
 bool worldAllocArrays(World* w) {
 
-    worldSetWindow(w, WORLD_SLOT_BITS);
+    worldSetWindow(w, g_windowBits);
     memset(w->chunks, 0, sizeof(w->chunks));
 
     chunkStorageShutdown();
+
+    worldGenWritesReset();
+    censusReset();
 
     memset(w->slots, 0, sizeof(w->slots));
     worldSlotsReset(w);
 
     blockAlloc(w);
 
-    w->dataCol = (unsigned char**)calloc((size_t)WORLD_W * WORLD_D, sizeof(unsigned char*));
+    w->cols = w->slotN * w->slotN * 256;
+    w->dataCol = (unsigned char**)calloc((size_t)w->cols, sizeof(unsigned char*));
     w->dataPages = 0;
 
     bool lightOk = lightAlloc(w);
-    w->heightmap = (unsigned char*)malloc((size_t)WORLD_W * WORLD_D);
-    if (!w->dataCol || !lightOk || !w->heightmap) {
+    w->heightmap = (unsigned char*)malloc((size_t)w->cols);
+    w->rainHeight = (unsigned char*)malloc((size_t)w->cols);
+    if (!w->dataCol || !lightOk || !w->heightmap || !w->rainHeight) {
 
         worldFree(w);
         return false;
     }
-    memset(w->heightmap, 0, (size_t)WORLD_W * WORLD_D);
+    memset(w->heightmap, 0, (size_t)w->cols);
+    memset(w->rainHeight, 255, (size_t)w->cols);
 
     w->time = 0;
     w->dayTime = 0;
+    w->rainTime = w->thunderTime = 0;
+    w->raining = w->thundering = false;
+    w->oRainLevel = w->rainLevel = w->oThunderLevel = w->thunderLevel = 0.0f;
+    w->lightningTime = w->lightningBoltTime = 0;
     g_skyDarken = 0;
-
-    g_nightMode = false;
+    g_skyDarkenF = 0.0f;
     w->tickNextTickList.clear();
     w->tickSet.clear();
+    w->tickC = 0;
     w->lightQueue.clear();
     lightQueuesReserve(w);
-    w->preservedTileEntities.clear();
     w->lightReady = false;
     chunkInitBrightRamp();
     g_meshBuildCursor = 0;
+    g_seaColumn = 0;
     return true;
 }
 
-bool worldInitTerrain(World* w, long seed, int worldType) {
+bool worldInitTerrain(World* w, long long seed, int worldType) {
     g_terrainProgress = 0;
     g_terrainThreadDone = false;
     if (!worldAllocArrays(w)) return false;
@@ -124,16 +124,13 @@ bool worldInitTerrain(World* w, long seed, int worldType) {
     clock_t t0 = clock();
 #endif
 
-    levelSourceFor(worldType).buildTerrain(w, seed);
+    { ProfScope p(PROF_LGEN); levelSourceFor(worldType).buildTerrain(w, seed); }
 
     g_terrainProgress = 60;
-    worldInitLight(w);
+    { ProfScope p(PROF_LLIGHT); worldInitLightAfterPipeline(w); }
     g_terrainProgress = 90;
 
     w->lightReady = true;
-
-    worldPlaceMushrooms(w);
-    worldPlaceFlowers(w);
 
     g_terrainProgress = 100;
 #if WORLDGEN_PROFILE
@@ -152,6 +149,7 @@ int worldBuildMeshesStep(World* w, int maxChunks) {
     const float pz = g_level.player ? g_level.player->z : 0.0f;
     const int total = w->slotN * w->slotN;
 
+    ProfScope prof(PROF_LMESH);
     int budget = maxChunks;
     while (g_meshBuildCursor < total && budget-- > 0) {
         LevelChunk* lc = &w->slots[g_meshBuildCursor];
@@ -213,7 +211,7 @@ void worldValidateSpawn(World* w, int* x, int* y, int* z) {
 
     spawnSearchArea(w, *x, *z);
     const int cx0 = *x >> 4, cz0 = *z >> 4;
-    Random random(g_worldSeed);
+    Random random((long)g_worldSeed);
     int xs = *x, zs = *z;
     int guard = 0;
     while (!isValidSpawn(w, xs, zs) && guard++ < 10000) {
@@ -234,10 +232,18 @@ void worldValidateSpawn(World* w, int* x, int* y, int* z) {
 }
 
 void worldFindSpawn(World* w, int* outX, int* outZ, int* outFeetY) {
-    Random random(g_worldSeed);
 
-    int wox, woz; worldWindowOrigin(w, &wox, &woz);
-    int xSpawn = wox + w->slotN * 8, zSpawn = woz + w->slotN * 8;
+    if (tutorial::active()) {
+        int x, y, z;
+        tutorial::spawn(&x, &y, &z);
+        spawnSearchArea(w, x, z);
+        int feet = gen::genTopSolidBlock(w, x, z);
+        *outX = x; *outZ = z; *outFeetY = feet > 0 ? feet : y;
+        return;
+    }
+    Random random((long)g_worldSeed);
+
+    int xSpawn = 0, zSpawn = 0;
 
     spawnSearchArea(w, xSpawn, zSpawn);
     const int cx0 = xSpawn >> 4, cz0 = zSpawn >> 4;
@@ -269,20 +275,25 @@ void worldFree(World* w) {
 
     worldGenWorkerStop();
     worldGenFree();
-    for (int i = 0; i < WORLD_CHUNKS_X * WORLD_CHUNKS_Z; i++)
+    for (int i = 0; i < WORLD_CHUNKS_X * WORLD_CHUNKS_Z; i++) {
         chunkFreeMesh(&w->chunks[i]);
+
+        free(w->slots[i].pendingTail);
+        w->slots[i].pendingTail = 0; w->slots[i].pendingTailLen = 0; w->slots[i].hadTail = false;
+    }
     blockFree(w);
     if (w->dataCol) {
 
-        for (int i = 0; i < WORLD_W * WORLD_D; i++)
+        for (int i = 0; i < w->cols; i++)
             if (w->dataCol[i]) free(w->dataCol[i]);
         free(w->dataCol); w->dataCol = 0; w->dataPages = 0;
     }
     lightFree(w);
     if (w->heightmap) { free(w->heightmap); w->heightmap = 0; }
+    if (w->rainHeight) { free(w->rainHeight); w->rainHeight = 0; }
     w->tickNextTickList.clear();
     w->tickSet.clear();
+    w->tickC = 0;
     w->lightQueue.clear();
 
-    w->preservedTileEntities.clear();
 }

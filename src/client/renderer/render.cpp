@@ -1,13 +1,26 @@
+#if defined(PLATFORM_GC)
+#include "platform/gc/gc.h"
+#endif
+#include "render/render_manager.h"
+#include "client/texture_pack.h"
+#include "platform/sys.h"
+#include "client/gui/screens/abstract_container_screen.h"
+#include "world/level/storage/worldlist.h"
+#include "world/level/levelgen/world_gen.h"
+#include "world/level/dimension.h"
+#include "client/gui/screens/lce/lce_screen.h"
+#include "world/level/weather.h"
+#include "client/renderer/weather_render.h"
 #include "client/skin/skin_pack.h"
 #include "client/renderer/render.h"
 #include "platform/dcache.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
+#include "world/item/armor_item.h"
 #include "client/player/player.h"
 #include "client/renderer/level/near_patch.h"
 #include "client/gamemode/gamemode.h"
 
-#include "gpu/gu.h"
 #include "gpu/texture.h"
 #include "gpu/font.h"
 #include "gpu/sprite.h"
@@ -24,22 +37,19 @@
 #include "client/renderer/entity/player_model.h"
 #include "client/renderer/particle.h"
 #include "world/level/storage/level_storage.h"
+#include "world/level/tile/portal_tile.h"
+#include "world/item/map_item.h"
 #include "world/entity/tripod_camera.h"
 #include "util/prof.h"
 #include "platform/time.h"
 #include <cstring>
 
 #include <stdio.h>
-#include <pspctrl.h>
+#include "platform/input.h"
 #include <cmath>
 #include <malloc.h>
 #include "world/level/levelgen/Random.h"
 #include <cstdlib>
-#include <pspgu.h>
-#include <pspgum.h>
-#include <pspkernel.h>
-#include <pspdisplay.h>
-#include <psputils.h>
 
 extern World g_world;
 extern Level g_level;
@@ -59,8 +69,17 @@ static const float DEG2RAD = 3.14159265f / 180.0f;
 
 #include "client/renderer/water_anim.h"
 #include "client/gui/gen_screen.h"
+#include "client/gui/screens/screen.h"
 #include "client/gui/hud.h"
-#include "client/gui/inventory_ui.h"
+#include "world/level/levelgen/tutorial_rules.h"
+#include "world/level/levelgen/bonus_chest_feature.h"
+#include "world/level/game_options.h"
+
+static WorldList* s_optionsList = 0;
+static int s_optionsIndex = -1;
+static void persistGameOptions(int hostOptions, int gameRules) {
+    if (s_optionsList) worldListSetOptions(s_optionsList, s_optionsIndex, hostOptions, gameRules);
+}
 
 Texture g_terrain;
 bool    g_haveTerrain = false;
@@ -68,6 +87,21 @@ bool    g_haveTerrain = false;
 static volatile bool g_loadedFromDisk = false;
 
 static volatile int g_genPhase = 0;
+
+static bool s_worldIsNew = true;
+
+static const char* hopTitle(int to, int from) {
+    if (to == DIM_NETHER)   return "Entering The Nether";
+    if (from == DIM_NETHER) return "Leaving The Nether";
+    if (to == DIM_END)      return "Entering The END";
+    return "Leaving The END";
+}
+static const char* hopTitle() { return hopTitle(g_dimension, g_dimHopFrom); }
+static const char* saveTitle() {
+    if (g_dimHopTarget != DIM_NO_HOP) return hopTitle(g_dimHopTarget, g_dimension);
+    extern bool g_saveIsAuto;
+    return g_saveIsAuto ? "Preparing to Autosave Level" : "Preparing to Save Level";
+}
 Texture g_guiBlocks;
 bool    g_haveGuiBlocks = false;
 
@@ -76,14 +110,23 @@ bool    g_haveClouds = false;
 Texture g_sun;
 bool    g_haveSun = false;
 Texture g_moon;
+Texture g_tunnel;
+bool    g_haveTunnel = false;
 bool    g_haveMoon = false;
+Texture g_rainTex, g_snowTex;
+bool    g_haveRain = false, g_haveSnow = false;
 Texture g_particlesTex;
 bool    g_haveParticles = false;
+Texture g_explosionTex;
+bool    g_haveExplosion = false;
+Texture g_xpOrbTex;
+bool    g_haveXpOrb = false;
 
 extern int g_cloudTicks;
 
 int g_animateTextures = 1;
 int g_hideGui = 0;
+int g_displayHand = 1;
 
 static bool loadTexMip(Texture* out, int level, const char* rel) {
     return textureLoadMipLevel(out, level, assetPath(rel)) || textureLoadMipLevel(out, level, rel);
@@ -102,6 +145,8 @@ static bool loadTexVram(Texture* out, const char* rel, int psm) {
 }
 
 float g_camX = 0.0f, g_camY = 0.0f, g_camZ = 0.0f;
+float g_worldFov = 70.0f;
+float g_fovOverride = 0;
 float g_nearZPlane = 0.25f;
 
 enum WorldGenStage { GS_IDLE, GS_SHOW, GS_TERRAIN, GS_TERRAIN_WAIT, GS_MESHING };
@@ -189,9 +234,53 @@ static float skySunIntensity(float alpha, float yawDeg, float pitchDeg, float mi
 }
 
 float g_camYawNow = 0.0f;
-static float g_camPitchNow = 0.0f;
+float g_camPitchNow = 0.0f;
+
+static unsigned int weatherDesaturate(unsigned int c, float level, float amount, float lumaScale) {
+    if (level <= 0.0f) return c;
+    float r = (c & 0xFF) / 255.0f, g = ((c >> 8) & 0xFF) / 255.0f, b = ((c >> 16) & 0xFF) / 255.0f;
+    float mid = (r * 0.30f + g * 0.59f + b * 0.11f) * lumaScale;
+    float ba = 1.0f - level * amount;
+    r = r * ba + mid * (1 - ba);
+    g = g * ba + mid * (1 - ba);
+    b = b * ba + mid * (1 - ba);
+    return (c & 0xFF000000u) | ((unsigned int)(b * 255.0f) << 16) | ((unsigned int)(g * 255.0f) << 8)
+                             | (unsigned int)(r * 255.0f);
+}
+
+static unsigned int weatherFlash(unsigned int c, float f) {
+    if (f <= 0.0f) return c;
+    float r = (c & 0xFF) / 255.0f, g = ((c >> 8) & 0xFF) / 255.0f, b = ((c >> 16) & 0xFF) / 255.0f;
+    r = r * (1 - f) + 0.8f * f;
+    g = g * (1 - f) + 0.8f * f;
+    b = b * (1 - f) + 1.0f * f;
+    return (c & 0xFF000000u) | ((unsigned int)(b * 255.0f) << 16) | ((unsigned int)(g * 255.0f) << 8)
+                             | (unsigned int)(r * 255.0f);
+}
+
+static void depthDarken() {
+    float yy = g_camY * activeLevelSource().clearColorScale();
+    if (yy < 1.0f) {
+        if (yy < 0.0f) yy = 0.0f;
+        yy = yy * yy;
+        g_skyColorNow = scaleABGR(g_skyColorNow, yy, yy, yy);
+        g_skyDomeColorNow = scaleABGR(g_skyDomeColorNow, yy, yy, yy);
+    }
+}
 
 static void updateDayColors(float alpha) {
+
+    if (!dimIsNatural()) {
+        const unsigned int NETHER_FOG = 0xFF080833u;
+        const unsigned int END_FOG = 0xFF000000u
+            | ((unsigned int)(0xa0 / 255.0f * 0.15f * 255.0f) << 16)
+            | ((unsigned int)(0x80 / 255.0f * 0.15f * 255.0f) << 8)
+            |  (unsigned int)(0xa0 / 255.0f * 0.15f * 255.0f);
+        g_skyDomeColorNow = g_skyColorNow = g_cloudColorNow = dimIsEnd() ? END_FOG : NETHER_FOG;
+        depthDarken();
+        g_voidColorNow = g_skyColorNow;
+        return;
+    }
     float td = worldTimeOfDay(g_world.dayTime, alpha);
     float c = cosf(td * 2.0f * 3.14159265f);
 
@@ -225,16 +314,29 @@ static void updateDayColors(float alpha) {
     }
 
     {
-
-        float yy = g_camY * activeLevelSource().clearColorScale();
-        if (yy < 1.0f) {
-            if (yy < 0.0f) yy = 0.0f;
-            yy = yy * yy;
-            g_skyColorNow = scaleABGR(g_skyColorNow, yy, yy, yy);
-
-            g_skyDomeColorNow = scaleABGR(g_skyDomeColorNow, yy, yy, yy);
-
+        float rain = weatherRainLevel(&g_world, alpha);
+        float thunder = weatherThunderLevel(&g_world, alpha);
+        float flash = 0.0f;
+        if (g_world.lightningBoltTime > 0) {
+            flash = g_world.lightningBoltTime - alpha;
+            if (flash > 1.0f) flash = 1.0f;
+            flash *= 0.45f;
         }
+        g_skyDomeColorNow = weatherFlash(weatherDesaturate(weatherDesaturate(
+            g_skyDomeColorNow, rain, 0.75f, 0.6f), thunder, 0.75f, 0.2f), flash);
+        g_skyColorNow = weatherFlash(weatherDesaturate(weatherDesaturate(
+            g_skyColorNow, rain, 0.75f, 0.6f), thunder, 0.75f, 0.2f), flash);
+        if (rain > 0.0f)
+            g_skyColorNow = scaleABGR(g_skyColorNow, 1 - rain * 0.5f, 1 - rain * 0.5f, 1 - rain * 0.4f);
+        if (thunder > 0.0f)
+            g_skyColorNow = scaleABGR(g_skyColorNow, 1 - thunder * 0.5f, 1 - thunder * 0.5f, 1 - thunder * 0.5f);
+        g_cloudColorNow = weatherDesaturate(weatherDesaturate(
+            g_cloudColorNow, rain, 0.95f, 0.6f), thunder, 0.95f, 0.2f);
+    }
+
+    {
+
+        depthDarken();
     }
 
     {
@@ -281,26 +383,23 @@ static void renderSunOrMoon(float alpha, bool isSun, float px, float py, float p
         size = 20.0f;
     }
 
-    SkyVertex* q = (SkyVertex*)guFrameAlloc(6 * sizeof(SkyVertex));
+    SkyVertex* q = (SkyVertex*)g_renderer.FrameAlloc(6 * sizeof(SkyVertex));
     if (!q) return;
 
-    const int ditherPrev = guDitherWanted();
-    guSetDither(0);
-
     textureBind(tex);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xFFFFFFFF, 0xFFFFFFFF);
-    sceGuDisable(GU_ALPHA_TEST);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_TRUE);
-    sceGuDisable(GU_FOG);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_FIX, Renderer::BLEND_FIX, 0xFFFFFFFF, 0xFFFFFFFF);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetFogEnable(false);
 
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 c = { px, py, pz };
-    sceGumTranslate(&c);
-    sceGumRotateX(deg * (3.14159265f / 180.0f));
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 c = { px, py, pz };
+    g_renderer.MatrixTranslateV(&c);
+    g_renderer.MatrixRotateX(deg * (3.14159265f / 180.0f));
 
     const float y = 120.0f;
     q[0].u=u0; q[0].v=v0; q[0].x=-size; q[0].y=y; q[0].z=-size;
@@ -309,18 +408,80 @@ static void renderSunOrMoon(float alpha, bool isSun, float px, float py, float p
     q[3].u=u0; q[3].v=v0; q[3].x=-size; q[3].y=y; q[3].z=-size;
     q[4].u=u1; q[4].v=v1; q[4].x= size; q[4].y=y; q[4].z= size;
     q[5].u=u0; q[5].v=v1; q[5].x=-size; q[5].y=y; q[5].z= size;
-    sceGuColor(0xFFFFFFFFu);
-    sceGumDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_3D, 6, 0, q);
 
-    sceGumPopMatrix();
-    guSetDither(ditherPrev);
-    sceGuEnable(GU_FOG);
-    sceGuEnable(GU_CULL_FACE);
+    {
+        unsigned int rb = (unsigned int)((1.0f - weatherRainLevel(&g_world, alpha)) * 255.0f);
+        g_renderer.StateSetColour(0xFF000000u | (rb << 16) | (rb << 8) | rb);
+    }
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, 6, q, Renderer::VERTEX_TYPE_PT);
+
+    g_renderer.MatrixPop();
+    g_renderer.StateSetFogEnable(true);
+    g_renderer.StateSetFaceCull(true);
+}
+
+static void renderEndSky(float px, float py, float pz) {
+    if (!g_haveTunnel) return;
+
+    enum { SKY_END_N = 8, ROW = (SKY_END_N + 1) * 2 };
+    SkyVertex* q = (SkyVertex*)g_renderer.FrameAlloc(6 * SKY_END_N * ROW * sizeof(SkyVertex));
+    if (!q) return;
+
+    textureBind(&g_tunnel);
+    g_renderer.StateSetTextureWrap(false);
+
+    g_renderer.StateSetTextureFilter(Renderer::TEXFILTER_NEAREST_MIPMAP_NEAREST, Renderer::TEXFILTER_NEAREST);
+    g_renderer.StateSetTextureLodConst(2.5f);
+    g_renderer.StateSetFogEnable(false);
+    g_renderer.StateSetAlphaTestEnable(false);
+
+    g_renderer.StateSetBlendEnable(false);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetColour(0xFF282828u);
+
+    for (int i = 0; i < 6; i++) {
+        g_renderer.MatrixPush();
+        g_renderer.MatrixSetIdentity();
+        RenderVec3 c = { px, py, pz };
+        g_renderer.MatrixTranslateV(&c);
+        const float d90 = 3.14159265f / 2.0f;
+        if (i == 1) g_renderer.MatrixRotateX(d90);
+        if (i == 2) g_renderer.MatrixRotateX(-d90);
+        if (i == 3) g_renderer.MatrixRotateX(2.0f * d90);
+        if (i == 4) g_renderer.MatrixRotateZ(d90);
+        if (i == 5) g_renderer.MatrixRotateZ(-d90);
+
+        for (int r = 0; r < SKY_END_N; r++) {
+            SkyVertex* f = q + (i * SKY_END_N + r) * ROW;
+            const float x0 = -100 + 200.0f * r / SKY_END_N, x1 = -100 + 200.0f * (r + 1) / SKY_END_N;
+            const float u0 = 16.0f * r / SKY_END_N, u1 = 16.0f * (r + 1) / SKY_END_N;
+            for (int k = 0; k <= SKY_END_N; k++) {
+                const float z = -100 + 200.0f * k / SKY_END_N, v = 16.0f * k / SKY_END_N;
+                SkyVertex* a = f + k * 2;
+                a[0].u = u0; a[0].v = v; a[0].x = x0; a[0].y = -100; a[0].z = z;
+                a[1].u = u1; a[1].v = v; a[1].x = x1; a[1].y = -100; a[1].z = z;
+            }
+            g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_STRIP, ROW, f, Renderer::VERTEX_TYPE_PT);
+        }
+        g_renderer.MatrixPop();
+    }
+
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetTextureWrap(true);
+    g_renderer.StateSetFogEnable(true);
+    g_renderer.StateSetFaceCull(true);
 }
 
 #define STAR_COUNT 1500
 
 #define STAR_SIZE_SCALE 1.5f
+#if defined(PLATFORM_3DS)
+void renderC3dKeep(const void* mesh);
+#else
+static inline void renderC3dKeep(const void*) {}
+#endif
 static StarVertex* g_stars = 0;
 static int g_starVerts = 0;
 
@@ -367,62 +528,63 @@ void skyBuildStars(void) {
 void skyFreeStars(void) { free(g_stars); g_stars = 0; g_starVerts = 0; }
 
 static void renderStars(float alpha, float px, float py, float pz) {
-    float sb = skyStarBrightness(alpha);
+    float sb = skyStarBrightness(alpha) * (1.0f - weatherRainLevel(&g_world, alpha));
     if (sb <= 0.0f || !g_stars || !g_starVerts) return;
 
-    sceGuDisable(GU_TEXTURE_2D);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xFFFFFFFF, 0xFFFFFFFF);
-    sceGuDisable(GU_ALPHA_TEST);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_TRUE);
-    sceGuDisable(GU_FOG);
+    g_renderer.StateSetTextureEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_FIX, Renderer::BLEND_FIX, 0xFFFFFFFF, 0xFFFFFFFF);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetFogEnable(false);
 
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 eye = { px, py, pz };
-    sceGumTranslate(&eye);
-    sceGumRotateX(skySunAngle(alpha));
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 eye = { px, py, pz };
+    g_renderer.MatrixTranslateV(&eye);
+    g_renderer.MatrixRotateX(skySunAngle(alpha));
 
     unsigned int c = (unsigned int)(sb * 255.0f);
     if (c > 255) c = 255;
-    sceGuColor(0xFF000000u | (c << 16) | (c << 8) | c);
-    sceGumDrawArray(GU_TRIANGLES, GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    g_starVerts, 0, g_stars);
-    sceGuColor(0xFFFFFFFFu);
+    g_renderer.StateSetColour(0xFF000000u | (c << 16) | (c << 8) | c);
+    renderC3dKeep(g_stars);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_starVerts, g_stars, Renderer::VERTEX_TYPE_P);
+    g_renderer.StateSetColour(0xFFFFFFFFu);
 
-    sceGumPopMatrix();
-    sceGuEnable(GU_FOG);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuEnable(GU_TEXTURE_2D);
+    g_renderer.MatrixPop();
+    g_renderer.StateSetFogEnable(true);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetTextureEnable(true);
 }
 
 static void skyBackdrop(unsigned int color) {
     struct CV { unsigned int color; float x, y, z; };
 
-    CV* v = (CV*)guFrameAllocPriority(4 * sizeof(CV));
+    CV* v = (CV*)g_renderer.FrameAllocPriority(4 * sizeof(CV));
     if (!v) return;
     v[0].color = color; v[0].x = 0.0f;               v[0].y = 0.0f;                v[0].z = 0.0f;
-    v[1].color = color; v[1].x = (float)GU_SCR_WIDTH; v[1].y = 0.0f;               v[1].z = 0.0f;
-    v[2].color = color; v[2].x = 0.0f;               v[2].y = (float)GU_SCR_HEIGHT; v[2].z = 0.0f;
-    v[3].color = color; v[3].x = (float)GU_SCR_WIDTH; v[3].y = (float)GU_SCR_HEIGHT; v[3].z = 0.0f;
-    sceGuDisable(GU_TEXTURE_2D);
-    sceGuDisable(GU_BLEND);
-    sceGuDisable(GU_FOG);
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_TRUE);
-    sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, 0, v);
-    sceGuEnable(GU_FOG);
-    sceGuEnable(GU_TEXTURE_2D);
+    v[1].color = color; v[1].x = (float)Renderer::SCREEN_WIDTH; v[1].y = 0.0f;               v[1].z = 0.0f;
+    v[2].color = color; v[2].x = 0.0f;               v[2].y = (float)Renderer::SCREEN_HEIGHT; v[2].z = 0.0f;
+    v[3].color = color; v[3].x = (float)Renderer::SCREEN_WIDTH; v[3].y = (float)Renderer::SCREEN_HEIGHT; v[3].z = 0.0f;
+    g_renderer.StateSetTextureEnable(false);
+    g_renderer.StateSetBlendEnable(false);
+    g_renderer.StateSetFogEnable(false);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.DrawVerticesScreen(Renderer::PRIMITIVE_TYPE_TRIANGLE_STRIP, 4, v, Renderer::VERTEX_TYPE_PC_2D);
+    g_renderer.StateSetFogEnable(true);
+    g_renderer.StateSetTextureEnable(true);
 
 }
 
+float g_fogAmount = 0.0f;
 static unsigned char s_eyeBlk = 0;
 static bool liquidEyeFog(int bx, int by, int bz,
                          float* fogNear, float* fogFar, unsigned int* fogCol) {
     if (!isWaterId(s_eyeBlk) && !isLavaId(s_eyeBlk)) return false;
-    unsigned int m = g_brightColor[lightRawAt(&g_world, bx, by, bz)] & 0xFF;
+    unsigned int m = lightRGBLuma(lightColorAt(&g_world, bx, by, bz));
     unsigned int b, g, r;
 
     if (isWaterId(s_eyeBlk)) { b = (230 * m) / 255; g = (102 * m) / 255; r = ( 25 * m) / 255;
@@ -433,9 +595,10 @@ static bool liquidEyeFog(int bx, int by, int bz,
     return true;
 }
 
-static unsigned int skyRadialColor(unsigned int inner, unsigned int outer, float r, float yoff) {
+static unsigned int skyRadialColor(unsigned int inner, unsigned int outer, float r, float yoff,
+                                   float fadeEnd = SKY_FOG_FAR) {
     float d = sqrtf(r * r + yoff * yoff);
-    float t = d / SKY_FOG_FAR;
+    float t = d / fadeEnd;
     if (t > 1.0f) t = 1.0f;
     float f = t * t * (3.0f - 2.0f * t);
     unsigned int out = 0xFF000000u;
@@ -447,11 +610,12 @@ static unsigned int skyRadialColor(unsigned int inner, unsigned int outer, float
     return out;
 }
 
-static void skyBuildDisc(ColorVertex* v, unsigned int inner, unsigned int outer, float yoff) {
+static void skyBuildDisc(ColorVertex* v, unsigned int inner, unsigned int outer, float yoff,
+                         float fadeEnd = SKY_FOG_FAR) {
 
     unsigned int rc[SKY_RINGS];
     for (int ring = 0; ring < SKY_RINGS; ring++)
-        rc[ring] = skyRadialColor(inner, outer, SKY_RING_R[ring], yoff);
+        rc[ring] = skyRadialColor(inner, outer, SKY_RING_R[ring], yoff, fadeEnd);
     static float s_cs[SKY_SECTORS + 1], s_sn[SKY_SECTORS + 1];
     static bool s_anglesReady = false;
     if (!s_anglesReady) {
@@ -485,15 +649,15 @@ static void skyBuildDisc(ColorVertex* v, unsigned int inner, unsigned int outer,
 }
 
 static void renderSky(float px, float py, float pz) {
-    sceGuDisable(GU_TEXTURE_2D);
-    sceGuDisable(GU_BLEND);
-    sceGuDisable(GU_CULL_FACE);
+    g_renderer.StateSetTextureEnable(false);
+    g_renderer.StateSetBlendEnable(false);
+    g_renderer.StateSetFaceCull(false);
 
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_TRUE);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetDepthWrite(false);
 
-    ScePspFVector3 t = { px, py + SKY_DOME_OFFSET, pz };
-    sceGumTranslate(&t);
+    RenderVec3 t = { px, py + SKY_DOME_OFFSET, pz };
+    g_renderer.MatrixTranslateV(&t);
 
     const unsigned int dc = g_skyDomeColorNow;
     const unsigned int fc = g_skyColorNow;
@@ -504,8 +668,8 @@ static void renderSky(float px, float py, float pz) {
         v = (ColorVertex*)memalign(16, (size_t)SKY_MESH_VERTS * sizeof(ColorVertex));
         if (!v) {
 
-            sceGuEnable(GU_DEPTH_TEST);
-            sceGuDepthMask(GU_FALSE);
+            g_renderer.StateSetDepthTestEnable(true);
+            g_renderer.StateSetDepthWrite(true);
             return;
         }
     }
@@ -514,23 +678,23 @@ static void renderSky(float px, float py, float pz) {
         skyBuildDisc(v, dc, fc, SKY_DOME_OFFSET);
     }
 
-    sceGuDisable(GU_FOG);
-    sceGumDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    SKY_MESH_VERTS, 0, v);
-    sceGuEnable(GU_FOG);
+    g_renderer.StateSetFogEnable(false);
+    renderC3dKeep(v);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, SKY_MESH_VERTS, v, Renderer::VERTEX_TYPE_PC);
+    g_renderer.StateSetFogEnable(true);
 
-    sceGuDepthMask(GU_FALSE);
-    sceGuEnable(GU_DEPTH_TEST);
-    sceGuEnable(GU_TEXTURE_2D);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetDepthTestEnable(true);
+    g_renderer.StateSetTextureEnable(true);
 }
 
 static void renderSkyVoid(float px, float py, float pz) {
-    sceGuDisable(GU_TEXTURE_2D);
-    sceGuDisable(GU_BLEND);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_TRUE);
-    sceGumMatrixMode(GU_MODEL);
+    g_renderer.StateSetTextureEnable(false);
+    g_renderer.StateSetBlendEnable(false);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     const unsigned int fc = g_skyColorNow;
 
     {
@@ -540,26 +704,31 @@ static void renderSkyVoid(float px, float py, float pz) {
         int dyKey = (int)(dy * 0.125f);
         const unsigned int vc = g_voidColorNow;
 
+        extern float g_viewDistEff;
+        float voidFade = 0.8f * g_viewDistEff;
+        if (voidFade < 8.0f) voidFade = 8.0f;
+        if (voidFade > SKY_FOG_FAR) voidFade = SKY_FOG_FAR;
         static ColorVertex* vv = 0;
         static unsigned int vBuiltVc = 0, vBuiltFc = 0;
         static int vBuiltDy = -1;
+        static float vBuiltFade = -1.0f;
         if (!vv) vv = (ColorVertex*)memalign(16, (size_t)SKY_MESH_VERTS * sizeof(ColorVertex));
-        if (vv && (vc != vBuiltVc || fc != vBuiltFc || dyKey != vBuiltDy)) {
-            vBuiltVc = vc; vBuiltFc = fc; vBuiltDy = dyKey;
-            skyBuildDisc(vv, vc, fc, (float)dyKey * 8.0f);
+        if (vv && (vc != vBuiltVc || fc != vBuiltFc || dyKey != vBuiltDy || voidFade != vBuiltFade)) {
+            vBuiltVc = vc; vBuiltFc = fc; vBuiltDy = dyKey; vBuiltFade = voidFade;
+            skyBuildDisc(vv, vc, fc, (float)dyKey * 8.0f, voidFade);
         }
         if (vv) {
-            sceGumLoadIdentity();
+            g_renderer.MatrixSetIdentity();
 
             float vy = VOID_PLANE_Y;
             if (vy > py - VOID_MIN_GAP) vy = py - VOID_MIN_GAP;
-            ScePspFVector3 vt = { px, vy, pz };
-            sceGumTranslate(&vt);
-            sceGuDisable(GU_FOG);
-            sceGumDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                            SKY_MESH_VERTS, 0, vv);
-            sceGuEnable(GU_FOG);
-            sceGumLoadIdentity();
+            RenderVec3 vt = { px, vy, pz };
+            g_renderer.MatrixTranslateV(&vt);
+            g_renderer.StateSetFogEnable(false);
+            renderC3dKeep(vv);
+            g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, SKY_MESH_VERTS, vv, Renderer::VERTEX_TYPE_PC);
+            g_renderer.StateSetFogEnable(true);
+            g_renderer.MatrixSetIdentity();
         }
         }
 
@@ -572,23 +741,23 @@ static void renderSkyVoid(float px, float py, float pz) {
                 skyBuildDisc(cv, 0xFF000000u, fc, VOID_CAP_GAP);
             }
             if (cv) {
-                sceGumLoadIdentity();
-                ScePspFVector3 bt = { px, py - VOID_CAP_GAP, pz };
-                sceGumTranslate(&bt);
-                sceGuDisable(GU_FOG);
-                sceGumDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                                SKY_MESH_VERTS, 0, cv);
-                sceGuEnable(GU_FOG);
-                sceGumLoadIdentity();
+                g_renderer.MatrixSetIdentity();
+                RenderVec3 bt = { px, py - VOID_CAP_GAP, pz };
+                g_renderer.MatrixTranslateV(&bt);
+                g_renderer.StateSetFogEnable(false);
+                renderC3dKeep(cv);
+                g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, SKY_MESH_VERTS, cv, Renderer::VERTEX_TYPE_PC);
+                g_renderer.StateSetFogEnable(true);
+                g_renderer.MatrixSetIdentity();
             }
         }
     }
 
-    sceGuDepthMask(GU_FALSE);
-    sceGuEnable(GU_DEPTH_TEST);
-    sceGuEnable(GU_TEXTURE_2D);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetDepthTestEnable(true);
+    g_renderer.StateSetTextureEnable(true);
 
-    sceGuEnable(GU_CULL_FACE);
+    g_renderer.StateSetFaceCull(true);
 }
 
 int g_cloudMode = 1;
@@ -596,6 +765,10 @@ int g_cloudMode = 1;
 static float        s_worldFogNear  = 0.0f;
 static float        s_worldFogFar   = WORLD_VIEW_DIST;
 static unsigned int s_worldFogColor = SKY_COLOR;
+
+void worldFogBlack(bool black) {
+    g_renderer.StateSetFog(s_worldFogNear, s_worldFogFar, black ? 0u : s_worldFogColor);
+}
 
 #define CLOUD_FAST_HEIGHT activeLevelSource().cloudHeight()
 
@@ -662,16 +835,16 @@ static void renderCloudsFast(float alpha, float px, float py, float pz) {
     if (!buildCloudFastMesh()) return;
 
     textureBind(&g_clouds);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    sceGuDisable(GU_ALPHA_TEST);
-    sceGuEnable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_TRUE);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuTexWrap(GU_REPEAT, GU_REPEAT);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetDepthTestEnable(true);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetTextureWrap(false);
 
-    ScePspFVector3 t = { px, CLOUD_FAST_HEIGHT, pz };
-    sceGumTranslate(&t);
+    RenderVec3 t = { px, CLOUD_FAST_HEIGHT, pz };
+    g_renderer.MatrixTranslateV(&t);
 
     const float TEX_SPAN = 2048.0f;
     const float inv      = 1.0f / TEX_SPAN;
@@ -679,18 +852,17 @@ static void renderCloudsFast(float alpha, float px, float py, float pz) {
     float uo = fmodf(px + scroll, TEX_SPAN) * inv;
     float vo = fmodf(pz,          TEX_SPAN) * inv;
 
-    sceGuTexScale(inv, inv);
-    sceGuTexOffset(uo, vo);
+    g_renderer.StateSetTextureScale(inv, inv);
+    g_renderer.StateSetTextureOffset(uo, vo);
 
-    sceGuColor(g_cloudColorNow);
+    g_renderer.StateSetColour(g_cloudColorNow);
 
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    g_cloudFastVerts, 0, g_cloudFastMesh);
+    renderC3dKeep(g_cloudFastMesh);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_cloudFastVerts, g_cloudFastMesh, Renderer::VERTEX_TYPE_PT);
 
-    sceGuTexScale(1.0f, 1.0f);
-    sceGuTexOffset(0.0f, 0.0f);
-    sceGuColor(0xFFFFFFFFu);
+    g_renderer.StateSetTextureScale(1.0f, 1.0f);
+    g_renderer.StateSetTextureOffset(0.0f, 0.0f);
+    g_renderer.StateSetColour(0xFFFFFFFFu);
 
 }
 
@@ -715,21 +887,7 @@ static bool  g_lastWasNearLayer = false;
 
 #define CLOUD_TINT_KEY(c) ((c) & 0x00F8F8F8u)
 static unsigned int g_lastCloudColor = 0xFFFFFFFFu;
-
-unsigned int skyIsoCloudColor()    { return g_cloudColorNow; }
-bool skyIsoCloudsOn()              { return g_cloudMode && g_haveClouds && g_clouds.data; }
-bool skyIsoCloudsFancy()           { return g_cloudMode == 2; }
-
-float skyIsoCloudScroll() {
-    return floorf(fmodf((float)g_cloudTicks * 0.0375f, g_clouds.texW * CLOUD_CELL) / CLOUD_CELL) * CLOUD_CELL;
-}
-bool skyIsoCloudAt(float wx, float wz) {
-    const int texW = g_clouds.texW, texH = g_clouds.texH;
-    const float off = skyIsoCloudScroll();
-    int x = (int)floorf((wx + off) / CLOUD_CELL) % texW; if (x < 0) x += texW;
-    int y = (int)floorf(wz / CLOUD_CELL) % texH;         if (y < 0) y += texH;
-    return (((const unsigned short*)g_clouds.data)[y * texW + x] & 0x8000) != 0;
-}
+static int s_cloudTexGen = 0;
 
 static void renderCloudsFancy(float alpha, float px, float py, float pz) {
     if (!g_haveClouds || !g_clouds.data) return;
@@ -766,7 +924,8 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
     if (gridPx != g_lastCloudPx || gridPz != g_lastCloudPz ||
         snappedOffset != g_lastCloudSnappedOffset || inClouds != g_lastWasInClouds ||
         nearLayer != g_lastWasNearLayer || CLOUD_HEIGHT != g_lastCloudY ||
-        CLOUD_TINT_KEY(g_cloudColorNow) != g_lastCloudColor) {
+        CLOUD_TINT_KEY(g_cloudColorNow) != g_lastCloudColor || textureGeneration() != s_cloudTexGen) {
+        s_cloudTexGen = textureGeneration();
         g_lastCloudPx = gridPx; g_lastCloudPz = gridPz;
         g_lastCloudSnappedOffset = snappedOffset; g_lastWasInClouds = inClouds;
         g_lastWasNearLayer = nearLayer;
@@ -858,76 +1017,78 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
         if (n) dcacheFlush(g_cloudVertices, n * sizeof(CloudVertex));
     }
     if (!g_numCloudVertices) return;
+    renderC3dKeep(g_cloudVertices);
 
     textureBind(&g_clouds);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuFrontFace(GU_CCW);
-    sceGuEnable(GU_BLEND);
-    sceGuDisable(GU_ALPHA_TEST);
-    sceGuEnable(GU_DEPTH_TEST);
-    sceGuTexWrap(GU_REPEAT, GU_REPEAT);
-    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetFrontFaceCCW(true);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetDepthTestEnable(true);
+    g_renderer.StateSetTextureWrap(false);
+    g_renderer.StateSetTextureFilter(Renderer::TEXFILTER_NEAREST, Renderer::TEXFILTER_NEAREST);
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    ScePspFVector3 slide = { -slideOffset, 0.0f, 0.0f };
-    sceGumTranslate(&slide);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    RenderVec3 slide = { -slideOffset, 0.0f, 0.0f };
+    g_renderer.MatrixTranslateV(&slide);
 
-    const int fmt = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+    const Renderer::eVertexType fmt = Renderer::VERTEX_TYPE_PCT;
 
-    sceGuDepthMask(GU_FALSE);
-    sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0x00000000, 0xFFFFFFFF);
-    sceGumDrawArray(GU_TRIANGLES, fmt, g_numCloudVertices, 0, g_cloudVertices);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_FIX, Renderer::BLEND_FIX, 0x00000000, 0xFFFFFFFF);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
     if (inClouds) {
-        sceGuFrontFace(GU_CW);
-        sceGumDrawArray(GU_TRIANGLES, fmt, g_numCloudVertices, 0, g_cloudVertices);
-        sceGuFrontFace(GU_CCW);
+        g_renderer.StateSetFrontFaceCCW(false);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
+        g_renderer.StateSetFrontFaceCCW(true);
     }
 
-    sceGuDepthMask(GU_TRUE);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    sceGumDrawArray(GU_TRIANGLES, fmt, g_numCloudVertices, 0, g_cloudVertices);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
     if (inClouds) {
-        sceGuFrontFace(GU_CW);
-        sceGumDrawArray(GU_TRIANGLES, fmt, g_numCloudVertices, 0, g_cloudVertices);
+        g_renderer.StateSetFrontFaceCCW(false);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
     }
 
-    sceGumPopMatrix();
+    g_renderer.MatrixPop();
 
 }
 
 static void renderCloudPass(float a, float px, float py, float pz) {
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
-    sceGuEnable(GU_FOG);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixSetIdentity();
+    g_renderer.StateSetFogEnable(true);
 
     bool fancy = (g_cloudMode == 2);
     float distToCloud = fabsf((fancy ? CLOUD_HEIGHT : CLOUD_FAST_HEIGHT) - py);
     float cloudFogNear = distToCloud * 0.8f;
     if (cloudFogNear < 32.0f) cloudFogNear = 32.0f;
 
-    sceGuFog(cloudFogNear, fancy ? 280.0f : distToCloud + 64.0f, g_clearColorNow);
+    g_renderer.StateSetFog(cloudFogNear, fancy ? 280.0f : distToCloud + 64.0f, g_clearColorNow);
 
     if (fancy) renderCloudsFancy(a, px, py, pz);
     else       renderCloudsFast(a, px, py, pz);
 
-    sceGuFrontFace(GU_CCW);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    sceGuEnable(GU_ALPHA_TEST);
-    sceGuEnable(GU_DEPTH_TEST);
-    sceGuDepthMask(GU_FALSE);
-    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
-    sceGuColor(0xFFFFFFFFu);
+    g_renderer.StateSetFrontFaceCCW(true);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetAlphaTestEnable(true);
+    g_renderer.StateSetDepthTestEnable(true);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetTextureWrap(true);
+    g_renderer.StateSetColour(0xFFFFFFFFu);
 
-    sceGuFog(s_worldFogNear, s_worldFogFar, s_worldFogColor);
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
+    g_renderer.StateSetFog(s_worldFogNear, s_worldFogFar, s_worldFogColor);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixSetIdentity();
 }
 
 void cloudFreeMesh(void) {
+    renderC3dKeep(0);
     free(g_cloudVertices);
     g_cloudVertices = 0;
     g_numCloudVertices = 0;
@@ -935,6 +1096,12 @@ void cloudFreeMesh(void) {
     g_cloudFastMesh = 0;
     g_cloudFastVerts = 0;
     g_lastCloudPx = g_lastCloudPz = g_lastCloudSnappedOffset = -999999.0f;
+}
+
+static void overlayDraw(const Texture* tex, float u, float v, float uw, float vh, unsigned int color) {
+    int sx, sy;
+    g_renderer.UiSpare(&sx, &sy);
+    spriteDraw(tex, -sx, -sy, 480 + 2 * sx, 272 + 2 * sy, u, v, uw, vh, color);
 }
 
 static void drawInWallOverlay(float ix, float iy, float iz) {
@@ -948,19 +1115,60 @@ static void drawInWallOverlay(float ix, float iy, float iz) {
 
     const unsigned int color = 0xFF1A1A1Au;
     textureBind(&g_terrain);
-    spriteDraw(&g_terrain, 0, 0, 480, 272, col * 16.0f, row * 16.0f, 16.0f, 16.0f, color);
+
+    g_renderer.StateSetBlendEnable(false);
+    overlayDraw(&g_terrain, col * 16.0f, row * 16.0f, 16.0f, 16.0f, color);
+    g_renderer.StateSetBlendEnable(true);
+}
+
+static void drawPortalOverlay(float a) {
+    const LocalPlayer* p = g_level.player;
+    if (!p || !g_haveTerrain) return;
+    if (p->hasEffect(MobEffect::CONFUSION)) return;
+    float br = p->oPortalTime + (p->portalTime - p->oPortalTime) * a;
+    if (br <= 0) return;
+    if (br < 1) { br = br * br; br = br * br; br = br * 0.8f + 0.2f; }
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
+    textureBindNoMip(&g_terrain);
+    const unsigned int al = (unsigned int)(br * 255.0f);
+    overlayDraw(&g_terrain, 14 * 16.0f, 0.0f, 16.0f, 16.0f, (al << 24) | 0x00FFFFFFu);
+    g_renderer.StateSetAlphaTestEnable(true);
+}
+
+static void drawPumpkinOverlay() {
+    extern int g_thirdPerson;
+    if (g_thirdPerson != 0 || !g_level.player) return;
+    ItemInstance* head = g_level.player->getArmor(ArmorItem::SLOT_HEAD);
+    if (!head || head->isNull() || head->id != BLOCK_PUMPKIN) return;
+    static Texture tex;
+    static int state = 0;
+    if (state == 0) state = loadTex16(&tex, "data/images/misc/pumpkinblur.png", TEX_FMT_4444) ? 1 : -1;
+    if (state < 0) return;
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
+    textureBind(&tex);
+    overlayDraw(&tex, 0, 0, (float)tex.realW, (float)tex.realH, 0xFFFFFFFFu);
+
+    g_renderer.StateSetAlphaTestEnable(true);
 }
 
 static void fireScreenEffect() {
     if (!g_level.player || !g_level.player->isOnFire()) return;
 
-    guPerspective(70.0f, 0.02f, 4.0f);
-    sceGuDisable(GU_DEPTH_TEST);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDisable(GU_FOG);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
-    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    g_renderer.SetupPerspective(70.0f, 0.02f, 4.0f);
+    g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetFogEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
     textureBindNoMip(&g_terrain);
     struct V { float u, v; unsigned int c; float x, y, z; };
     const unsigned int col = 0xE6FFFFFFu;
@@ -971,38 +1179,71 @@ static void fireScreenEffect() {
     for (int i = 0; i < 2; i++) {
         const float u0 = 15.0f * T + HT, u1 = 16.0f * T - HT;
         const float v0 = (1 + i) * T + HT, v1 = (2 + i) * T - HT;
-        sceGumMatrixMode(GU_MODEL);
-        sceGumLoadIdentity();
-        ScePspFVector3 tr = { -(i * 2 - 1) * 0.24f, -0.3f, 0.0f };
-        sceGumTranslate(&tr);
-        sceGumRotateY((i * 2 - 1) * 10.0f * DEG2RAD);
-        V* q = (V*)guFrameAlloc(4 * sizeof(V));
+        g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+        g_renderer.MatrixSetIdentity();
+        RenderVec3 tr = { -(i * 2 - 1) * 0.24f, -0.3f, 0.0f };
+        g_renderer.MatrixTranslateV(&tr);
+        g_renderer.MatrixRotateY((i * 2 - 1) * 10.0f * DEG2RAD);
+        V* q = (V*)g_renderer.FrameAlloc(4 * sizeof(V));
         if (!q) break;
         q[0] = { u1, v1, col, x0, y0, z0 };
         q[1] = { u0, v1, col, x1, y0, z0 };
         q[2] = { u0, v0, col, x1, y1, z0 };
         q[3] = { u1, v0, col, x0, y1, z0 };
-        sceGumDrawArray(GU_TRIANGLE_FAN,
-                        GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                        4, 0, q);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_FAN, 4, q, Renderer::VERTEX_TYPE_PCT);
     }
 
-    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuEnable(GU_FOG);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuEnable(GU_DEPTH_TEST);
+    g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
+    g_renderer.StateSetFogEnable(true);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetDepthTestEnable(true);
+}
+
+static bool s_portalWarp = false;
+static RenderMatrix s_portalWarpM;
+static void portalWarpSetup(float a) {
+    const LocalPlayer* p = g_level.player;
+    const float pt = p ? p->oPortalTime + (p->portalTime - p->oPortalTime) * a : 0.0f;
+    s_portalWarp = pt > 0;
+    if (!s_portalWarp) return;
+    float skew = 5 / (pt * pt + 5) - pt * 0.04f;
+    skew *= skew;
+
+    const float multiplier = p->hasEffect(MobEffect::CONFUSION) ? 7.0f : 20.0f;
+    const float ang = (g_cloudTicks + a) * multiplier * DEG2RAD;
+
+    const float c = cosf(ang), s = sinf(ang), t = 1 - c, k = 0.70710678f;
+    const float ax = 0, ay = k, az = k;
+    float Rm[3][3] = {
+        { t*ax*ax + c,    t*ax*ay - s*az, t*ax*az + s*ay },
+        { t*ax*ay + s*az, t*ay*ay + c,    t*ay*az - s*ax },
+        { t*ax*az - s*ay, t*ay*az + s*ax, t*az*az + c    } };
+    const float sc[3] = { 1 / skew, 1, 1 };
+    float M[3][3];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            float v = 0;
+            for (int q = 0; q < 3; q++) v += Rm[i][q] * sc[q] * Rm[j][q];
+            M[i][j] = v;
+        }
+
+    s_portalWarpM.m[0] = M[0][0]; s_portalWarpM.m[1] = M[1][0]; s_portalWarpM.m[2] = M[2][0]; s_portalWarpM.m[3] = 0;
+    s_portalWarpM.m[4] = M[0][1]; s_portalWarpM.m[5] = M[1][1]; s_portalWarpM.m[6] = M[2][1]; s_portalWarpM.m[7] = 0;
+    s_portalWarpM.m[8] = M[0][2]; s_portalWarpM.m[9] = M[1][2]; s_portalWarpM.m[10] = M[2][2]; s_portalWarpM.m[11] = 0;
+    s_portalWarpM.m[12] = 0; s_portalWarpM.m[13] = 0; s_portalWarpM.m[14] = 0; s_portalWarpM.m[15] = 1;
 }
 
 static void loadWorldView(float ex, float ey, float ez,
                           float cx, float cy, float cz, float roll,
                           float bx, float by, float bz) {
-    sceGumMatrixMode(GU_VIEW);
-    sceGumLoadIdentity();
-    if (roll != 0.0f) sceGumRotateZ(roll * DEG2RAD);
-    ScePspFVector3 eye = { ex - bx, ey - by, ez - bz };
-    ScePspFVector3 ctr = { cx - bx, cy - by, cz - bz };
-    ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
-    sceGumLookAt(&eye, &ctr, &up);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_VIEW);
+    g_renderer.MatrixSetIdentity();
+    if (s_portalWarp) g_renderer.MatrixMult(s_portalWarpM.m);
+    if (roll != 0.0f) g_renderer.MatrixRotateZ(roll * DEG2RAD);
+    RenderVec3 eye = { ex - bx, ey - by, ez - bz };
+    RenderVec3 ctr = { cx - bx, cy - by, cz - bz };
+    RenderVec3 up  = { 0.0f, 1.0f, 0.0f };
+    g_renderer.MatrixLookAtV(&eye, &ctr, &up);
 }
 
 static void renderCrack(float ex, float ey, float ez, int bx, int by, int bz, float progress) {
@@ -1014,11 +1255,58 @@ static void renderCrack(float ex, float ey, float ez, int bx, int by, int bz, fl
     int stage = (int)(progress * 10.0f);
     if (stage < 0) stage = 0; else if (stage > 9) stage = 9;
 
-    float boxes[3][6];
+    {
+
+        static ChunkVertex s_shape[MESH_BLOCK_SHAPE_MAX];
+        const int total = meshBlockShape(&g_world, bx, by, bz, s_shape);
+        if (total == 0 || total > MESH_BLOCK_SHAPE_MAX) return;
+        if (total > 0) {
+            ChunkVertex* mesh = (ChunkVertex*)g_renderer.FrameAlloc(total * sizeof(ChunkVertex));
+            if (!mesh) return;
+            memcpy(mesh, s_shape, total * sizeof(ChunkVertex));
+            const float T = 1.0f / 16.0f;
+            for (int t = 0; t + 2 < total; t += 3) {
+                ChunkVertex* v = mesh + t;
+
+                const int col = (int)floorf((v[0].u + v[1].u + v[2].u) / (3.0f * T));
+                const int row = (int)floorf((v[0].v + v[1].v + v[2].v) / (3.0f * T));
+                const float du = (stage - col) * T, dv = (15 - row) * T;
+                for (int k = 0; k < 3; k++) {
+                    v[k].u += du; v[k].v += dv;
+                    v[k].color = 0xFFFFFFFFu;
+                }
+            }
+            textureBind(&g_terrain);
+            if (g_terrain.mipCount && !g_noMipmap) g_renderer.StateSetTextureLodConst(0.0f);
+            g_renderer.StateSetBlendEnable(true);
+            g_renderer.StateSetBlendFunc(Renderer::BLEND_OTHER_COLOUR, Renderer::BLEND_FIX);
+
+            g_renderer.StateSetFrontFaceCCW(true);
+            g_renderer.StateSetFaceCull(true);
+            g_renderer.StateSetDepthWrite(false);
+            g_renderer.StateSetDepthBias(Renderer::OVERLAY_DEPTH_BIAS);
+            g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+            g_renderer.MatrixPush();
+            g_renderer.MatrixSetIdentity();
+            extern float g_relBaseX, g_relBaseY, g_relBaseZ;
+            RenderVec3 tr = { -g_relBaseX, -g_relBaseY, -g_relBaseZ };
+            g_renderer.MatrixTranslateV(&tr);
+            g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, total, mesh, Renderer::VERTEX_TYPE_PCT);
+            g_renderer.MatrixPop();
+            if (g_terrain.mipCount && !g_noMipmap) textureMipAuto();
+            g_renderer.StateSetDepthBias(0);
+            g_renderer.StateSetDepthWrite(true);
+            g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+            return;
+        }
+
+    }
+
+    float boxes[TILE_MAX_BOXES][6];
     int nb = worldSelectionBoxes(&g_world, bx, by, bz, boxes);
     if (nb <= 0) return;
 
-    const float EPS = 0.01f;
+    const float EPS = Renderer::OVERLAY_DEPTH_BIAS < 80 ? 0.002f : 0.01f;
     const float T   = 1.0f / 16.0f;
     const float HT  = T / 32.0f;
 
@@ -1038,7 +1326,7 @@ static void renderCrack(float ex, float ey, float ez, int bx, int by, int bz, fl
     static const signed char FAXIS[6] = { 1, 1, 2, 2, 0, 0 };
     static const signed char FSIGN[6] = { 1,-1, 1,-1, 1,-1 };
 
-    ChunkVertex* mesh = (ChunkVertex*)guFrameAlloc(nb * 36 * sizeof(ChunkVertex));
+    ChunkVertex* mesh = (ChunkVertex*)g_renderer.FrameAlloc(nb * 36 * sizeof(ChunkVertex));
     if (!mesh) return;
     int total = 0;
     for (int b = 0; b < nb; b++) {
@@ -1077,30 +1365,28 @@ static void renderCrack(float ex, float ey, float ez, int bx, int by, int bz, fl
 
     textureBind(&g_terrain);
 
-    if (g_terrain.mipCount && !g_noMipmap) sceGuTexLevelMode(GU_TEXTURE_CONST, 0.0f);
-    sceGuEnable(GU_BLEND);
+    if (g_terrain.mipCount && !g_noMipmap) g_renderer.StateSetTextureLodConst(0.0f);
+    g_renderer.StateSetBlendEnable(true);
 
-    sceGuBlendFunc(GU_ADD, GU_DST_COLOR, GU_FIX, 0, 0);
-    sceGuDisable(GU_CULL_FACE);
-    sceGuDepthMask(GU_TRUE);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_OTHER_COLOUR, Renderer::BLEND_FIX);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetDepthWrite(false);
 
-    sceGuDepthOffset(80);
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
+    g_renderer.StateSetDepthBias(Renderer::OVERLAY_DEPTH_BIAS);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
     extern float g_relBaseX, g_relBaseY, g_relBaseZ;
-    ScePspFVector3 tr = { -g_relBaseX, -g_relBaseY, -g_relBaseZ };
-    sceGumTranslate(&tr);
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    total, 0, mesh);
-    sceGumPopMatrix();
+    RenderVec3 tr = { -g_relBaseX, -g_relBaseY, -g_relBaseZ };
+    g_renderer.MatrixTranslateV(&tr);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, total, mesh, Renderer::VERTEX_TYPE_PCT);
+    g_renderer.MatrixPop();
     if (g_terrain.mipCount && !g_noMipmap) textureMipAuto();
-    sceGuDepthOffset(0);
+    g_renderer.StateSetDepthBias(0);
 
-    sceGuDepthMask(GU_FALSE);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
 }
 
 static void renderMiningCrack(float ex, float ey, float ez) {
@@ -1129,20 +1415,31 @@ static void renderSelectionOutline(float ex, float ey, float ez) {
     if (!g_blockOutline) return;
     if (!g_worldBuilt || !g_level.player) return;
 
+    float aimY = g_level.player->yRot, aimX = g_level.player->xRot;
+#if defined(PLATFORM_ANDROID)
+    if (inputTouchActive() && !inputTouchAiming() && !inputTouchCrosshair()) return;
+    inputTouchPick(&aimY, &aimX);
+#endif
     BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z,
-                             g_level.player->yRot, g_level.player->xRot, 5.0f);
+                             aimY, aimX, 5.0f);
 
     if (!hit.hit) return;
     unsigned char id = worldBlock(&g_world, hit.x, hit.y, hit.z);
     if (id == BLOCK_INVISIBLE_BEDROCK) return;
 
-    float boxes[3][6];
+    float boxes[TILE_MAX_BOXES][6];
     int nb = worldSelectionBoxes(&g_world, hit.x, hit.y, hit.z, boxes);
     if (nb <= 0) return;
 
+    if (isStairs(id)) {
+        boxes[0][0] = (float)hit.x;     boxes[0][1] = (float)hit.y;     boxes[0][2] = (float)hit.z;
+        boxes[0][3] = hit.x + 1.0f;     boxes[0][4] = hit.y + 1.0f;     boxes[0][5] = hit.z + 1.0f;
+        nb = 1;
+    }
+
     (void)id;
     extern float g_relBaseX, g_relBaseY, g_relBaseZ;
-    ScePspFVector3 tr = { -g_relBaseX, -g_relBaseY, -g_relBaseZ };
+    RenderVec3 tr = { -g_relBaseX, -g_relBaseY, -g_relBaseZ };
 
     {
         const float GROW = 0.002f;
@@ -1156,7 +1453,7 @@ static void renderSelectionOutline(float ex, float ey, float ez) {
 
         struct FillVtx { unsigned int color; float x, y, z; };
 
-        FillVtx* v = (FillVtx*)guFrameAlloc((nb * 24 > 108 ? nb * 24 : 108) * sizeof(FillVtx));
+        FillVtx* v = (FillVtx*)g_renderer.FrameAlloc((nb * 24 > 108 ? nb * 24 : 108) * sizeof(FillVtx));
     if (!v) return;
         int n = 0;
 
@@ -1236,89 +1533,63 @@ static void renderSelectionOutline(float ex, float ey, float ez) {
         }
 
         if (n > 0) {
-            sceGuDisable(GU_TEXTURE_2D);
-            sceGuDisable(GU_BLEND);
-            sceGuDisable(GU_CULL_FACE);
-            sceGuDepthMask(GU_TRUE);
-            sceGuDepthOffset(80);
-            sceGumMatrixMode(GU_MODEL);
-            sceGumPushMatrix();
-            sceGumLoadIdentity();
-            sceGumTranslate(&tr);
-            sceGumDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, n, 0, v);
-            sceGumPopMatrix();
-            sceGuDepthOffset(0);
-            sceGuDepthMask(GU_FALSE);
-            sceGuEnable(GU_CULL_FACE);
+            g_renderer.StateSetTextureEnable(false);
+            g_renderer.StateSetBlendEnable(false);
+            g_renderer.StateSetFaceCull(false);
+            g_renderer.StateSetDepthWrite(false);
+            g_renderer.StateSetDepthBias(Renderer::OVERLAY_DEPTH_BIAS);
+            g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+            g_renderer.MatrixPush();
+            g_renderer.MatrixSetIdentity();
+            g_renderer.MatrixTranslateV(&tr);
+            g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_LINE_LIST, n, v, Renderer::VERTEX_TYPE_PC);
+            g_renderer.MatrixPop();
+            g_renderer.StateSetDepthBias(0);
+            g_renderer.StateSetDepthWrite(true);
+            g_renderer.StateSetFaceCull(true);
         }
     }
 
-    sceGuDepthMask(GU_FALSE);
-    sceGuEnable(GU_CULL_FACE);
-    sceGuEnable(GU_TEXTURE_2D);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetTextureEnable(true);
 }
 
-bool gameProgressScreenUp() { return g_saveRequested || g_isoMapRequested || !g_worldBuilt; }
+bool gameProgressScreenUp() { return g_saveRequested || !g_worldBuilt; }
 
-unsigned int skyIsoBackdropColor() { return g_voidColorNow; }
+static bool        s_settling = false;
+extern bool        g_worldSettling;
+static float       s_settleT0 = 0.0f;
+static float       s_settleRing[30];
+static int         s_settleN = 0;
+static const char* s_settleTitle = "";
+bool gameSettling() { return s_settling; }
+static void gameSettleBegin(const char* title) {
+    s_settling = g_worldSettling = true; s_settleTitle = title; s_settleN = 0;
+    s_settleT0 = nowSeconds();
+}
+bool gameSettleOverlay(MenuState& s) {
+    if (!s_settling) return false;
+    const float now = nowSeconds();
+    const float t30ago = s_settleRing[s_settleN % 30];
+    s_settleRing[s_settleN % 30] = now;
+    s_settleN++;
+    const bool calm = s_settleN > 30 && now - t30ago < 1.15f;
+    if ((calm && now - s_settleT0 > 0.5f) || now - s_settleT0 > 8.0f) {
+        s_settling = g_worldSettling = false;
+        profLoadMark("settled");
+    }
 
-static MenuState* s_isoMenu = 0;
-static void isoMapProgress(int pct) {
-    if (!guStartFrame(0xFF000000u)) return;
-    drawGeneratingScreen(*s_isoMenu, pct, "Rendering map", "Isometric map");
-    guFinishFrame();
-    guPresent();
-    sceDisplayWaitVblankStart();
+    g_renderer.Clear(Renderer::CLEAR_DEPTH);
+    drawGeneratingScreen(s, 100, "Generating spawn area", s_settleTitle);
+    return true;
 }
 
 void gameRender(MenuState& s) {
+    profBegin(PROF_XPRE);
 
-    if (g_worldBuilt && g_isoMapRequested && !g_saveRequested && !g_photoPending) {
-        static int isoStage = 0, isoHold = 0;
-        static bool isoOk = false;
-        if (isoStage == 0) {
-            drawGeneratingScreen(s, 0, "Rendering map", "Isometric map");
-            isoStage = 1;
-            return;
-        }
-        if (isoStage == 1) {
-
-            char dir[256], full[320];
-            const char* dev = pathDevice();
-            snprintf(dir, sizeof(dir), "%s/PSP", dev);                 sceIoMkdir(dir, 0777);
-            snprintf(dir, sizeof(dir), "%s/PSP/PHOTO", dev);           sceIoMkdir(dir, 0777);
-            snprintf(dir, sizeof(dir), "%s/PSP/PHOTO/Minecraft", dev); sceIoMkdir(dir, 0777);
-            for (int pass = 0; pass < 2; pass++) {
-                if (pass == 1) {
-                    strncpy(dir, assetPath("screenshots"), sizeof(dir) - 1);
-                    dir[sizeof(dir) - 1] = '\0';
-                    sceIoMkdir(dir, 0777);
-                }
-                for (int i = 0; i < 10000; i++) {
-                    snprintf(full, sizeof(full), "%s/map_%04d.png", dir, i);
-                    FILE* probe = fopen(full, "rb");
-                    if (!probe) break;
-                    fclose(probe);
-                }
-                FILE* probe = fopen(full, "wb");
-                if (probe) { fclose(probe); break; }
-            }
-            extern bool isoMapRender(World*, const Texture*, const char*, void (*)(int));
-            guFinishFrame();
-
-            sceDisplayWaitVblankStart();
-            s_isoMenu = &s;
-            isoOk = isoMapRender(&g_world, g_haveTerrain ? &g_terrain : 0, full, isoMapProgress);
-            if (!isoOk) remove(full);
-            guStartFrame(0xFF000000u);
-            isoStage = 2; isoHold = 0;
-        }
-        drawGeneratingScreen(s, 100, isoOk ? "Map saved to Photo" : "Map render failed", "Isometric map");
-        if (++isoHold >= 90) { g_isoMapRequested = false; isoStage = 0; }
-        return;
-    }
     static bool s_iconShotDone = false;
-    if (g_worldBuilt && g_saveRequested && !s_iconShotDone && !g_photoPending) {
+    if (g_worldBuilt && g_saveRequested && !s_iconShotDone && !g_photoPending && g_dimHopTarget == DIM_NO_HOP) {
         s_iconShotDone = true;
         const char* iconDir = LevelStorage::getActiveDir();
         if (iconDir && iconDir[0] != '\0') {
@@ -1330,13 +1601,15 @@ void gameRender(MenuState& s) {
     }
     if (g_worldBuilt && g_saveRequested && !g_photoPending) {
         static int saveStage = 0;
-        struct SaveArgs { World* w; long seed; int gamemode; char dir[320]; char name[64]; };
+        struct SaveArgs { World* w; long long seed; int gamemode; char dir[320]; char name[64]; bool commit; };
         static SaveArgs sArgs;
         static volatile bool g_saveThreadDone = false;
         extern volatile int g_powerSuspended;
-        if (saveStage == 0 && g_powerSuspended) { drawGeneratingScreen(s, 0, "Saving chunks"); return; }
+        if (saveStage == 0 && g_powerSuspended) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); return; }
         if (saveStage == 0) {
             sArgs.w = &g_world;
+
+            sArgs.commit = g_dimHopTarget == DIM_NO_HOP;
             const char* actDir = LevelStorage::getActiveDir();
             if (actDir && actDir[0] != '\0') {
                 strncpy(sArgs.dir, actDir, sizeof(sArgs.dir) - 1);
@@ -1358,25 +1631,52 @@ void gameRender(MenuState& s) {
             }
             g_terrainProgress = 0;
             g_saveThreadDone = false;
-            int thid = sceKernelCreateThread("world_save", [](SceSize, void* argp) -> int {
+            int thid = sysThreadCreate("world_save", [](unsigned int, void* argp) -> int {
                 SaveArgs* a = (SaveArgs*)argp;
-                LevelStorage::save(a->w, a->dir, a->seed, a->gamemode, a->name);
+                LevelStorage::save(a->w, a->dir, a->seed, a->gamemode, a->name, false, a->commit);
                 g_saveThreadDone = true;
 
-                sceKernelExitDeleteThread(0);
+                sysThreadExitDelete();
                 return 0;
-            }, 0x22, 0x10000, 0, 0);
-            if (thid >= 0) sceKernelStartThread(thid, sizeof(SaveArgs), &sArgs);
-            else { LevelStorage::save(sArgs.w, sArgs.dir, sArgs.seed, sArgs.gamemode, sArgs.name); g_saveThreadDone = true; }
-            drawGeneratingScreen(s, 0, "Saving chunks");
+            }, 0x22, 0x10000, 0);
+            if (thid >= 0) sysThreadStart(thid, sizeof(SaveArgs), &sArgs);
+            else { LevelStorage::save(sArgs.w, sArgs.dir, sArgs.seed, sArgs.gamemode, sArgs.name, false, sArgs.commit); g_saveThreadDone = true; }
+            drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true);
             saveStage = 1;
             return;
         }
-        drawGeneratingScreen(s, g_terrainProgress, "Saving chunks");
+
+        drawGeneratingScreen(s, g_terrainProgress,
+                             g_terrainProgress >= 100 ? "Finalizing..." : "Preparing Chunks...",
+                             saveTitle(), true);
         if (g_saveThreadDone) {
 
-            g_saveRequested = false; saveStage = 0;
+            g_saveRequested = false; g_saveIsAuto = false; saveStage = 0;
             s_iconShotDone = false;
+
+            if (sArgs.commit) {
+                const char* slash = strrchr(sArgs.dir, '/');
+                const char* base = slash ? slash + 1 : sArgs.dir;
+                for (int i = 0; i < s.worlds.count; i++)
+                    if (strcmp(s.worlds.names[i], base) == 0) { worldListCommit(&s.worlds, i); break; }
+            }
+#if defined(PLATFORM_GC)
+            extern bool saveWasIncomplete();
+
+            bool listed = true;
+            if (sArgs.commit) { if (g_quitAfterSave) listed = cardFlush(); else cardFlushSoon(); }
+            if (sArgs.commit && (saveWasIncomplete() || (!listed && gcCanSave()))) {
+                g_quitAfterSave = false;
+                hudChatMessage("Not everything could be saved. Is the Memory Card full, or was it taken out?");
+            } else if (sArgs.commit && !gcCanSave())
+                hudChatMessage("No Memory Card: this world is gone when you turn the console off.");
+#elif defined(PLATFORM_PC)
+            extern bool saveWasIncomplete();
+            if (sArgs.commit && saveWasIncomplete()) {
+                g_quitAfterSave = false;
+                hudChatMessage("The world could not be saved. Is the storage full?");
+            }
+#endif
             g_terrainProgress = 0;
             extern MiningState g_mining;
             g_mining.active = false; g_mining.progress = 0.0f;
@@ -1384,8 +1684,9 @@ void gameRender(MenuState& s) {
             if (g_quitAfterSave) {
                 g_quitAfterSave = false;
                 quitToMenuNoSave(s);
-                s.screen = SCREEN_TITLE;
             }
+
+            if (g_dimHopTarget != DIM_NO_HOP) dimensionHopTeardown();
         }
         return;
     }
@@ -1394,70 +1695,125 @@ void gameRender(MenuState& s) {
 
         if (g_genStage == GS_SHOW) {
 
-            drawGeneratingScreen(s, 0);
+            drawGeneratingScreen(s, 0, "", g_dimHopEntry ? hopTitle() : "Initializing server");
             g_genStage = GS_TERRAIN;
             return;
         }
         if (g_genStage == GS_TERRAIN) {
 
+            if (s.worldSelected >= 0 && s.worldSelected < s.worlds.count) {
+                char pack[40];
+                texturePackForWorld(s.worlds.names[s.worldSelected], pack, sizeof pack);
+                texturePackApply(pack);
+            }
+
+            { extern float worldViewDistEffective(float); worldViewDistEffective(g_viewDist); }
+
             textureForgetFailures();
 
             if (!g_haveTerrain) {
-                g_haveTerrain = loadTexVram(&g_terrain, "data/images/terrain.png", GU_PSM_8888);
+                g_haveTerrain = loadTexVram(&g_terrain, "data/images/terrain.png", TEX_FMT_8888);
                 if (g_haveTerrain) {
                     bool m1 = loadTexMip(&g_terrain, 0, "data/images/terrainMipMapLevel2.png");
                     bool m2 = loadTexMip(&g_terrain, 1, "data/images/terrainMipMapLevel3.png");
                     if (!m1 || !m2) textureGenMips(&g_terrain, 16);
+
+                    textureBleedTransparent(&g_terrain, 16);
                 }
             }
             if (!g_haveGuiBlocks)
-                g_haveGuiBlocks = loadTexVram(&g_guiBlocks, "data/images/gui/gui_blocks.png", GU_PSM_5551);
+                g_haveGuiBlocks = loadTexVram(&g_guiBlocks, "data/images/gui/gui_blocks.png", TEX_FMT_5551);
             if (!g_haveClouds)
-                g_haveClouds = loadTex16(&g_clouds, "data/images/environment/clouds.png", GU_PSM_5551);
+                g_haveClouds = loadTex16(&g_clouds, "data/images/environment/clouds.png", TEX_FMT_5551);
 
             if (!g_haveSun)
                 g_haveSun = loadTex(&g_sun, "data/images/environment/sun.png");
             if (!g_haveMoon)
                 g_haveMoon = loadTex(&g_moon, "data/images/environment/moon_phases.png");
+
+            if (!g_haveTunnel)
+            {
+
+                g_haveTunnel = textureLoad(assetPath("data/images/misc/tunnel.png"), &g_tunnel) ||
+                               textureLoad("data/images/misc/tunnel.png", &g_tunnel);
+                if (g_haveTunnel) { textureGenMips(&g_tunnel, 8); textureSwizzle(&g_tunnel); }
+            }
+
+            if (!g_haveRain)
+                g_haveRain = loadTex16(&g_rainTex, "data/images/environment/rain.png", TEX_FMT_4444);
+            if (!g_haveSnow)
+                g_haveSnow = loadTex16(&g_snowTex, "data/images/environment/snow.png", TEX_FMT_4444);
             skyBuildStars();
             if (!g_haveParticles)
                 g_haveParticles = loadTex(&g_particlesTex, "data/images/particles.png");
+            if (!g_haveExplosion)
+                g_haveExplosion = loadTex(&g_explosionTex, "data/images/misc/explosion.png");
+            if (!g_haveXpOrb)
+                g_haveXpOrb = loadTex(&g_xpOrbTex, "data/images/item/xporb.png");
 
             bool sel = (s.worldSelected >= 0 && s.worldSelected < s.worlds.count);
-            long seedVal = sel ? s.worlds.seeds[s.worldSelected] : 0;
+            long long seedVal = sel ? s.worlds.seeds[s.worldSelected] : 0;
 
-            struct TerrainArgs { World* w; long seed; int gamemode; int worldType; int genMask;
-                                 char dir[320]; char name[64]; };
+            struct TerrainArgs { World* w; long long seed; int gamemode; int worldType; bool mapFeatures; bool bonusChest;
+                                 char dir[320]; char name[64]; bool findSeed; WorldList* list; int index; };
             static TerrainArgs tArgs;
             tArgs.w = &g_world;
             tArgs.seed = seedVal;
             tArgs.gamemode = sel ? s.worlds.gameModes[s.worldSelected] : 1;
             tArgs.worldType = sel ? s.worlds.worldTypes[s.worldSelected] : WORLD_TYPE_OLD;
-
-            tArgs.genMask = sel ? s.worlds.genMasks[s.worldSelected] : GEN_FEATURES_ALL_ON;
+            tArgs.mapFeatures = sel ? s.worlds.mapFeatures[s.worldSelected] != 0 : true;
+            tArgs.bonusChest = sel && s.worlds.bonusChest[s.worldSelected] != 0;
             char rel[320];
             snprintf(rel, sizeof(rel), "saves/%s", sel ? s.worlds.names[s.worldSelected] : "world");
             strncpy(tArgs.dir, savePath(rel), sizeof(tArgs.dir) - 1);
             tArgs.dir[sizeof(tArgs.dir) - 1] = '\0';
             strncpy(tArgs.name, sel ? s.worlds.displayNames[s.worldSelected] : "World", sizeof(tArgs.name) - 1);
             tArgs.name[sizeof(tArgs.name) - 1] = '\0';
+
+            tArgs.findSeed = s.findSeedPending && sel && !g_dimHopEntry && !LevelStorage::hasSave(tArgs.dir);
+            s.findSeedPending = false;
+            tArgs.list = &s.worlds;
+            tArgs.index = s.worldSelected;
+
+            if (!g_dimHopEntry) dimensionApply(DIM_OVERWORLD);
             LevelStorage::setActiveWorld(tArgs.dir, tArgs.seed, tArgs.gamemode, tArgs.name,
-                                         tArgs.worldType, tArgs.genMask);
-            worldListTouch(tArgs.dir);
+                                         tArgs.worldType, tArgs.mapFeatures, tArgs.bonusChest);
+
+            s_optionsList = sel ? &s.worlds : 0;
+            s_optionsIndex = sel ? s.worldSelected : -1;
+            gameOptionsActivate(sel ? s.worlds.hostOptions[s.worldSelected] : HOST_OPTIONS_DEFAULT,
+                                sel ? s.worlds.gameRules[s.worldSelected] : GAME_RULES_DEFAULT,
+                                sel ? persistGameOptions : 0);
 
             playerSpawnEnsure();
             g_loadedFromDisk = false;
             g_genPhase = 0;
             g_terrainProgress = 0;
             g_terrainThreadDone = false;
-            int thid = sceKernelCreateThread("terrain_gen", [](SceSize args, void* argp) -> int {
+            profLoadMark(0);
+            int thid = sysThreadCreate("terrain_gen", [](unsigned int args, void* argp) -> int {
                 TerrainArgs* a = (TerrainArgs*)argp;
-                if (LevelStorage::hasSave(a->dir)) {
-                    long s2; int gt;
+                if (g_dimHopEntry) {
+
+                    if (!LevelStorage::loadDimension(a->w, a->dir)) g_worldAllocFailed = true;
+                    else if (!g_dimHopRespawn) portalForce(a->w, g_level.player);
+                    g_loadedFromDisk = true;
+                } else if (LevelStorage::hasSave(a->dir)) {
+                    long long s2; int gt;
 
                     if (!LevelStorage::load(a->w, a->dir, &s2, &gt)) g_worldAllocFailed = true;
                     g_loadedFromDisk = true;
                 } else {
+                    if (a->findSeed) {
+                        g_genPhase = 2;
+
+                        a->seed = worldGenFindSeed([](int tries) { g_terrainProgress = tries % 100; });
+                        worldListSetSeed(a->list, a->index, a->seed);
+                        LevelStorage::setActiveWorld(a->dir, a->seed, a->gamemode, a->name,
+                                                     a->worldType, a->mapFeatures, a->bonusChest);
+                        g_terrainProgress = 0;
+                        g_genPhase = 0;
+                    }
                     if (!worldInitTerrain(a->w, a->seed, a->worldType)) g_worldAllocFailed = true;
 
                     { int sx, sz, feetY; worldFindSpawn(a->w, &sx, &sz, &feetY);
@@ -1470,17 +1826,18 @@ void gameRender(MenuState& s) {
                 }
                 g_terrainThreadDone = true;
 
-                sceKernelExitDeleteThread(0);
+                sysThreadExitDelete();
                 return 0;
-            }, 0x22, 0x10000, 0, 0);
+            }, 0x22, 0x10000, 0);
 
+            s_worldIsNew = !g_dimHopEntry && !LevelStorage::hasSave(tArgs.dir);
             if (thid >= 0) {
-                sceKernelStartThread(thid, sizeof(TerrainArgs), &tArgs);
+                sysThreadStart(thid, sizeof(TerrainArgs), &tArgs);
                 g_genStage = GS_TERRAIN_WAIT;
             } else {
 
                 if (LevelStorage::hasSave(tArgs.dir)) {
-                    long s2; int gt;
+                    long long s2; int gt;
                     if (!LevelStorage::load(&g_world, tArgs.dir, &s2, &gt)) g_worldAllocFailed = true;
                     g_loadedFromDisk = true;
                 } else {
@@ -1502,38 +1859,95 @@ void gameRender(MenuState& s) {
             return;
         }
         if (g_genStage == GS_TERRAIN_WAIT) {
-            const char* status = g_loadedFromDisk ? "Loading world"
-                               : (g_genPhase == 1 ? "Saving chunks" : "Building terrain");
+#if defined(PLATFORM_3DS)
+            {
+                static bool s_read = false;
+                if (!s_read) s_read = !texturePreloadDir("data/images/mob", 1) && !texturePreloadDir("data/images/armor", 1);
+            }
+#endif
 
-            drawGeneratingScreen(s, g_terrainProgress * 90 / 100, status);
+            const char* status = !s_worldIsNew ? "Loading spawn area"
+                               : g_genPhase == 2 ? "Finding Seed for the World Generator"
+                               : (g_genPhase == 1 ? "Finalizing..." : "Generating spawn area");
+
+            drawGeneratingScreen(s, g_genPhase == 2 ? g_terrainProgress : g_terrainProgress * 90 / 100, status,
+                                 g_dimHopEntry ? hopTitle() : "Initializing server");
             if (g_terrainThreadDone && g_worldAllocFailed) {
 
+                profLoadMark("FAILED: out of memory, back to the world list");
                 g_worldAllocFailed = false;
                 g_genStage = GS_IDLE;
                 g_worldBuilt = false;
-                s.screen = SCREEN_WORLDS;
+                s.screen = SCREEN_LCE;
+                lceOpen(s, LCE_STARTGAME, false);
                 return;
             }
             if (g_terrainThreadDone) {
 
+                profLoadMark(g_loadedFromDisk ? "load from disk" : "generate + light + first save");
                 nearPatchReserve();
+                profLoadMark("near patch reserved");
+
+                {
+                    static bool s_mobFilesRead = false;
+                    if (!s_mobFilesRead) {
+                        s_mobFilesRead = true;
+                        texturePreloadDir("data/images/mob");
+                        texturePreloadDir("data/images/armor");
+                        profLoadMark("mob textures read");
+                    }
+                }
                 g_genStage = GS_MESHING;
             }
             return;
         }
         if (g_genStage == GS_MESHING) {
-            const int total = WORLD_CHUNKS_X * WORLD_CHUNKS_Z;
+
+            const int total = g_world.slotN * g_world.slotN;
             int done = worldBuildMeshesStep(&g_world, MESH_CHUNKS_PER_FRAME);
-            drawGeneratingScreen(s, 90 + (done * 10 / total));
+            {
+
+                static int s_lastQuarter = -1;
+                const int q = done * 4 / total;
+                if (done == 0 || q < s_lastQuarter) s_lastQuarter = -1;
+                if (q != s_lastQuarter) {
+                    s_lastQuarter = q;
+                    char m[48]; snprintf(m, sizeof(m), "meshing %d/%d chunks", done, total);
+                    profLoadMark(m);
+                }
+            }
+            drawGeneratingScreen(s, 90 + (done * 10 / total), "Generating spawn area",
+                                 g_dimHopEntry ? hopTitle() : "Initializing server");
 
             if (done >= total) {
 
+                profLoadMark("meshing");
                 worldGenWorkerStart(&g_world);
                 g_worldBuilt = true; g_genStage = GS_IDLE;
+                gameSettleBegin(g_dimHopEntry ? hopTitle() : "Initializing server");
                 extern int g_autosaveTick; g_autosaveTick = 0;
                 particlesReset();
+
+                if (!g_level.hasStronghold) {
+                    int sx, sz;
+                    if (structuresStronghold(&sx, &sz)) {
+                        g_level.xStronghold = sx;
+                        g_level.zStronghold = sz;
+                        g_level.hasStronghold = true;
+                    }
+                }
+
+                if (g_dimHopEntry) {
+                    g_dimHopEntry = false;
+                    if (g_dimHopRespawn) { g_dimHopRespawn = false; playerRespawnPlace(); }
+                    else playerSpawnAt(g_level.player->y);
+                    return;
+                }
                 bool freshWorld = !(g_loadedFromDisk && LevelStorage::loadedValidPlayerPos());
-                if (!freshWorld) {
+                if (!freshWorld && LevelStorage::loadedMovedFromNether()) {
+
+                    playerRespawnPlace();
+                } else if (!freshWorld) {
 
                     playerSpawnAt(g_level.player->y);
                 } else {
@@ -1555,24 +1969,43 @@ void gameRender(MenuState& s) {
                         g_level.player->resetPos(true);
                 }
 
+                if (s_worldIsNew && LevelStorage::getActiveBonusChest())
+                    generateBonusItemsNearSpawn(&g_level);
+
                 int gamemode = (s.worldSelected >= 0 && s.worldSelected < s.worlds.count)
                              ? s.worlds.gameModes[s.worldSelected] : 1;
-
-                int forced = activeLevelSource().forcedGameType();
-                if (forced >= 0) gamemode = forced;
                 gameModeInit(gamemode);
 
-                if (g_loadedFromDisk) LevelStorage::applyLoadedHotbar();
-                itemHandSnapEquip();
+                if (g_level.player) {
+                    Player::enableAllPlayerPrivileges(g_level.player->m_uiGamePrivileges, true);
+                    g_level.player->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_HOST, 1);
+                }
 
-                if (freshWorld) MobSpawner::populateInitial(&g_level);
+                if (g_loadedFromDisk) LevelStorage::applyLoadedHotbar();
+
+                if (!(g_loadedFromDisk && LevelStorage::loadedPlayerData()))
+                    MapItem::giveNewPlayerMap(&g_level, g_level.player);
+
+                if (tutorial::active() && !(g_loadedFromDisk && LevelStorage::loadedPlayerData())) {
+                    LocalPlayer* p = g_level.player;
+                    p->health = 12;
+                    p->getFoodData()->setFoodLevel(12);
+                    p->yRot = 81.59f;
+                    ItemInstance steak(ITEM_BEEF_COOKED, 1, 0);
+                    p->inventory->setItem(p->inventory->getLinkedSlot(0) + 10, &steak);
+                }
+                itemHandSnapEquip();
             }
             return;
 
         }
     }
 
-    if (g_craftOpen || g_armorOpen || g_furnaceOpen || g_chestOpen) {
+    {
+        extern bool g_endPoemOpen;
+        if (g_endPoemOpen) return;
+    }
+    if ((g_craftOpen || g_furnaceOpen || LceContainerScreen::s_open || g_chestOpen) && !lceWorldBehindUp()) {
 
         if (g_worldBuilt && g_level.player)
             worldRebuildStep(&g_world, g_level.player->x, g_level.player->y,
@@ -1670,7 +2103,7 @@ void gameRender(MenuState& s) {
     if (thirdNow) {
         const float baseCamX = nearOx, baseCamY = nearOy, baseCamZ = nearOz;
 
-        const float CLEAR = 0.18f;
+        const float CLEAR = 0.22f;
         for (int iter = 0; iter < 3; iter++) {
             bool moved = false;
             int cbx = (int)floorf(nearOx), cby = (int)floorf(nearOy), cbz = (int)floorf(nearOz);
@@ -1681,7 +2114,7 @@ void gameRender(MenuState& s) {
                 unsigned char bid = worldBlock(&g_world, bxx, byy, bzz);
                 if (!isSolidPhys(bid)) continue;
 
-                float bx[3][6];
+                float bx[TILE_MAX_BOXES][6];
                 int nb = tileShapeBoxes(&g_world, bxx, byy, bzz, bid,
                                         worldData(&g_world, bxx, byy, bzz), bx);
                 for (int b = 0; b < nb; b++) {
@@ -1726,12 +2159,24 @@ void gameRender(MenuState& s) {
             eyeBlk = worldBlock(&g_world, camBx, camBy + 1, camBz);
     }
 
-    float fov = isWaterId(eyeBlk) ? 60.0f : 70.0f;
+    float fov = g_fovOverride > 0 ? g_fovOverride : 70.0f;
+    {
+        LocalPlayer* p = g_level.player;
+        fov *= p->fovModO + (p->fovMod - p->fovModO) * a;
+        if (p->health <= 0) {
+            float duration = p->deathTime + a;
+            fov /= (1.0f - 500.0f / (duration + 500.0f)) * 2.0f + 1.0f;
+        }
+    }
+    if (isWaterId(eyeBlk)) fov = fov * 60.0f / 70.0f;
+    g_worldFov = fov;
 
     s_eyeBlk = eyeBlk;
 
+    profBegin(PROF_XNEARP);
     const bool nearPatchOk = nearPatchUpdate(&g_world,
                                              nearOx - bobDx, nearOy - bobDy, nearOz - bobDz, fov);
+    profEnd(PROF_XNEARP);
 
     const float TH = 1.3f, TV = 0.75f;
     float nearSolid = 2.0f;
@@ -1785,7 +2230,7 @@ void gameRender(MenuState& s) {
 
     g_nearZPlane = NEAR_Z;
 
-    guPerspective(fov, NEAR_Z, g_viewDist);
+    g_renderer.SetupPerspective(fov, NEAR_Z, g_viewDist * 2.0f);
 
     float roll = 0.0f;
 
@@ -1808,74 +2253,80 @@ void gameRender(MenuState& s) {
     extern float g_relBaseX, g_relBaseY, g_relBaseZ;
     g_relBaseX = floorf(ix); g_relBaseY = floorf(iy); g_relBaseZ = floorf(iz);
 
+    portalWarpSetup(a);
     loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, 0.0f, 0.0f, 0.0f);
 
     worldSetFrustumCamera(ex, ey, ez, ifx, ify, ifz, iyaw, fov,
-                          (float)GU_SCR_WIDTH / (float)GU_SCR_HEIGHT, NEAR_Z, g_viewDist);
+                          (float)Renderer::SCREEN_WIDTH / (float)Renderer::SCREEN_HEIGHT, NEAR_Z, g_viewDist);
 
-    if (g_cloudMode) {
-        sceGumMatrixMode(GU_PROJECTION);
-        sceGumLoadIdentity();
-        sceGumPerspective(fov, (float)GU_SCR_WIDTH / (float)GU_SCR_HEIGHT, NEAR_Z, CLOUD_FAR);
-        sceGumMatrixMode(GU_MODEL);
+    if (g_cloudMode && dimIsNatural()) {
+        g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION);
+        g_renderer.MatrixSetIdentity();
+        g_renderer.MatrixPerspective(fov, (float)Renderer::SCREEN_WIDTH / (float)Renderer::SCREEN_HEIGHT, NEAR_Z, CLOUD_FAR);
+        g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     }
 
     g_camYawNow = iyaw; g_camPitchNow = ipitch;
-    updateDayColors(a);
+    { ProfScope p(PROF_XDAYCOL); updateDayColors(a); }
+    profEnd(PROF_XPRE);
 
     profBegin(PROF_SKY);
     {
 
-        sceGumMatrixMode(GU_PROJECTION);
-        sceGumPushMatrix();
-        sceGumLoadIdentity();
-        sceGumPerspective(fov, (float)GU_SCR_WIDTH / (float)GU_SCR_HEIGHT, 0.15f, 400.0f);
-        sceGumMatrixMode(GU_MODEL);
-        sceGumLoadIdentity();
-        sceGuEnable(GU_FOG);
+        g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION);
+        g_renderer.MatrixPush();
+        g_renderer.MatrixSetIdentity();
+        g_renderer.MatrixPerspective(fov, (float)Renderer::SCREEN_WIDTH / (float)Renderer::SCREEN_HEIGHT, 0.15f, 400.0f);
+        g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+        g_renderer.MatrixSetIdentity();
+        g_renderer.StateSetFogEnable(true);
 
-        sceGuFog(0.0f, SKY_FOG_FAR, g_skyColorNow);
+        g_renderer.StateSetFog(0.0f, SKY_FOG_FAR, g_skyColorNow);
 
         float mN, mF; unsigned int mC;
         const bool eyeSubmerged = liquidEyeFog((int)floorf(px0), (int)floorf(py0),
                                                (int)floorf(pz0), &mN, &mF, &mC);
         skyBackdrop(eyeSubmerged ? mC : g_skyColorNow);
+
+        if (dimIsEnd()) renderEndSky(px0, py0, pz0);
+        if (dimIsNatural()) {
         if (!eyeSubmerged) renderSky(px0, py0, pz0);
 
         renderSunOrMoon(a, true,  px0, py0, pz0);
         renderSunOrMoon(a, false, px0, py0, pz0);
         renderStars(a, px0, py0, pz0);
         if (!eyeSubmerged) renderSkyVoid(px0, py0, pz0);
-        sceGumMatrixMode(GU_PROJECTION);
-        sceGumPopMatrix();
+        }
+        g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION);
+        g_renderer.MatrixPop();
 
-        sceGuEnable(GU_DEPTH_TEST);
+        g_renderer.StateSetDepthTestEnable(true);
 
-        sceGuDepthMask(GU_FALSE);
+        g_renderer.StateSetDepthWrite(true);
     }
     profEnd(PROF_SKY);
 
     loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, g_relBaseX, g_relBaseY, g_relBaseZ);
 
     if (g_animateTextures)
-        animateWaterTexture();
+        { ProfScope p(PROF_XANIM); animateWaterTexture(); }
 
     if (g_haveTerrain) {
 
         if (g_noMipmap) textureBindNoMip(&g_terrain);
         else            textureBind(&g_terrain);
     }
-    else sceGuDisable(GU_TEXTURE_2D);
+    else g_renderer.StateSetTextureEnable(false);
 
-    sceGuEnable(GU_ALPHA_TEST);
-    sceGuAlphaFunc(GU_GREATER, 0, 0xff);
+    g_renderer.StateSetAlphaTestEnable(true);
+    g_renderer.StateSetAlphaFunc(Renderer::CMP_GREATER, 25, 0xff);
 
-    sceGuDisable(GU_BLEND);
+    g_renderer.StateSetBlendEnable(false);
 
     extern float worldViewDistEffective(float slider);
     const float vdEff = worldViewDistEffective(g_viewDist);
 
-    sceGuEnable(GU_FOG);
+    g_renderer.StateSetFogEnable(true);
 
     extern float g_fogCullDist;
     g_fogCullDist = 0.0f;
@@ -1883,7 +2334,7 @@ void gameRender(MenuState& s) {
     #define SET_WORLD_FOG(n, f, c) do { \
         s_worldFogNear = (n); s_worldFogFar = (f); s_worldFogColor = (c); \
         g_clearColorNow = s_worldFogColor; \
-        sceGuFog(s_worldFogNear, s_worldFogFar, s_worldFogColor); \
+        g_renderer.StateSetFog(s_worldFogNear, s_worldFogFar, s_worldFogColor); \
     } while (0)
     float lqNear, lqFar; unsigned int lqCol;
     if (liquidEyeFog((int)floorf(ix), (int)floorf(iy), (int)floorf(iz), &lqNear, &lqFar, &lqCol)) {
@@ -1896,6 +2347,13 @@ void gameRender(MenuState& s) {
 
         float fogDist = vdEff;
 
+        const float fa = g_fogAmount;
+        if (!dimIsNatural()) {
+            const float fogEnd = (vdEff < 192.0f ? vdEff : 192.0f) * (1.0f - 0.5f * fa);
+            SET_WORLD_FOG(vdEff * (0.6f - 0.55f * fa), fogEnd, g_skyColorNow);
+            if (fogEnd < vdEff) g_fogCullDist = fogEnd + 24.0f;
+        } else {
+
         if (activeLevelSource().hasBedrockFog() && !g_level.player->inventory->isCreative()) {
             int sky = lightSkyGet(&g_world, (int)floorf(ix), (int)floorf(iy), (int)floorf(iz));
             float yy = (float)sky / 16.0f + (iy + 4.0f) / 32.0f;
@@ -1907,90 +2365,114 @@ void gameRender(MenuState& s) {
             }
         }
 
-        SET_WORLD_FOG(fogDist * 0.7f, fogDist, g_skyColorNow);
+        SET_WORLD_FOG(fogDist * (0.9f - 0.2f * fa), fogDist, g_skyColorNow);
 
         if (fogDist < vdEff) g_fogCullDist = fogDist + 24.0f;
+        }
     }
 
     extern bool g_eyeInLava;
     g_eyeInLava = isLavaId(eyeBlk);
 
-    sceGuFrontFace(GU_CCW);
+    g_renderer.StateSetFrontFaceCCW(true);
     profBegin(PROF_WORLD);
     worldDraw(&g_world, px0, py0, pz0, vdEff, g_haveTerrain ? &g_terrain : 0);
     profEnd(PROF_WORLD);
 
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
     profBegin(PROF_ENTITY);
+    profBegin(PROF_XEMOB);
     EntityRenderDispatcher::getInstance()->renderAll(&g_level, a);
+    profEnd(PROF_XEMOB);
+    profBegin(PROF_XETILE);
     renderAllTileEntities(&g_level, a);
+    profEnd(PROF_XETILE);
+    profBegin(PROF_XEBODY);
 
     renderMiningCrack(px0, py0, pz0);
 
     extern int g_thirdPerson;
 
     if ((g_photoPending && !g_photoIsIcon) ||
-        (g_thirdPerson && !(g_level.player && g_level.player->isSleeping())))
+        (g_thirdPerson && !g_photoPending && !(g_level.player && g_level.player->isSleeping())))
         playerModelRender(a);
+    profEnd(PROF_XEBODY);
 
-    guListSync();
-    guGlobalsCheck(GU_PHASE_ENTITY);
+    g_renderer.ListSync();
+    g_renderer.DebugCheckState(Renderer::PHASE_ENTITY);
     profEnd(PROF_ENTITY);
 
-    if (g_worldBuilt && g_cloudMode) {
-        loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, 0.0f, 0.0f, 0.0f);
-        renderCloudPass(a, px0, py0, pz0);
-        loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, g_relBaseX, g_relBaseY, g_relBaseZ);
-    }
-
     if (g_haveTerrain) { if (g_noMipmap) textureBindNoMip(&g_terrain); else textureBind(&g_terrain); }
-    sceGuDepthMask(GU_TRUE);
-    if (isWaterId(eyeBlk)) sceGuFrontFace(GU_CW);
+    g_renderer.StateSetDepthWrite(false);
+
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
+
+    g_renderer.StateSetFaceCull(false);
 
     profBegin(PROF_WATER);
     worldDrawWater(&g_world, px0, py0, pz0, g_viewDist);
     profEnd(PROF_WATER);
-    if (isWaterId(eyeBlk)) sceGuFrontFace(GU_CCW);
+    g_renderer.StateSetFaceCull(true);
+
+    if (g_worldBuilt && g_cloudMode && dimIsNatural()) {
+        loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, 0.0f, 0.0f, 0.0f);
+        { ProfScope p(PROF_XCLOUD); renderCloudPass(a, px0, py0, pz0); }
+        loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, g_relBaseX, g_relBaseY, g_relBaseZ);
+    }
+    g_renderer.StateSetDepthWrite(false);
 
     profBegin(PROF_PART);
     if (g_haveParticles)
         particlesRender(&g_world, iyaw, ipitch, a,
                         g_haveTerrain ? &g_terrain : 0, &g_particlesTex,
-                        g_haveGuiBlocks ? &g_guiBlocks : 0);
+                        g_haveGuiBlocks ? &g_guiBlocks : 0,
+                        g_haveExplosion ? &g_explosionTex : 0);
     profEnd(PROF_PART);
 
-    sceGuDepthMask(GU_FALSE);
+    profBegin(PROF_RAIN);
+    if (g_worldBuilt)
+        renderSnowAndRain(a, px0, py0, pz0, g_haveRain ? &g_rainTex : 0, g_haveSnow ? &g_snowTex : 0);
+    profEnd(PROF_RAIN);
 
+    g_renderer.StateSetDepthWrite(true);
+
+    profBegin(PROF_XOUTLINE);
     renderSelectionOutline(px0, py0, pz0);
+    profEnd(PROF_XOUTLINE);
 
     loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, 0.0f, 0.0f, 0.0f);
 
     extern int g_thirdPerson;
 
     if (!g_thirdPerson && g_level.player && g_level.player->health > 0 &&
-        !g_level.player->isSleeping() && !g_photoPending && !g_hideGui) {
+        !g_level.player->isSleeping() && !g_photoPending && !g_hideGui && g_displayHand) {
+        profBegin(PROF_XHAND);
         itemHandDraw(a, bs, bc);
+        profEnd(PROF_XHAND);
     }
 
+    profBegin(PROF_XFIRE);
     if (g_worldBuilt) fireScreenEffect();
 
     profBegin(PROF_HUD);
 
-    guListSync();
-    guGlobalsCheck(GU_PHASE_2D);
+    g_renderer.ListSync();
+    g_renderer.DebugCheckState(Renderer::PHASE_2D);
 
-    guOrtho();
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+    g_renderer.SetupOrtho2D();
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
 
-    sceGuEnable(GU_ALPHA_TEST);
-    sceGuAlphaFunc(GU_GREATER, 0, 0xff);
-    sceGuDisable(GU_FOG);
-    sceGuDisable(GU_DEPTH_TEST);
+    g_renderer.StateSetAlphaTestEnable(true);
+    g_renderer.StateSetAlphaFunc(Renderer::CMP_GREATER, 0, 0xff);
+    g_renderer.StateSetFogEnable(false);
+    g_renderer.StateSetDepthTestEnable(false);
 
-    sceGuFrontFace(GU_CW);
-    sceGuScissor(0, 0, 480, 272);
+    g_renderer.StateSetFrontFaceCCW(false);
+    g_renderer.StateSetScissor(0, 0, 480, 272);
 
     if (g_worldBuilt) drawInWallOverlay(camEyeX, camEyeY, camEyeZ);
 
@@ -1998,7 +2480,11 @@ void gameRender(MenuState& s) {
         inBedRenderFade(s);
 
     if (g_worldBuilt && !g_photoPending && !g_hideGui) {
-        if (g_invOpen) inventoryDraw(s);
+        drawPumpkinOverlay();
+        drawPortalOverlay(a);
+        profEnd(PROF_XFIRE);
+        profBegin(PROF_XHOTBAR);
         hotbarDraw(s);
+        profEnd(PROF_XHOTBAR);
     }
 }

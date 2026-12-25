@@ -1,0 +1,41 @@
+include sources.mk
+
+DEVKITPRO ?= /opt/devkitpro
+DEVKITPPC ?= $(DEVKITPRO)/devkitPPC
+PREFIX   = $(DEVKITPPC)/bin/powerpc-eabi-
+OGC      = $(DEVKITPRO)/libogc
+PORTLIBS = $(DEVKITPRO)/portlibs/ppc
+OUT      = build/gc
+ELF      = $(OUT)/mcgc.elf
+DOL      = $(OUT)/mcgc.dol
+GC_SRCS  = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
+           src/platform/wii/sys_wii.cpp src/platform/wii/input_wii.cpp \
+           src/platform/dialog_pad.cpp src/platform/wii/power_wii.cpp src/platform/wii/sound_wii.cpp \
+           src/platform/gc/boot_gc.cpp src/platform/gc/aram_gc.cpp src/platform/gc/card_gc.cpp \
+           src/render/gx/render_gx.cpp
+
+CXX      = $(PREFIX)g++
+MACH     = -DGEKKO -mogc -mcpu=750 -meabi -mhard-float
+CXXFLAGS = -std=gnu++17 $(MACH) -O2 -fsigned-char -fno-exceptions -fno-asynchronous-unwind-tables \
+           -ffunction-sections -fdata-sections -Wall -MMD -MP -DPLATFORM_WII -DPLATFORM_GC \
+           -Isrc -I$(OGC)/include -I$(PORTLIBS)/include $(EXTRA_CFLAGS)
+LDFLAGS  = $(MACH) -Wl,--gc-sections -Wl,-Map,$(OUT)/mcgc.map -L$(OGC)/lib/cube -L$(PORTLIBS)/lib
+LIBS     = -lmpg123 -lpng -lz -lfat -logc -lm
+
+OBJS = $(GC_SRCS:%.cpp=$(OUT)/%.o)
+
+$(DOL): $(ELF)
+	$(DEVKITPRO)/tools/bin/elf2dol $< $@
+
+$(ELF): $(OBJS)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+$(OUT)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(OUT)/src $(ELF) $(DOL)
+
+.PHONY: clean
+-include $(OBJS:.o=.d)

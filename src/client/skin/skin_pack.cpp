@@ -1,6 +1,11 @@
+#if defined(PLATFORM_ANDROID)
+#include "platform/path.h"
+#define PACK_FILE(rel) assetPath(rel)
+#else
+#define PACK_FILE(rel) (rel)
+#endif
 #include "client/skin/skin_pack.h"
 
-#include <pspgu.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -276,7 +281,7 @@ done:
 
 bool skinPackOpen(const char* path, SkinPack* out) {
     memset(out, 0, sizeof(*out));
-    FILE* f = fopen(path, "rb");
+    FILE* f = fopen(PACK_FILE(path), "rb");
     if (!f) return false;
     copyStr(out->path, sizeof(out->path), path);
 
@@ -319,16 +324,16 @@ static bool loadPackPng(const SkinPack& p, unsigned int offset, unsigned int siz
         if (s_fileOwner && s_fileOwner->file) { fclose(s_fileOwner->file); s_fileOwner->file = 0; }
         s_fileOwner = &p;
     }
-    if (!p.file) p.file = fopen(p.path, "rb");
+    if (!p.file) p.file = fopen(PACK_FILE(p.path), "rb");
     if (p.file && size > 0 && size < 1024 * 1024) {
         if (unsigned char* buf = (unsigned char*)malloc(size)) {
             bool ok = fseek(p.file, (long)offset, SEEK_SET) == 0 && fread(buf, 1, size, p.file) == size &&
-                      textureLoad16Mem(p.path, buf, 0, size, out, GU_PSM_5551);
+                      textureLoad16Mem(p.path, buf, 0, size, out, TEX_FMT_5551);
             free(buf);
             return ok;
         }
     }
-    return textureLoad16At(p.path, offset, out, GU_PSM_5551);
+    return textureLoad16At(p.path, offset, out, TEX_FMT_5551);
 }
 
 bool skinPackLoadTexture(const SkinPack& p, int idx, Texture* out) {
@@ -357,7 +362,7 @@ bool skinDefaultLoadTexture(int i, Texture* out) {
     char path[64];
     if (i == 0) snprintf(path, sizeof(path), "data/images/skins/char.png");
     else        snprintf(path, sizeof(path), "data/images/skins/char%d.png", i);
-    return textureLoad16(path, out, GU_PSM_5551);
+    return textureLoad16(path, out, TEX_FMT_5551);
 }
 
 static char s_favs[SKIN_MAX_FAVORITES][96];
@@ -461,8 +466,8 @@ static void loadChosen(void) {
         skinPackClose(&s_pack);
     }
 
-    s_haveTex = textureLoad16("data/images/skins/skin.png", &s_tex, GU_PSM_5551) ||
-                textureLoad16("data/images/skins/char.png", &s_tex, GU_PSM_5551);
+    s_haveTex = textureLoad16("data/images/skins/skin.png", &s_tex, TEX_FMT_5551) ||
+                textureLoad16("data/images/skins/char.png", &s_tex, TEX_FMT_5551);
 }
 
 Texture* skinTexture(void) {

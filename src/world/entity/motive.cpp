@@ -30,6 +30,7 @@ const Motive kMotives[MOTIVE_COUNT] = {
     { "Wind",         32, 32,  2*16, 10*16, false },
     { "Fire",         32, 32,  4*16, 10*16, false },
     { "Water",        32, 32,  6*16, 10*16, false },
+    { "Wither",       32, 32, 10*16,  8*16, true },
 };
 
 int motiveByName(const char* name) {

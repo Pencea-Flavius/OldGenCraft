@@ -78,8 +78,8 @@ void TripodCamera::breakAndDrop() {
     remove();
 }
 
-bool TripodCamera::hurt(Entity* source, int ) {
-    if (removed || !source) return false;
+bool TripodCamera::hurt(const DamageSource& source, int ) {
+    if (removed || !source.getDirectEntity()) return false;
     level->playSound(this, getHurtSound(), 1.0f, 1.0f);
     breakAndDrop();
     return true;

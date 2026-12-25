@@ -33,7 +33,7 @@ float clipZCollide(float x0, float y0, float z0, float x1, float y1, float z1,
     return za;
 }
 
-int getBlockAABBs(const World* w, int x, int y, int z, BlockAABB out[3]) {
+int getBlockAABBs(const World* w, int x, int y, int z, BlockAABB out[TILE_MAX_BOXES]) {
     unsigned char id = worldBlock(w, x, y, z);
     Tile* t = Tile::tiles[id];
     return t ? t->getAABB(w, x, y, z, out) : 0;

@@ -5,17 +5,32 @@
 #include "world/level/chunk/chunk.h"
 #include "world/level/world.h"
 
+static inline void faceCornerColorsOf(const unsigned char sm[2][2], const unsigned char ao[2][2],
+                                      unsigned char id, unsigned int tint,
+                                      unsigned int shade, unsigned int cc[2][2]) {
+    unsigned int shadeTint = mulColor(shade, tint);
+    const int emit = lightEmit(id);
+    for (int i = 0; i < 2; i++)
+    for (int j = 0; j < 2; j++) {
+
+        const unsigned int g = ao[i][j];
+        const unsigned int c = g == 255 ? shadeTint
+                                        : mulColor(shadeTint, 0xFF000000u | (g << 16) | (g << 8) | g);
+        const int key = lightKeyEmit(sm[i][j], emit);
+        cc[i][j] = key == LIGHT_KEY_LIT ? mulColor(c, lightKeyColor(key))
+                                        : (c & 0x00FFFFFFu) | (div255((c >> 24) * (unsigned int)key) << 24);
+    }
+}
+
 static inline void faceCornerColors(const World* w, const unsigned char* lc,
                                     unsigned char* llc, int nbi, int nx, int ny, int nz,
                                     int f, unsigned char id, unsigned int tint,
-                                    unsigned int shade, unsigned int cc[2][2]) {
-    float sm[2][2];
-    smoothFaceLight(w, lc, llc, nbi, nx, ny, nz, f, sm);
-    unsigned int shadeTint = mulColor(shade, tint);
-    float emit = g_brightRamp[lightEmit(id)];
-    for (int i = 0; i < 2; i++)
-    for (int j = 0; j < 2; j++)
-        cc[i][j] = mulColor(shadeTint, brightColorF(sm[i][j] < emit ? emit : sm[i][j]));
+                                    unsigned int shade, unsigned int cc[2][2],
+                                    const int* own = 0) {
+    unsigned char sm[2][2];
+    unsigned char ao[2][2];
+    smoothFaceLight(w, lc, llc, nbi, nx, ny, nz, f, sm, own, ao);
+    faceCornerColorsOf(sm, ao, id, tint, shade, cc);
 }
 
 static inline unsigned int tileHash81(int x, int y, int z) {

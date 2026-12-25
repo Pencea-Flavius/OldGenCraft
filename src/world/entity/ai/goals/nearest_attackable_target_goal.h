@@ -8,7 +8,7 @@ class PathfinderMob;
 
 class NearestAttackableTargetGoal : public TargetGoal {
 public:
-    NearestAttackableTargetGoal(PathfinderMob* mob, float radius);
+    NearestAttackableTargetGoal(PathfinderMob* mob, float radius, bool needsSight = true);
     virtual bool canUse();
     virtual void start();
 private:

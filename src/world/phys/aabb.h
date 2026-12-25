@@ -69,6 +69,13 @@ struct AABB {
         return true;
     }
 
+    bool contains(float px, float py, float pz) const {
+        if (px <= x0 || px >= x1) return false;
+        if (py <= y0 || py >= y1) return false;
+        if (pz <= z0 || pz >= z1) return false;
+        return true;
+    }
+
     AABB* move(float xa, float ya, float za) {
         x0 += xa; y0 += ya; z0 += za; x1 += xa; y1 += ya; z1 += za;
         return this;

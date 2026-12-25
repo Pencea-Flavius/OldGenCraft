@@ -1,8 +1,8 @@
+#include "render/render_manager.h"
 #include "gpu/font.h"
 #include <cmath>
 
 #include "gpu/sprite.h"
-#include "gpu/gu.h"
 
 #include <cstring>
 
@@ -73,10 +73,6 @@ void fontFree(Font* f) {
 }
 
 static void drawGlyphs(const Font* f, float x, float y, const char* text, unsigned int color, float scale) {
-
-    const int ditherPrev = guDitherWanted();
-    guSetDither(0);
-
     textureBind(&f->tex);
 
     float cursorX = x, cursorY = y;
@@ -96,7 +92,6 @@ static void drawGlyphs(const Font* f, float x, float y, const char* text, unsign
                   color);
         cursorX += f->charWidth[ch] * scale;
     }
-    guSetDither(ditherPrev);
 }
 
 void fontDrawText(const Font* f, float x, float y, const char* text, unsigned int color, float scale) {

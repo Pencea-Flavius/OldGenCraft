@@ -4,7 +4,14 @@
 
 #include <cstdio>
 
+#if defined(PLATFORM_GC)
+
+#define RF_SECTOR_BYTES 1024
+#define RF_MAX_SECTORS (32 * 1024)
+#else
+#define RF_SECTOR_BYTES 4096
 #define RF_MAX_SECTORS (1024 * 255 + 1)
+#endif
 
 class RegionFile {
 public:
@@ -16,7 +23,25 @@ public:
     bool isOpen() const { return file != 0; }
 
     bool readChunk(int x, int z, unsigned char** dest, int* destLen);
+
+    bool readChunkInto(int x, int z, unsigned char* buf, int cap,
+                       const unsigned char** data, int* dataLen);
     bool writeChunk(int x, int z, const unsigned char* data, int len);
+
+    int reservedBytes(int x, int z) const;
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+    bool sync();
+#endif
+#if defined(PLATFORM_PC)
+
+    void forgetAllIn(const RegionFile& src);
+#endif
+#if defined(PLATFORM_GC)
+    void forgetChunk(int x, int z);
+#endif
+
+    static bool s_many;
+    void writeTable();
 
 private:
     bool write(int sector, const unsigned char* data, int len);
@@ -33,6 +58,8 @@ private:
         else   freeBits[i >> 3] &= (unsigned char)~(1 << (i & 7));
     }
 
+    mutable long at = -1;
+    bool  tableOld = false;
     FILE* file;
     char  filename[320];
     int*  offsets;

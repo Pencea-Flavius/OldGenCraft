@@ -18,6 +18,8 @@ bool fontLoad(const char* path, Font* out);
 
 void fontFree(Font* f);
 
+extern const Font* g_uiFont;
+
 inline float fontSnapScale(float s) {
     int n = (int)(s + 0.5f);
     return n < 1 ? 1.0f : (float)n;

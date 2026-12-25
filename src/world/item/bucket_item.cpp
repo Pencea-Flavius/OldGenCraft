@@ -8,6 +8,8 @@
 #include "world/level/chunk/chunk.h"
 #include "world/level/tile/material.h"
 #include "gpu/item_icons.h"
+#include "world/level/dimension.h"
+#include "client/renderer/particle.h"
 #include <stdlib.h>
 
 extern Level g_level;
@@ -31,6 +33,15 @@ bool BucketItem::emptyBucket(World* world, int type, int x, int y, int z) {
 
     if (liquidStopsWater(old)) return false;
 
+    if (dimUltraWarm() && isWaterId((unsigned char)type)) {
+        float r = (rand() / (float)RAND_MAX) - (rand() / (float)RAND_MAX);
+        g_level.playSound(x + 0.5f, y + 0.5f, z + 0.5f, "random.fizz", 0.5f, 2.6f + r * 0.8f);
+        for (int i = 0; i < 8; i++)
+            particlesLargeSmoke(x + rand() / (float)RAND_MAX, y + rand() / (float)RAND_MAX,
+                                z + rand() / (float)RAND_MAX);
+        return true;
+    }
+
     worldSetBlockAndData(world, x, y, z, (unsigned char)type, 0);
     worldScheduleTick(world, x, y, z, (unsigned char)type,
                       liquidTickDelay((unsigned char)type));
@@ -51,9 +62,7 @@ static void swapBucket(ItemInstance* item, Player* player, short data) {
         return;
     }
     ItemInstance made(item->id, 1, data);
-
-    if (player->inventory->add(made))
-        player->inventory->ensureHotbar(ITEM_BUCKET, data);
+    if (!player->inventory->add(made)) player->drop(new ItemInstance(made));
 }
 
 bool BucketItem::useOn(ItemInstance* item, Player* player, World* world,
@@ -88,4 +97,14 @@ bool BucketItem::useOn(ItemInstance* item, Player* player, World* world,
 
     swapBucket(item, player, BUCKET_EMPTY);
     return true;
+}
+
+void BucketItem::use(ItemInstance* item, Player* player, World*) {
+    if (item->data == BUCKET_MILK) player->startUsingItem(*item, getMaxUseDuration());
+}
+
+void BucketItem::useTimeDepleted(ItemInstance* item, Player* player) {
+    if (!player->inventory->isCreative()) item->count--;
+    player->removeAllEffects();
+    if (item->count <= 0) *item = ItemInstance(ITEM_BUCKET, 1, BUCKET_EMPTY);
 }

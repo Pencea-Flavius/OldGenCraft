@@ -17,14 +17,14 @@ public:
     virtual void tick();
     virtual bool survives();
     virtual bool isPickable();
-    virtual bool interact();
     virtual void move(float xa, float ya, float za);
     virtual void push(float xa, float ya, float za);
     virtual void addAdditonalSaveData(CompoundTag* tag);
     virtual void readAdditionalSaveData(CompoundTag* tag);
     virtual float getBrightness(float a);
     int getRawBrightness();
-    virtual bool hurt(Entity* source, int damage);
+    int getLightKey();
+    virtual bool hurt(const DamageSource& source, int damage);
     virtual bool isHangingEntity();
 
     virtual int getWidth() = 0;

@@ -1,6 +1,7 @@
 
-#include <pspctrl.h>
-#include <pspgu.h>
+#include "render/render_manager.h"
+#include "platform/input.h"
+#include "client/gui/hud.h"
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -8,13 +9,17 @@
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/control_scheme.h"
 #include "gpu/gui_atlas.h"
+#include "client/gui/screens/lce/lce_widgets.h"
+#include "client/gui/screens/lce/lce_theme.h"
 #include "gpu/sprite.h"
+#include "gpu/button_icons.h"
 #include "platform/path.h"
 
 #define CONTROLS_ANCHOR_EDITOR 0
 
 extern int g_invertY;
 extern int g_pspIsGo;
+extern int g_onEmulator;
 extern int g_southpaw;
 extern int g_fineAim;
 
@@ -35,55 +40,82 @@ enum {
 };
 
 const unsigned int kLogical[CA_COUNT] = {
-    PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_START, PSP_CTRL_DOWN, PSP_CTRL_UP,
-    PSP_CTRL_LEFT, PSP_CTRL_RIGHT,
-    PSP_CTRL_SQUARE, PSP_CTRL_CIRCLE, PSP_CTRL_TRIANGLE, PSP_CTRL_CROSS,
+    BTN_LTRIGGER, BTN_RTRIGGER, BTN_START, BTN_DOWN, BTN_UP,
+    BTN_LEFT, BTN_RIGHT,
+    BTN_SQUARE, BTN_CIRCLE, BTN_TRIANGLE, BTN_CROSS,
     ACT_DROP, ACT_INVENTORY, ACT_CRAFT, ACT_THIRDPERSON,
 };
 
 const unsigned int kPhys[CONTROL_SCHEMES][CA_COUNT] = {
 
-    { PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_START, PSP_CTRL_DOWN, PSP_CTRL_UP,
-      PSP_CTRL_LEFT, PSP_CTRL_RIGHT,
-      PSP_CTRL_SQUARE, PSP_CTRL_CIRCLE, PSP_CTRL_TRIANGLE, PSP_CTRL_CROSS,
+    { BTN_LTRIGGER, BTN_RTRIGGER, BTN_START, BTN_DOWN, BTN_UP,
+      BTN_LEFT, BTN_RIGHT,
+      BTN_SQUARE, BTN_CIRCLE, BTN_TRIANGLE, BTN_CROSS,
       0, 0, 0, 0 },
 
-    { PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_UP, PSP_CTRL_DOWN, PSP_CTRL_START,
-      PSP_CTRL_LEFT, PSP_CTRL_RIGHT,
-      PSP_CTRL_SQUARE, PSP_CTRL_CIRCLE, PSP_CTRL_TRIANGLE, PSP_CTRL_CROSS,
+    { BTN_LTRIGGER, BTN_RTRIGGER, BTN_UP, BTN_DOWN, BTN_START,
+      BTN_LEFT, BTN_RIGHT,
+      BTN_SQUARE, BTN_CIRCLE, BTN_TRIANGLE, BTN_CROSS,
       0, 0, 0, 0 },
 
-    { PSP_CTRL_TRIANGLE, PSP_CTRL_SQUARE, PSP_CTRL_CROSS, PSP_CTRL_CIRCLE, PSP_CTRL_START,
-      PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER,
-      PSP_CTRL_LEFT, PSP_CTRL_RIGHT, PSP_CTRL_UP, PSP_CTRL_DOWN,
+    { BTN_TRIANGLE, BTN_SQUARE, BTN_CROSS, BTN_CIRCLE, BTN_START,
+      BTN_LTRIGGER, BTN_RTRIGGER,
+      BTN_LEFT, BTN_RIGHT, BTN_UP, BTN_DOWN,
       0, 0, 0, 0 },
 
-    { PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_CROSS, PSP_CTRL_R3, 0,
-      PSP_CTRL_L1, PSP_CTRL_R1,
+    { BTN_LTRIGGER, BTN_RTRIGGER, BTN_CROSS, BTN_R3, 0,
+      BTN_L1, BTN_R1,
       0, 0, 0, 0,
-      PSP_CTRL_CIRCLE, PSP_CTRL_TRIANGLE, PSP_CTRL_SQUARE, PSP_CTRL_L3 },
+      BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_L3 },
+
+    { BTN_LTRIGGER, BTN_RTRIGGER, BTN_CROSS, BTN_DOWN, 0,
+      BTN_LEFT, BTN_RIGHT,
+      0, 0, 0, 0,
+      BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_UP },
+
+    { BTN_R1, BTN_L1, BTN_RTRIGGER, BTN_L3, 0,
+      BTN_LEFT, BTN_RIGHT,
+      0, 0, 0, 0,
+      BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_R3 },
+
+    { BTN_R1, BTN_CROSS, BTN_L1, BTN_LTRIGGER, 0,
+      BTN_LEFT, BTN_RIGHT,
+      0, 0, 0, 0,
+      BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_L3 },
 };
 
-const bool kComboInv[CONTROL_SCHEMES] = { false, true, true, false };
+#if defined(PLATFORM_3DS)
+}
+extern bool g_new3ds, g_ctrStick2;
+namespace {
+
+bool zHotbar(int scheme) { return kPhys[scheme][CA_PREV] == BTN_LEFT; }
+#endif
+const bool kComboInv[CONTROL_SCHEMES] = { true, true, true, false, false, false, false };
 
 bool s_haveController = false;
 
 const float CTL_TEXT      = 1.0f;
 
+#if defined(PLATFORM_3DS)
+const float CTL_PANEL_W   = 158.0f;
+#else
 const float CTL_PANEL_W   = 172.0f;
+#endif
 const float CTL_PANEL_X   = (VW - CTL_PANEL_W) * 0.5f;
-const float CTL_PANEL_Y   = 21.0f;
-const float CTL_PANEL_H   = 30.0f;
+
+const float CTL_PANEL_Y   =  6.0f;
+const float CTL_PANEL_H   = 32.0f;
 
 const float CTL_CAPTION_Y = CTL_PANEL_Y +  3.0f;
 const float CTL_BTN_W     = 16.0f;
-const float CTL_BTN_H     =  9.0f;
+const float CTL_BTN_H     = 10.0f;
 const float CTL_BTN_PITCH = 19.0f;
 const float CTL_BTN_Y     = CTL_PANEL_Y +  9.0f;
 
-const float CTL_SW_W      = TOGGLE_CELL_W * 0.5f;
-const float CTL_SW_H      = TOGGLE_CELL_H * 0.5f;
-const float CTL_CHECK_Y   = CTL_PANEL_Y + 20.0f;
+const float CTL_SW_W      = LA_TICKBOX_W * 0.5f;
+const float CTL_SW_H      = LA_TICKBOX_H * 0.5f;
+const float CTL_CHECK_Y   = CTL_PANEL_Y + 22.0f;
 const float CTL_CHECK_GAP = 3.0f;
 
 Texture s_art;
@@ -93,9 +125,16 @@ int     s_artKey  = -1;
 #define ART_KEY_PSP 0
 #define ART_KEY_GO  1
 #define ART_KEY_DS3 2
+#define ART_KEY_VITA 3
+#define ART_KEY_WII 4
 
 int artKey(int layout) {
-    if (layout == CONTROL_SCHEMES - 1) return ART_KEY_DS3;
+#if defined(PLATFORM_WII)
+    (void)layout;
+    return ART_KEY_WII + (g_wiiPad > 2 ? 2 : g_wiiPad);
+#endif
+    if (layout == SCHEME_VITA) return ART_KEY_VITA;
+    if (controlSchemeIsPad(layout)) return ART_KEY_DS3;
     return g_pspIsGo ? ART_KEY_GO : ART_KEY_PSP;
 }
 
@@ -108,15 +147,29 @@ void artEnsure(int layout) {
     const int key = artKey(layout);
     if (s_artKey == key) return;
     artFree();
-    const char* name = (key == ART_KEY_DS3) ? "ds3" : (key == ART_KEY_GO) ? "go" : "psp";
+#if defined(PLATFORM_TV)
+
+    const char* pad = "ds2";
+#else
+    const char* pad = "ds3";
+#endif
+    const char* name = (key == ART_KEY_VITA) ? "vita" : (key == ART_KEY_DS3) ? pad
+                     : (key == ART_KEY_GO) ? "go" : "psp";
+#if defined(PLATFORM_3DS)
+    name = g_new3ds ? "3ds_new" : "3ds";
+#endif
+#if defined(PLATFORM_WII)
+    static const char* const kPads[3] = { "wii_gamecube", "wii_classic", "wii_remote" };
+    name = kPads[key - ART_KEY_WII];
+#endif
     char rel[64];
     snprintf(rel, sizeof(rel), "data/images/gui/controls/%s.png", name);
 
-    s_artHave = textureLoad16Optional(assetPath(rel), &s_art, GU_PSM_5551);
+    s_artHave = textureLoad16Optional(assetPath(rel), &s_art, TEX_FMT_5551);
 
     if (!s_artHave && key == ART_KEY_GO) {
         s_artHave = textureLoad16Optional(assetPath("data/images/gui/controls/psp.png"),
-                                          &s_art, GU_PSM_5551);
+                                          &s_art, TEX_FMT_5551);
         if (s_artHave) { s_artKey = ART_KEY_PSP; return; }
     }
     s_artKey  = key;
@@ -129,72 +182,173 @@ struct Pseudo { const char* name; float x, y; float box; };
 struct Anchor { unsigned int phys; float x, y; };
 
 Anchor kAnchorsDs3[] = {
-    { PSP_CTRL_LTRIGGER, 20.5f,  4.0f },
-    { PSP_CTRL_RTRIGGER, 68.5f,  4.0f },
-    { PSP_CTRL_L1,       19.0f,  8.5f },
-    { PSP_CTRL_R1,       70.0f,  8.5f },
-    { PSP_CTRL_TRIANGLE, 70.5f, 23.5f },
-    { PSP_CTRL_SQUARE,   63.5f, 30.5f },
-    { PSP_CTRL_CIRCLE,   77.5f, 30.5f },
-    { PSP_CTRL_CROSS,    70.5f, 37.5f },
+    { BTN_LTRIGGER, 20.5f,  4.0f },
+    { BTN_RTRIGGER, 68.5f,  4.0f },
+    { BTN_L1,       19.0f,  8.5f },
+    { BTN_R1,       70.0f,  8.5f },
+    { BTN_TRIANGLE, 70.5f, 23.5f },
+    { BTN_SQUARE,   63.5f, 30.5f },
+    { BTN_CIRCLE,   77.5f, 30.5f },
+    { BTN_CROSS,    70.5f, 37.5f },
 
-    { PSP_CTRL_L3,       32.5f, 48.5f },
-    { PSP_CTRL_R3,       56.5f, 48.5f },
-    { PSP_CTRL_UP,       18.5f, 30.5f },
+    { BTN_L3,       32.5f, 48.5f },
+    { BTN_R3,       56.5f, 48.5f },
+    { BTN_UP,       18.5f, 30.5f },
 };Pseudo kPseudoDs3[] = {
     { "Move", 32.5f, 44.5f, 0.0f },
     { "Look", 56.5f, 44.5f, 0.0f },
 
-    { "Pause", 38.0f, 28.5f, 0.0f },
+    { "Game Info", 38.0f, 28.5f, 0.0f },
+    { "Pause",     51.0f, 28.5f, 0.0f },
 };
 
 Anchor kAnchorsPsp[] = {
-    { PSP_CTRL_LTRIGGER, 11.0f,  6.0f },
-    { PSP_CTRL_RTRIGGER, 70.0f,  6.0f },
-    { PSP_CTRL_UP,       11.5f, 13.5f },
-    { PSP_CTRL_LEFT,      7.5f, 17.5f },
-    { PSP_CTRL_RIGHT,    15.5f, 17.5f },
-    { PSP_CTRL_DOWN,     11.5f, 21.5f },
+    { BTN_LTRIGGER, 11.0f,  6.0f },
+    { BTN_RTRIGGER, 70.0f,  6.0f },
+    { BTN_UP,       11.5f, 13.5f },
+    { BTN_LEFT,      7.5f, 17.5f },
+    { BTN_RIGHT,    15.5f, 17.5f },
+    { BTN_DOWN,     11.5f, 21.5f },
 
-    { PSP_CTRL_TRIANGLE, 69.5f, 13.5f },
-    { PSP_CTRL_SQUARE,   65.5f, 17.5f },
-    { PSP_CTRL_CIRCLE,   73.5f, 17.5f },
-    { PSP_CTRL_CROSS,    69.5f, 21.5f },
-    { PSP_CTRL_START,    61.0f, 34.0f },
+    { BTN_TRIANGLE, 69.5f, 13.5f },
+    { BTN_SQUARE,   65.5f, 17.5f },
+    { BTN_CIRCLE,   73.5f, 17.5f },
+    { BTN_CROSS,    69.5f, 21.5f },
+    { BTN_START,    61.0f, 34.0f },
 };Pseudo kPseudoPsp[] = {
     { "Move", 12.0f, 28.5f, 0.0f },
 
-    { "Inventory", 50.0f, 25.0f, 4.0f },
-
-    { "Pause", 56.0f, 34.0f, 0.0f },
+    { "Pause/Info",      56.0f, 34.0f, 0.0f },
 };
 
 Anchor kAnchorsGo[] = {
-    { PSP_CTRL_LTRIGGER,  0.5f, 38.0f },
-    { PSP_CTRL_RTRIGGER, 78.0f, 38.0f },
-    { PSP_CTRL_UP,       16.0f, 47.0f },
-    { PSP_CTRL_LEFT,     12.0f, 51.5f },
-    { PSP_CTRL_RIGHT,    20.5f, 51.5f },
-    { PSP_CTRL_DOWN,     16.5f, 55.5f },
-    { PSP_CTRL_TRIANGLE, 62.0f, 47.5f },
-    { PSP_CTRL_SQUARE,   58.0f, 51.5f },
-    { PSP_CTRL_CIRCLE,   66.5f, 51.5f },
-    { PSP_CTRL_CROSS,    62.5f, 55.5f },
+    { BTN_LTRIGGER,  0.5f, 38.0f },
+    { BTN_RTRIGGER, 78.0f, 38.0f },
+    { BTN_UP,       16.0f, 47.0f },
+    { BTN_LEFT,     12.0f, 51.5f },
+    { BTN_RIGHT,    20.5f, 51.5f },
+    { BTN_DOWN,     16.5f, 55.5f },
+    { BTN_TRIANGLE, 62.0f, 47.5f },
+    { BTN_SQUARE,   58.0f, 51.5f },
+    { BTN_CIRCLE,   66.5f, 51.5f },
+    { BTN_CROSS,    62.5f, 55.5f },
 
-    { PSP_CTRL_START,    47.5f, 57.5f },
+    { BTN_START,    47.5f, 57.5f },
 };
+
+Anchor kAnchorsVita[] = {
+    { BTN_LTRIGGER,  17.0f,  11.0f },
+    { BTN_RTRIGGER, 143.0f,  11.0f },
+    { BTN_UP,        21.5f,  22.0f },
+    { BTN_LEFT,      13.5f,  30.0f },
+    { BTN_RIGHT,     28.5f,  30.0f },
+    { BTN_DOWN,      21.5f,  37.0f },
+    { BTN_TRIANGLE, 138.5f,  22.0f },
+    { BTN_SQUARE,   131.0f,  30.0f },
+    { BTN_CIRCLE,   146.5f,  30.0f },
+    { BTN_CROSS,    138.5f,  37.0f },
+    { BTN_START,    143.0f,  60.0f },
+};
+Pseudo kPseudoVita[] = {
+    { "Move",  26.5f,  50.0f, 0.0f },
+    { "Look", 133.5f,  50.0f, 0.0f },
+
+    { "Pause",     143.0f,  60.0f, 0.0f },
+    { "Game Info", 131.0f,  60.0f, 0.0f },
+};
+
 Pseudo kPseudoGo[] = {
     { "Move", 31.0f, 55.5f, 0.0f },
-    { "Inventory", 46.5f, 29.0f, 4.0f },
-    { "Pause", 47.5f, 53.5f, 0.0f },
+    { "Pause/Info",      47.5f, 53.5f, 0.0f },
 };
 
 const char* const kActionName[CA_COUNT] = {
     "Place", "Break", "Jump", "Sneak", "Drop",
     "Prev Item", "Next Item",
     "Look", "Look", "Look", "Look",
+#if defined(PLATFORM_3DS)
+    "Drop", "Inventory", "Crafting", "Camera",
+#else
     "Drop", "Inventory", "Crafting", "Camera Mode",
+#endif
 };
+
+#if defined(PLATFORM_3DS)
+Anchor kAnchors3ds[] = {
+    { BTN_LTRIGGER, 4.5f, 20.5f }, { BTN_RTRIGGER, 85.5f, 20.5f },
+    { BTN_UP,       11.5f, 44.5f }, { BTN_LEFT,      7.5f, 48.5f },
+    { BTN_RIGHT,    15.5f, 48.5f }, { BTN_DOWN,     11.5f, 52.5f },
+    { BTN_TRIANGLE, 79.5f, 30.5f }, { BTN_SQUARE,   73.5f, 36.5f },
+    { BTN_CIRCLE,   79.5f, 42.5f }, { BTN_CROSS,    85.5f, 36.5f },
+    { BTN_START,    58.5f, 60.5f },
+    { BTN_L1,       17.5f, 20.5f }, { BTN_R1,       72.5f, 20.5f },
+};
+Anchor kAnchors3dsNew[] = {
+    { BTN_LTRIGGER, 4.5f, 20.5f }, { BTN_RTRIGGER, 85.5f, 20.5f },
+    { BTN_UP,       11.5f, 44.5f }, { BTN_LEFT,      7.5f, 48.5f },
+    { BTN_RIGHT,    15.5f, 48.5f }, { BTN_DOWN,     11.5f, 52.5f },
+    { BTN_TRIANGLE, 78.5f, 32.5f }, { BTN_SQUARE,   72.5f, 38.5f },
+    { BTN_CIRCLE,   78.5f, 44.5f }, { BTN_CROSS,    84.5f, 38.5f },
+    { BTN_START,    72.5f, 53.5f },
+    { BTN_L1,       17.5f, 20.5f }, { BTN_R1,       72.5f, 20.5f },
+};
+Pseudo kPseudo3dsNew[] = {
+    { "Move", 11.5f, 32.5f, 0.0f },
+    { "Pause/Info", 72.5f, 59.5f, 0.0f },
+};
+Pseudo kPseudoTouch3dsNew[] = {
+    { "Move", 11.5f, 32.5f, 0.0f },
+    { "Look", 71.5f, 28.5f, 0.0f },
+    { "Pause",     72.5f, 53.5f, 0.0f },
+    { "Game Info", 72.5f, 59.5f, 0.0f },
+};
+Pseudo kPseudo3ds[] = {
+    { "Move", 11.5f, 32.5f, 0.0f },
+    { "Pause/Info", 30.5f, 60.5f, 0.0f },
+};
+Pseudo kPseudoTouch3ds[] = {
+    { "Move", 11.5f, 32.5f, 0.0f },
+    { "Look", 45.5f, 42.5f, 0.0f },
+    { "Pause",     58.5f, 60.5f, 0.0f },
+    { "Game Info", 30.5f, 60.5f, 0.0f },
+};
+#endif
+
+#if defined(PLATFORM_WII)
+Anchor kAnchorsCube[] = {
+    { BTN_LTRIGGER, 11.5f, 3.5f }, { BTN_RTRIGGER, 68.5f, 3.5f },
+    { BTN_L1,       24.5f, 41.5f }, { BTN_R1,       32.5f, 41.5f },
+    { BTN_L3,       28.5f, 37.5f }, { BTN_R3,       28.5f, 45.5f },
+    { BTN_TRIANGLE, 66.5f, 13.5f }, { BTN_SQUARE,   57.5f, 28.5f },
+    { BTN_CIRCLE,   78.5f, 21.5f }, { BTN_CROSS,    68.5f, 22.5f },
+};
+Pseudo kPseudoCube[] = {
+    { "Move", 15.5f, 21.5f, 0.0f }, { "Look", 55.5f, 41.5f, 0.0f },
+    { "Pause", 42.5f, 23.5f, 0.0f }, { "Info (+Start)", 80.5f, 8.5f, 0.0f },
+};
+Anchor kAnchorsClassic[] = {
+    { BTN_L1,       20.5f, 3.5f }, { BTN_R1,       77.5f, 3.5f },
+    { BTN_LTRIGGER, 39.5f, 3.5f }, { BTN_RTRIGGER, 59.5f, 3.5f },
+    { BTN_L3,       18.5f, 19.5f }, { BTN_R3,       18.5f, 29.5f },
+    { BTN_TRIANGLE, 79.5f, 16.5f }, { BTN_SQUARE,   70.5f, 24.5f },
+    { BTN_CIRCLE,   88.5f, 24.5f }, { BTN_CROSS,    79.5f, 32.5f },
+};
+Pseudo kPseudoClassic[] = {
+    { "Move", 36.5f, 39.5f, 0.0f }, { "Look", 62.5f, 39.5f, 0.0f },
+    { "Pause", 57.5f, 23.5f, 0.0f }, { "Game Info", 41.5f, 23.5f, 0.0f },
+};
+Anchor kAnchorsRemote[] = {
+    { BTN_LTRIGGER, 47.5f, 21.5f }, { BTN_R3,       50.5f, 15.5f },
+    { BTN_RTRIGGER, 100.5f, 17.5f }, { BTN_CROSS,   90.5f, 19.5f },
+    { BTN_L3,       90.5f, 6.5f }, { BTN_CIRCLE,  90.5f, 13.5f },
+    { BTN_L1,       87.5f, 9.5f }, { BTN_R1,      93.5f, 9.5f },
+    { BTN_TRIANGLE, 83.5f, 30.5f }, { BTN_SQUARE,  97.5f, 30.5f },
+};
+Pseudo kPseudoRemote[] = {
+    { "Move", 37.5f, 3.5f, 0.0f }, { "Look", 90.5f, 1.5f, 0.0f },
+    { "Pause", 90.5f, 30.5f, 0.0f }, { "Game Info", 90.5f, 49.5f, 0.0f },
+};
+#endif
 
 struct ArtAnchors {
     Anchor* an; int anCount;
@@ -202,9 +356,29 @@ struct ArtAnchors {
 };
 ArtAnchors anchorsForArt(int artKey) {
     ArtAnchors a = { 0, 0, 0, 0 };
+#if defined(PLATFORM_WII)
+    static const ArtAnchors kWii[3] = { { kAnchorsCube, 10, kPseudoCube, 4 }, { kAnchorsClassic, 10, kPseudoClassic, 4 },
+                                        { kAnchorsRemote, 10, kPseudoRemote, 4 } };
+    static_assert(sizeof kAnchorsCube == 10 * sizeof(Anchor) && sizeof kAnchorsClassic == sizeof kAnchorsCube &&
+                  sizeof kAnchorsRemote == sizeof kAnchorsCube, "the counts above");
+    if (artKey >= ART_KEY_WII) return kWii[artKey - ART_KEY_WII];
+#endif
+#if defined(PLATFORM_3DS)
+    a.an = kAnchors3ds; a.anCount = (int)(sizeof(kAnchors3ds) / sizeof(kAnchors3ds[0]));
+    if (artKey == ART_KEY_VITA) { a.ps = kPseudoTouch3ds; a.psCount = 4; }
+    else                        { a.ps = kPseudo3ds;    a.psCount = 2; }
+    if (g_new3ds) {
+        a.an = kAnchors3dsNew;
+        a.ps = artKey == ART_KEY_VITA ? kPseudoTouch3dsNew : kPseudo3dsNew;
+    }
+    return a;
+#endif
     if (artKey == ART_KEY_DS3) {
         a.an = kAnchorsDs3; a.anCount = (int)(sizeof(kAnchorsDs3) / sizeof(kAnchorsDs3[0]));
         a.ps = kPseudoDs3;  a.psCount = (int)(sizeof(kPseudoDs3) / sizeof(kPseudoDs3[0]));
+    } else if (artKey == ART_KEY_VITA) {
+        a.an = kAnchorsVita; a.anCount = (int)(sizeof(kAnchorsVita) / sizeof(kAnchorsVita[0]));
+        a.ps = kPseudoVita;  a.psCount = (int)(sizeof(kPseudoVita) / sizeof(kPseudoVita[0]));
     } else if (artKey == ART_KEY_GO) {
         a.an = kAnchorsGo;  a.anCount = (int)(sizeof(kAnchorsGo) / sizeof(kAnchorsGo[0]));
         a.ps = kPseudoGo;   a.psCount = (int)(sizeof(kPseudoGo) / sizeof(kPseudoGo[0]));
@@ -225,21 +399,21 @@ float s_editStep = 0.5f;
 
 struct ButtonName { unsigned int mask; const char* token; const char* label; };
 const ButtonName kButtonNames[] = {
-    { PSP_CTRL_LTRIGGER, "PSP_CTRL_LTRIGGER", "L / L2" },
-    { PSP_CTRL_RTRIGGER, "PSP_CTRL_RTRIGGER", "R / R2" },
-    { PSP_CTRL_L1,       "PSP_CTRL_L1",       "L1" },
-    { PSP_CTRL_R1,       "PSP_CTRL_R1",       "R1" },
-    { PSP_CTRL_L3,       "PSP_CTRL_L3",       "L3" },
-    { PSP_CTRL_R3,       "PSP_CTRL_R3",       "R3" },
-    { PSP_CTRL_UP,       "PSP_CTRL_UP",       "D-pad Up" },
-    { PSP_CTRL_DOWN,     "PSP_CTRL_DOWN",     "D-pad Down" },
-    { PSP_CTRL_LEFT,     "PSP_CTRL_LEFT",     "D-pad Left" },
-    { PSP_CTRL_RIGHT,    "PSP_CTRL_RIGHT",    "D-pad Right" },
-    { PSP_CTRL_TRIANGLE, "PSP_CTRL_TRIANGLE", "Triangle" },
-    { PSP_CTRL_SQUARE,   "PSP_CTRL_SQUARE",   "Square" },
-    { PSP_CTRL_CIRCLE,   "PSP_CTRL_CIRCLE",   "Circle" },
-    { PSP_CTRL_CROSS,    "PSP_CTRL_CROSS",    "Cross" },
-    { PSP_CTRL_START,    "PSP_CTRL_START",    "Start" },
+    { BTN_LTRIGGER, "BTN_LTRIGGER", "L / L2" },
+    { BTN_RTRIGGER, "BTN_RTRIGGER", "R / R2" },
+    { BTN_L1,       "BTN_L1",       "L1" },
+    { BTN_R1,       "BTN_R1",       "R1" },
+    { BTN_L3,       "BTN_L3",       "L3" },
+    { BTN_R3,       "BTN_R3",       "R3" },
+    { BTN_UP,       "BTN_UP",       "D-pad Up" },
+    { BTN_DOWN,     "BTN_DOWN",     "D-pad Down" },
+    { BTN_LEFT,     "BTN_LEFT",     "D-pad Left" },
+    { BTN_RIGHT,    "BTN_RIGHT",    "D-pad Right" },
+    { BTN_TRIANGLE, "BTN_TRIANGLE", "Triangle" },
+    { BTN_SQUARE,   "BTN_SQUARE",   "Square" },
+    { BTN_CIRCLE,   "BTN_CIRCLE",   "Circle" },
+    { BTN_CROSS,    "BTN_CROSS",    "Cross" },
+    { BTN_START,    "BTN_START",    "Start" },
 };
 const ButtonName* buttonName(unsigned int mask) {
     for (unsigned i = 0; i < sizeof(kButtonNames) / sizeof(kButtonNames[0]); i++)
@@ -260,6 +434,9 @@ int collectLeads(int scheme, const ArtAnchors& a, Lead* out, int max) {
     for (int act = 0; act < CA_COUNT && n < max; act++) {
         unsigned int phys = kPhys[scheme][act];
         if (!phys) continue;
+#if defined(PLATFORM_3DS)
+        if (g_ctrStick2 && zHotbar(scheme)) phys = act == CA_PREV ? BTN_L1 : act == CA_NEXT ? BTN_R1 : phys;
+#endif
         const Anchor* hit = 0;
         for (int i = 0; i < a.anCount; i++)
             if (a.an[i].phys == phys) { hit = &a.an[i]; break; }
@@ -280,8 +457,8 @@ int collectLeads(int scheme, const ArtAnchors& a, Lead* out, int max) {
     if (kComboInv[scheme] && n < max) {
         const Anchor* l = 0; const Anchor* r = 0;
         for (int i = 0; i < a.anCount; i++) {
-            if (a.an[i].phys == PSP_CTRL_LTRIGGER) l = &a.an[i];
-            if (a.an[i].phys == PSP_CTRL_RTRIGGER) r = &a.an[i];
+            if (a.an[i].phys == BTN_LTRIGGER) l = &a.an[i];
+            if (a.an[i].phys == BTN_RTRIGGER) r = &a.an[i];
         }
         if (l && r) {
             out[n].text = "Inventory"; out[n].box = 0.0f;
@@ -300,7 +477,7 @@ int collectLeads(int scheme, const ArtAnchors& a, Lead* out, int max) {
         out[n].box = a.ps[i].box; out[n].bx = out[n].by = -1.0f; n++;
     }
 
-    if (g_southpaw) {
+    if (g_southpaw && southpawApplies()) {
         Lead* look = 0; Lead* move = 0;
         for (int i = 0; i < n; i++) {
             if (!strcmp(out[i].text, "Look")) look = &out[i];
@@ -353,7 +530,7 @@ void anchorsSave(int artKey) {
     if (!a.anCount) return;
     FILE* f = fopen(assetPath("controls_anchors.txt"), "w");
     if (!f) return;
-    const char* which = (artKey == ART_KEY_DS3) ? "Ds3"
+    const char* which = (artKey == ART_KEY_VITA) ? "Vita" : (artKey == ART_KEY_DS3) ? "Ds3"
                       : (artKey == ART_KEY_GO)  ? "Go" : "Psp";
     fprintf(f, "// Written by the in-game anchor editor: Options > Controls > Open,\n"
                "// then START. Paste these over the tables in screen_controls.cpp.\n\n");
@@ -386,7 +563,7 @@ void drawEditor(MenuState& s, float artX, float artY, float k) {
     drawRect(cx - 5.0f, cy, 11.0f, 1.0f, CYAN);
     drawRect(cx, cy - 5.0f, 1.0f, 11.0f, CYAN);
 
-    const char* art = (s_artKey == ART_KEY_DS3) ? "ds3"
+    const char* art = (s_artKey == ART_KEY_VITA) ? "vita" : (s_artKey == ART_KEY_DS3) ? "ds3"
                     : (s_artKey == ART_KEY_GO)  ? "go" : "psp";
     char line[80];
     snprintf(line, sizeof(line), "%s  %d/%d  %s  %.1f, %.1f  step %.1f",
@@ -501,24 +678,73 @@ void drawLeaders(MenuState& s, int scheme, int artKey,
 }
 
 enum { SEL_LAYOUT = 0, SEL_INVERT, SEL_SOUTHPAW, SEL_FINEAIM, SEL_COUNT };
+
+#if defined(PLATFORM_TV)
+const int CHECKS = 2;
+#else
+const int CHECKS = 3;
+#endif
+const int SEL_LAST = SEL_INVERT + CHECKS - 1;
 int s_sel = SEL_LAYOUT;
+
+int s_nav = 0;
 
 }
 
 void controlsPageOpen() {
     s_open = true;
-    artEnsure(g_controlScheme);
+#if defined(PLATFORM_ANDROID)
+
+    g_touchEdit = inputTouchActive();
+    if (g_touchEdit) return;
+#endif
+    s_nav = g_controlScheme;
+    s_sel = SEL_LAYOUT;
+    artEnsure(s_nav);
 }
 
 void controlSchemeNotePad(unsigned int buttons, unsigned char rx, unsigned char ry) {
     if (s_haveController) return;
 
-    if (buttons & (PSP_CTRL_L1 | PSP_CTRL_R1 | PSP_CTRL_L3 | PSP_CTRL_R3)) {
+    if (buttons & (BTN_L1 | BTN_R1 | BTN_L3 | BTN_R3)) {
         s_haveController = true;
         return;
     }
 
     if ((rx || ry) && rx > 88 && rx < 168 && ry > 88 && ry < 168) s_haveController = true;
+}
+
+int controlSchemeListed(const int** list) {
+#if defined(PLATFORM_PC) || defined(PLATFORM_TV)
+#if defined(PLATFORM_ANDROID)
+    static const int kList[] = { SCHEME_DS3, SCHEME_PAD2, SCHEME_PAD3, SCHEME_VITA };
+#else
+    static const int kList[] = { SCHEME_DS3, SCHEME_PAD2, SCHEME_PAD3 };
+#endif
+#elif defined(PLATFORM_3DS)
+    static const int kList[] = { SCHEME_VITA, 0, 1, 2 };
+#else
+    static const int kList[] = { 0, 1, 2, SCHEME_DS3, SCHEME_VITA };
+#endif
+    *list = kList;
+    return (int)(sizeof(kList) / sizeof(kList[0]));
+}
+
+bool controlSchemeHasCraftButton() {
+    return controlSchemeActive() > 0 && controlSchemeButtonFor(ACT_CRAFT) != 0;
+}
+
+int controlSchemeActive() {
+#if defined(PLATFORM_ANDROID)
+    if (inputTouchActive()) return SCHEME_DS3;
+    if (g_controlScheme == SCHEME_VITA) return SCHEME_VITA;
+#endif
+#if defined(PLATFORM_PC) || defined(PLATFORM_TV)
+
+    return controlSchemeIsPad(g_controlScheme) ? g_controlScheme : SCHEME_DS3;
+#else
+    return controlSchemeAvailable(g_controlScheme) ? g_controlScheme : 0;
+#endif
 }
 
 #if CONTROLS_ANCHOR_EDITOR
@@ -528,70 +754,119 @@ bool controlsPageEditing() { return false; }
 #endif
 
 bool fineAimApplies() {
-    int scheme = g_controlScheme;
-    if (!controlSchemeAvailable(scheme) || scheme < 0 || scheme >= CONTROL_SCHEMES) scheme = 0;
+    int scheme = controlSchemeActive();
     return kPhys[scheme][CA_LOOK_L] != 0 && !g_southpaw;
 }
 
+bool southpawApplies() {
+#if defined(PLATFORM_3DS)
+    return g_ctrStick2 || controlSchemeActive() != SCHEME_VITA;
+#elif defined(PLATFORM_WII)
+    return g_wiiPad < 2;
+#else
+    return true;
+#endif
+}
+
 bool controlSchemeIsPadLayout() {
-    return g_controlScheme == CONTROL_SCHEMES - 1 && controlSchemeAvailable(g_controlScheme);
+    return controlSchemeIsPad(controlSchemeActive());
 }
 
 unsigned int controlSchemeMenuAlias(unsigned int buttons) {
     if (!controlSchemeIsPadLayout()) return buttons;
-    if (buttons & PSP_CTRL_L1) buttons |= PSP_CTRL_LTRIGGER;
-    if (buttons & PSP_CTRL_R1) buttons |= PSP_CTRL_RTRIGGER;
+    if (buttons & BTN_L1) buttons |= BTN_LTRIGGER;
+    if (buttons & BTN_R1) buttons |= BTN_RTRIGGER;
     return buttons;
 }
 
+bool controlSchemeSelectable(int scheme) {
+#if defined(PLATFORM_PC) || defined(PLATFORM_TV)
+    return controlSchemeIsPad(scheme)
+#if defined(PLATFORM_ANDROID)
+        || scheme == SCHEME_VITA
+#endif
+        ;
+#else
+    if (scheme == SCHEME_PAD2 || scheme == SCHEME_PAD3) return false;
+#if defined(PLATFORM_3DS)
+    return scheme < SCHEME_DS3 || scheme == SCHEME_VITA;
+#endif
+    return scheme < SCHEME_DS3 || g_pspIsGo || g_onEmulator;
+#endif
+}
+
 bool controlSchemeAvailable(int scheme) {
-    return scheme != CONTROL_SCHEMES - 1 || s_haveController;
+    if (!controlSchemeSelectable(scheme)) return false;
+    return scheme != SCHEME_DS3 || s_haveController;
 }
 
 int g_japaneseLayout = 0;
 
 unsigned int menuFaceSwap(unsigned int buttons) {
     if (!g_japaneseLayout) return buttons;
-    const unsigned int x = buttons & PSP_CTRL_CROSS, o = buttons & PSP_CTRL_CIRCLE;
-    buttons &= ~(PSP_CTRL_CROSS | PSP_CTRL_CIRCLE);
-    if (x) buttons |= PSP_CTRL_CIRCLE;
-    if (o) buttons |= PSP_CTRL_CROSS;
+    const unsigned int x = buttons & BTN_CROSS, o = buttons & BTN_CIRCLE;
+    buttons &= ~(BTN_CROSS | BTN_CIRCLE);
+    if (x) buttons |= BTN_CIRCLE;
+    if (o) buttons |= BTN_CROSS;
     return buttons;
 }
 
 void controlsPageRender(MenuState& s) {
+#if defined(PLATFORM_ANDROID)
+    if (g_touchEdit) { touchEditorRender(s); return; }
+#endif
     if (!s.haveFont || !s.haveGui) return;
-    sceGuDisable(GU_DEPTH_TEST);
+    g_renderer.StateSetDepthTestEnable(false);
 
-    float bw = menuBarButtonW(s, "Back");
-    float lb = 4.0f * MENU_PX + bw;
-    drawMenuHeader(s, "Controls", 0.0f, VW, MENU_BAR_H, MENU_BAR_TEXT, lb, VW - lb);
-    menuBarButton(s, 4.0f * MENU_PX, bw, "Back", false);
-
-    drawNinePatch(s, GA_SS_PANEL, 3.0f,
-                  CTL_PANEL_X, CTL_PANEL_Y, CTL_PANEL_W, CTL_PANEL_H, 1.5f);
+    lcePanel(CTL_PANEL_X * UI_SCALE, CTL_PANEL_Y * UI_SCALE,
+             CTL_PANEL_W * UI_SCALE, CTL_PANEL_H * UI_SCALE);
 
     const float panelCx = CTL_PANEL_X + CTL_PANEL_W * 0.5f;
 
     char caption[48];
-    snprintf(caption, sizeof(caption), "Current Controls : Layout %d", g_controlScheme + 1);
+    const int* listed;
+    const int shown = controlSchemeListed(&listed);
+    int curPos = 0;
+    for (int i = 0; i < shown; i++) if (listed[i] == g_controlScheme) curPos = i;
+    snprintf(caption, sizeof(caption), "Current Controls : Layout %d", curPos + 1);
     float cw = fontTextWidth(&s.font, caption) * CTL_TEXT;
-    fontDrawTextShadow(&s.font, panelCx * UI_SCALE - cw / 2.0f, CTL_CAPTION_Y * UI_SCALE,
-                       caption, 0xFFFFFFFFu, CTL_TEXT);
+    (void)cw;
+    lceTextFlatCentered(panelCx * UI_SCALE, CTL_CAPTION_Y * UI_SCALE, caption,
+                        LCE_PANEL_TEXT, CTL_TEXT);
 
     const bool onLayout = (s_sel == SEL_LAYOUT);
-    float span = CTL_BTN_W * CONTROL_SCHEMES + (CTL_BTN_PITCH - CTL_BTN_W) * (CONTROL_SCHEMES - 1);
+    float span = CTL_BTN_W * shown + (CTL_BTN_PITCH - CTL_BTN_W) * (shown - 1);
     float bx0  = panelCx - span * 0.5f;
-    for (int i = 0; i < CONTROL_SCHEMES; i++) {
+    for (int i = 0; i < shown; i++) {
         char num[4]; snprintf(num, sizeof(num), "%d", i + 1);
-        bool live = (g_controlScheme == i);
 
-        bool usable = controlSchemeAvailable(i);
+        const int scheme = listed[i];
+        bool live = onLayout && (s_nav == scheme);
+
+        bool usable = controlSchemeSelectable(scheme);
         float bx = bx0 + i * CTL_BTN_PITCH;
+#if defined(MENU_POINTER)
 
-        guiTButton(s, bx, CTL_BTN_Y, CTL_BTN_W, CTL_BTN_H, live, 1.0f);
-        guiTButtonLabel(s, bx, CTL_BTN_Y, CTL_BTN_W, CTL_BTN_H, num,
-                        live && onLayout, usable, CTL_TEXT);
+        inputPcWidget(bx * UI_SCALE, CTL_BTN_Y * UI_SCALE, CTL_BTN_W * UI_SCALE, CTL_BTN_H * UI_SCALE,
+                      live, PC_WIDGET_BUTTON);
+#endif
+
+        const unsigned int tint = usable ? LCE_WHITE : 0xFF787878u;
+
+        if (g_controlScheme == scheme) {
+            const float x = bx * UI_SCALE, y = CTL_BTN_Y * UI_SCALE;
+            const float w = CTL_BTN_W * UI_SCALE, h = CTL_BTN_H * UI_SCALE;
+            drawRect(x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, 0xFF800F0Fu);
+            drawRect(x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 0xFF0FEBEBu);
+        }
+        live = menuFocusShown(live);
+        if (live) lceBlitTiledX(LA_BTN_OVER, bx * UI_SCALE, CTL_BTN_Y * UI_SCALE,
+                                CTL_BTN_W * UI_SCALE, 4.0f, tint);
+        else      lceBlitTiledX(LA_BTN_NORM, bx * UI_SCALE, CTL_BTN_Y * UI_SCALE,
+                                CTL_BTN_W * UI_SCALE, 4.0f, tint);
+        lceTextFlatCentered((bx + CTL_BTN_W * 0.5f) * UI_SCALE, CTL_BTN_Y * UI_SCALE + 6.0f, num,
+                            !usable ? LCE_DISABLED : (live && onLayout) ? LCE_ACCENT : LCE_TEXT_COL,
+                            CTL_TEXT);
     }
 
     {
@@ -599,68 +874,79 @@ void controlsPageRender(MenuState& s) {
         const char* labels[3] = { "Invert Look", "Southpaw", "Fine Aim" };
         const bool  values[3] = { g_invertY != 0, g_southpaw != 0, g_fineAim != 0 };
         const int   sels[3]   = { SEL_INVERT, SEL_SOUTHPAW, SEL_FINEAIM };
-        const bool  usable[3] = { true, true, fineAimApplies() };
+        const bool  usable[3] = { true, southpawApplies(), fineAimApplies() };
         const float gap = 6.0f;
         float w[3], total = 0.0f;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < CHECKS; i++) {
             w[i] = CTL_SW_W + CTL_CHECK_GAP + fontTextWidth(&s.font, labels[i]) * CTL_TEXT / UI_SCALE;
             total += w[i] + (i ? gap : 0.0f);
         }
         float gx = panelCx - total * 0.5f;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < CHECKS; i++) {
             const bool on   = s_sel == sels[i];
-            guiOptionSwitch(s, gx, CTL_CHECK_Y, CTL_SW_W, CTL_SW_H, values[i], on,
-                            usable[i] ? WHITE : GUI_DISABLED);
+            lceTickbox(gx * UI_SCALE, CTL_CHECK_Y * UI_SCALE, values[i], on);
+#if defined(MENU_POINTER)
 
-            fontDrawTextShadow(&s.font, (gx + CTL_SW_W + CTL_CHECK_GAP) * UI_SCALE,
-                               (CTL_CHECK_Y + CTL_SW_H * 0.5f) * UI_SCALE - 4.0f * CTL_TEXT,
-                               labels[i],
-                               !usable[i] ? GUI_DISABLED : on ? 0xFFFFFFFFu : 0xFFBBBBBBu,
-                               CTL_TEXT);
+            inputPcWidget(gx * UI_SCALE, CTL_CHECK_Y * UI_SCALE, w[i] * UI_SCALE, CTL_SW_H * UI_SCALE,
+                          on, PC_WIDGET_BUTTON);
+#endif
+
+            lceTextFlat((gx + CTL_SW_W + CTL_CHECK_GAP) * UI_SCALE,
+                        (CTL_CHECK_Y + CTL_SW_H * 0.5f) * UI_SCALE - 4.0f * CTL_TEXT,
+                        labels[i],
+                        !usable[i] ? LCE_DISABLED : menuFocusShown(on) ? LCE_ACCENT : LCE_PANEL_TEXT,
+                        CTL_TEXT);
             gx += w[i] + gap;
         }
     }
 
-    artEnsure(g_controlScheme);
+    artEnsure(s_nav);
     if (s_artHave) {
         const int boxW = (int)(CTL_ART_W * UI_SCALE), boxH = (int)(CTL_ART_H * UI_SCALE);
         int k = 1;
         while (s_art.realW * (k + 1) <= boxW && s_art.realH * (k + 1) <= boxH) k++;
+
+#if defined(PLATFORM_3DS)
+        k = 2;
+#else
+        if (s_artKey == ART_KEY_VITA) k = 2;
+#endif
         const float dw = (float)(s_art.realW * k), dh = (float)(s_art.realH * k);
+        const float artMid = (s_artKey == ART_KEY_VITA)
+                           ? (CTL_PANEL_Y + CTL_PANEL_H + VH) * 0.5f : CTL_ART_Y + CTL_ART_H * 0.5f;
+        const float artTop = floorf(artMid * UI_SCALE - dh * 0.5f);
 
         textureBind(&s_art);
         spriteDraw(&s_art,
                    floorf((CTL_ART_X + CTL_ART_W * 0.5f) * UI_SCALE - dw * 0.5f),
-                   floorf((CTL_ART_Y + CTL_ART_H * 0.5f) * UI_SCALE - dh * 0.5f),
+                   artTop,
                    dw, dh, 0.0f, 0.0f, (float)s_art.realW, (float)s_art.realH, WHITE);
 #if CONTROLS_ANCHOR_EDITOR
         drawEditor(s,
                    floorf((CTL_ART_X + CTL_ART_W * 0.5f) * UI_SCALE - dw * 0.5f),
-                   floorf((CTL_ART_Y + CTL_ART_H * 0.5f) * UI_SCALE - dh * 0.5f),
+                   artTop,
                    (float)k);
 #endif
-        drawLeaders(s, g_controlScheme, s_artKey,
+        drawLeaders(s, s_nav, s_artKey,
                     floorf((CTL_ART_X + CTL_ART_W * 0.5f) * UI_SCALE - dw * 0.5f),
-                    floorf((CTL_ART_Y + CTL_ART_H * 0.5f) * UI_SCALE - dh * 0.5f),
+                    artTop,
                     dw, dh, (float)k);
     }
 }
 
-static void cycleScheme(int dir) {
-    int n = g_controlScheme + dir;
-    if (n < 0) n = CONTROL_SCHEMES - 1;
-    if (n >= CONTROL_SCHEMES) n = 0;
-
-    optionsSetControlScheme(n);
-}
-
 void controlsPageInput(MenuState& s, unsigned int pressed) {
     (void)s;
+#if defined(PLATFORM_ANDROID)
+    if (g_touchEdit) {
+        if (touchEditorInput(pressed)) { g_touchEdit = s_open = false; optionsSave(); }
+        return;
+    }
+#endif
 
 #if CONTROLS_ANCHOR_EDITOR
 
     const ArtAnchors ed = anchorsForArt(s_artKey);
-    if ((pressed & PSP_CTRL_START) || (s_editing && (pressed & PSP_CTRL_CIRCLE))) {
+    if ((pressed & BTN_START) || (s_editing && (pressed & BTN_CIRCLE))) {
         if (s_editing) { anchorsSave(s_artKey); s_editing = false; }
         else if (editCount(ed)) { s_editing = true; s_editIdx = 0; }
         return;
@@ -668,49 +954,44 @@ void controlsPageInput(MenuState& s, unsigned int pressed) {
     if (s_editing) {
         const int n = editCount(ed);
         if (!n) { s_editing = false; return; }
-        if (pressed & PSP_CTRL_LTRIGGER) s_editIdx = (s_editIdx + n - 1) % n;
-        if (pressed & PSP_CTRL_RTRIGGER) s_editIdx = (s_editIdx + 1) % n;
+        if (pressed & BTN_LTRIGGER) s_editIdx = (s_editIdx + n - 1) % n;
+        if (pressed & BTN_RTRIGGER) s_editIdx = (s_editIdx + 1) % n;
         if (s_editIdx >= n) s_editIdx = 0;
 
-        if (pressed & PSP_CTRL_CROSS) s_editStep = (s_editStep < 0.75f) ? 1.0f : 0.5f;
+        if (pressed & BTN_CROSS) s_editStep = (s_editStep < 0.75f) ? 1.0f : 0.5f;
         EditTarget t = editTarget(ed, s_editIdx);
         if (t.x) {
-            if (pressed & PSP_CTRL_LEFT)  *t.x -= s_editStep;
-            if (pressed & PSP_CTRL_RIGHT) *t.x += s_editStep;
-            if (pressed & PSP_CTRL_UP)    *t.y -= s_editStep;
-            if (pressed & PSP_CTRL_DOWN)  *t.y += s_editStep;
+            if (pressed & BTN_LEFT)  *t.x -= s_editStep;
+            if (pressed & BTN_RIGHT) *t.x += s_editStep;
+            if (pressed & BTN_UP)    *t.y -= s_editStep;
+            if (pressed & BTN_DOWN)  *t.y += s_editStep;
         }
         return;
     }
 
 #endif
 
-    if (pressed & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
-        cycleScheme((pressed & PSP_CTRL_RTRIGGER) ? 1 : -1);
-        return;
-    }
-
-    if (pressed & PSP_CTRL_CIRCLE) {
+    if (pressed & BTN_CIRCLE) {
         s_open = false;
         artFree();
         return;
     }
 
-    if (pressed & (PSP_CTRL_UP | PSP_CTRL_DOWN))
+    if (pressed & (BTN_UP | BTN_DOWN))
         s_sel = (s_sel == SEL_LAYOUT) ? SEL_INVERT : SEL_LAYOUT;
 
-    int dir = (pressed & PSP_CTRL_RIGHT) ? 1 : (pressed & PSP_CTRL_LEFT) ? -1 : 0;
+    int dir = (pressed & BTN_RIGHT) ? 1 : (pressed & BTN_LEFT) ? -1 : 0;
 
     if (s_sel != SEL_LAYOUT) {
 
         if (dir) {
             int i = s_sel + dir;
-            if (i < SEL_INVERT)  i = SEL_FINEAIM;
-            if (i > SEL_FINEAIM) i = SEL_INVERT;
+            if (i < SEL_INVERT) i = SEL_LAST;
+            if (i > SEL_LAST)   i = SEL_INVERT;
             s_sel = i;
             return;
         }
-        if (pressed & PSP_CTRL_CROSS) {
+        if (pressed & BTN_CROSS) {
             if (s_sel == SEL_INVERT)        optionsSetInvertLook(!g_invertY);
             else if (s_sel == SEL_SOUTHPAW) optionsSetSouthpaw(!g_southpaw);
             else if (fineAimApplies())      optionsSetFineAim(!g_fineAim);
@@ -718,15 +999,22 @@ void controlsPageInput(MenuState& s, unsigned int pressed) {
         return;
     }
 
-    if (!dir && (pressed & PSP_CTRL_CROSS)) dir = 1;
-    if (!dir) return;
-    cycleScheme(dir);
+    if (dir) {
+        const int* listed;
+        const int shown = controlSchemeListed(&listed);
+        int pos = 0;
+        for (int i = 0; i < shown; i++) if (listed[i] == s_nav) pos = i;
+        const int n = pos + dir;
+        if (n >= 0 && n < shown) s_nav = listed[n];
+        return;
+    }
+    if ((pressed & BTN_CROSS) && controlSchemeSelectable(s_nav))
+        optionsSetControlScheme(s_nav);
 }
 
 unsigned int controlSchemeButtonFor(unsigned int logical) {
-    int scheme = g_controlScheme;
-    if (!controlSchemeAvailable(scheme)) scheme = 0;
-    if (scheme <= 0 || scheme >= CONTROL_SCHEMES) return logical;
+    int scheme = controlSchemeActive();
+    if (scheme <= 0) return logical;
     for (int a = 0; a < CA_COUNT; a++)
         if (kLogical[a] == logical) return kPhys[scheme][a];
     return logical;
@@ -734,12 +1022,11 @@ unsigned int controlSchemeButtonFor(unsigned int logical) {
 
 void controlSchemeCombos(unsigned int& pressed, unsigned int& held) {
     static bool was = false;
-    int scheme = g_controlScheme;
-    if (!controlSchemeAvailable(scheme)) scheme = 0;
+    int scheme = controlSchemeActive();
 
     unsigned int both = 0;
     for (int a = 0; a < CA_COUNT; a++)
-        if (kPhys[scheme][a] == PSP_CTRL_LTRIGGER || kPhys[scheme][a] == PSP_CTRL_RTRIGGER)
+        if (kPhys[scheme][a] == BTN_LTRIGGER || kPhys[scheme][a] == BTN_RTRIGGER)
             both |= kLogical[a];
     const bool on = kComboInv[scheme] && both && ((held & both) == both);
     if (on) {
@@ -751,10 +1038,15 @@ void controlSchemeCombos(unsigned int& pressed, unsigned int& held) {
 }
 
 unsigned int controlSchemeRemap(unsigned int buttons) {
-    int scheme = g_controlScheme;
+#if defined(PLATFORM_3DS)
+    if (zHotbar(controlSchemeActive())) {
+        if (buttons & BTN_L1) buttons |= BTN_LEFT;
+        if (buttons & BTN_R1) buttons |= BTN_RIGHT;
+    }
+#endif
 
-    if (!controlSchemeAvailable(scheme)) scheme = 0;
-    if (scheme <= 0 || scheme >= CONTROL_SCHEMES) return buttons;
+    int scheme = controlSchemeActive();
+    if (scheme <= 0) return buttons;
 
     unsigned int owned = 0;
     for (int a = 0; a < CA_COUNT; a++) owned |= kLogical[a] | kPhys[scheme][a];
@@ -762,4 +1054,22 @@ unsigned int controlSchemeRemap(unsigned int buttons) {
     for (int a = 0; a < CA_COUNT; a++)
         if (buttons & kPhys[scheme][a]) out |= kLogical[a];
     return out;
+}
+
+unsigned int controlSchemeStickFilter(unsigned int buttons, unsigned char rx, unsigned char ry) {
+#if defined(PLATFORM_3DS)
+    return buttons;
+#endif
+    static unsigned int s_eaten = 0;
+
+    s_eaten &= buttons;
+    if (controlSchemeActive() != SCHEME_VITA || !(rx || ry)) return buttons & ~s_eaten;
+    const int DZ = 32;
+    unsigned int eat = 0;
+    if ((int)ry < 128 - DZ) eat |= BTN_TRIANGLE;
+    if ((int)ry > 128 + DZ) eat |= BTN_CROSS;
+    if ((int)rx < 128 - DZ) eat |= BTN_SQUARE;
+    if ((int)rx > 128 + DZ) eat |= BTN_CIRCLE;
+    s_eaten |= eat & buttons;
+    return buttons & ~s_eaten;
 }

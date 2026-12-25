@@ -12,6 +12,7 @@ bool bushFamilyCanSurvive(World* w, unsigned char id, int x, int y, int z);
 bool bushCanSurviveWith(World* w, unsigned char id, int data, int x, int y, int z);
 void saplingTick(World* w, int x, int y, int z);
 void saplingGrow(World* w, int x, int y, int z);
+bool mushroomGrowTree(World* w, int x, int y, int z);
 void mushroomTick(World* w, int x, int y, int z);
 void cropTick(World* w, int x, int y, int z);
 
@@ -20,14 +21,21 @@ void stemTick(World* w, int x, int y, int z, unsigned char id);
 void bonemealGrass(World* w, int x, int y, int z);
 
 bool reedCanSurvive(World* w, int x, int y, int z);
+
+void chestPairWithNeighbours(World* w, int x, int y, int z);
+void chestRecalcLockDir(World* w, int x, int y, int z);
+
+bool recordPlayerInsert(World* w, int x, int y, int z, int recordId);
+
+enum { HEAVY_TILE_TICK_DELAY = 5 };
+
+void recalcLockDirAwayFromSolid(World* w, int x, int y, int z);
 bool cactusCanSurvive(World* w, int x, int y, int z);
 void reedCactusGrow(World* w, int x, int y, int z, unsigned char id, int ageThreshold);
 
 bool bonemealReed(World* w, int x, int y, int z);
 
 void tickFarmland(World* w, int x, int y, int z);
-
-void heavyTileTick(World* w, int x, int y, int z, unsigned char id);
 
 bool supportCanSurvive(World* w, unsigned char id, int x, int y, int z, int data);
 

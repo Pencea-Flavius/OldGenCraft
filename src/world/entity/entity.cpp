@@ -1,6 +1,9 @@
 
+#include "platform/sys.h"
+#include "world/level/weather.h"
 #include "world/level/tile/tile.h"
 #include "world/entity/entity.h"
+#include "world/item/enchantment/protection_enchantment.h"
 #include <cstdlib>
 #include "world/entity/item_entity.h"
 #include "world/item/item_instance.h"
@@ -13,29 +16,64 @@ extern World g_world;
 #include "util/mth.h"
 #include "platform/audio/sound.h"
 #include <cmath>
-#include <pspkernel.h>
+#include <malloc.h>
 
 int Entity::entityCounter = 0;
-Random Entity::sharedRandom((long)sceKernelGetSystemTimeLow());
+Random Entity::sharedRandom((long)sysTimeUs());
 
-static unsigned char s_pool[Entity::ENTITY_POOL][Entity::ENTITY_SLOT];
-static bool          s_slotUsed[Entity::ENTITY_POOL];
+static unsigned char* s_pool = 0;
+static int            s_poolN = 0;
+static bool           s_slotUsed[Entity::ENTITY_POOL_MAX];
+static int            s_heapOnly = 0;
+static unsigned char* s_drops = 0;
+static int            s_dropsN = 0, s_dropsFree = 0;
+static bool           s_dropUsed[Entity::DROP_POOL_MAX];
+
+void Entity::initPool(bool lowMem) {
+    if (s_pool) return;
+    int n = lowMem ? ENTITY_POOL_LOWMEM : ENTITY_POOL_MAX;
+    s_pool = (unsigned char*)memalign(64, (size_t)n * ENTITY_SLOT);
+    s_poolN = s_pool ? n : 0;
+    n = lowMem ? DROP_POOL_LOWMEM : DROP_POOL_MAX;
+    s_drops = (unsigned char*)memalign(64, (size_t)n * DROP_SLOT);
+    s_dropsN = s_dropsFree = s_drops ? n : 0;
+}
+
+static inline void poolReady() { if (!s_pool) Entity::initPool(true); }
+int Entity::poolSize() { poolReady(); return s_poolN; }
+
+Entity::HeapAllocScope::HeapAllocScope()  { s_heapOnly++; }
+Entity::HeapAllocScope::~HeapAllocScope() { s_heapOnly--; }
+bool Entity::allocatingOnHeap() { return s_heapOnly > 0; }
 
 bool Entity::hasFreeSlot() {
-    for (int i = 0; i < ENTITY_POOL; i++) if (!s_slotUsed[i]) return true;
+    poolReady();
+    for (int i = 0; i < s_poolN; i++) if (!s_slotUsed[i]) return true;
     return false;
 }
 
 int Entity::freeSlots() {
+    poolReady();
     int n = 0;
-    for (int i = 0; i < ENTITY_POOL; i++) if (!s_slotUsed[i]) n++;
+    for (int i = 0; i < s_poolN; i++) if (!s_slotUsed[i]) n++;
     return n;
 }
 
+int Entity::dropPoolSize()  { poolReady(); return s_dropsN; }
+int Entity::freeDropSlots() { poolReady(); return s_dropsFree; }
+void* Entity::dropAlloc(size_t n) {
+    poolReady();
+    if (n <= DROP_SLOT && !s_heapOnly && s_dropsFree)
+        for (int i = 0; i < s_dropsN; i++)
+            if (!s_dropUsed[i]) { s_dropUsed[i] = true; s_dropsFree--; return s_drops + (size_t)i * DROP_SLOT; }
+    return Entity::operator new(n);
+}
+
 void* Entity::operator new(size_t n) {
-    if (n <= ENTITY_SLOT) {
-        for (int i = 0; i < ENTITY_POOL; i++)
-            if (!s_slotUsed[i]) { s_slotUsed[i] = true; return s_pool[i]; }
+    poolReady();
+    if (n <= ENTITY_SLOT && !s_heapOnly) {
+        for (int i = 0; i < s_poolN; i++)
+            if (!s_slotUsed[i]) { s_slotUsed[i] = true; return s_pool + (size_t)i * ENTITY_SLOT; }
     }
     return malloc(n);
 }
@@ -43,8 +81,13 @@ void* Entity::operator new(size_t n) {
 void Entity::operator delete(void* p) {
     if (!p) return;
     unsigned char* c = (unsigned char*)p;
-    if (c >= s_pool[0] && c < s_pool[0] + sizeof(s_pool)) {
-        s_slotUsed[(c - s_pool[0]) / ENTITY_SLOT] = false;
+    if (s_pool && c >= s_pool && c < s_pool + (size_t)s_poolN * ENTITY_SLOT) {
+        s_slotUsed[(c - s_pool) / ENTITY_SLOT] = false;
+        return;
+    }
+    if (s_drops && c >= s_drops && c < s_drops + (size_t)s_dropsN * DROP_SLOT) {
+        s_dropUsed[(c - s_drops) / DROP_SLOT] = false;
+        s_dropsFree++;
         return;
     }
     free(p);
@@ -65,16 +108,16 @@ Entity::Entity(Level* level)
     ySlideOffset(0), footSize(0), pushthrough(0),
     tickCount(0), invulnerableTime(0),
     airSupply(TOTAL_AIR_SUPPLY), onFire(0), flameTime(1),
-    rider(0), riding(0), entityRendererId(ER_DEFAULT_RENDERER),
+    rider(0), riding(0), yRideRotA(0), xRideRotA(0), entityRendererId(ER_DEFAULT_RENDERER),
     fallDistance(0), blocksBuilding(false), inChunk(false),
     onGround(false),
     horizontalCollision(false), verticalCollision(false),
     collision(false), hurtMarked(false),
     slide(true), removed(false), noPhysics(false),
     canRemove(true), invisible(false), reallyRemoveIfPlayer(false), sneaking(false),
-    airCapacity(TOTAL_AIR_SUPPLY),
+    isStuckInWeb(false), airCapacity(TOTAL_AIR_SUPPLY),
     makeStepSound(true), wasInWater(false), fireImmune(false),
-    firstTick(true), nextStep(1), isStuckInWeb(false)
+    firstTick(true), nextStep(1), stepDist(0)
 {
     _init();
     entityId = ++entityCounter;
@@ -103,9 +146,14 @@ void Entity::resetPos(bool ) {
     xRot = 0;
 }
 
-bool Entity::isInWater() { return level->isInWater(this, bb.grow(0.0f, -0.4f, 0.0f)); }
+bool Entity::updateInWaterState() { return level->isInWater(this, bb.grow(0.0f, -0.4f, 0.0f)); }
 
 bool Entity::isInWaterQuiet() { return level->isInWater(0, bb.grow(0.0f, -0.4f, 0.0f)); }
+
+bool Entity::isInWaterOrRain() {
+    return isInWater() || (level && level->w &&
+        weatherIsRainingAt(level->w, (int)floorf(x), (int)floorf(y), (int)floorf(z)));
+}
 bool Entity::isInLava()  { return level->isInLava(bb.grow(-0.1f, -0.4f, -0.1f)); }
 
 bool Entity::isFree(float xa, float ya, float za, float grow) {
@@ -121,6 +169,19 @@ bool Entity::isFree(float xa, float ya, float za) {
     return true;
 }
 
+void Entity::checkInsideTiles() {
+    int bx0 = Mth::floor(bb.x0 + 0.001f), by0 = Mth::floor(bb.y0 + 0.001f), bz0 = Mth::floor(bb.z0 + 0.001f);
+    int bx1 = Mth::floor(bb.x1 - 0.001f), by1 = Mth::floor(bb.y1 - 0.001f), bz1 = Mth::floor(bb.z1 - 0.001f);
+    if (level->hasChunksAt(bx0, by0, bz0, bx1, by1, bz1)) {
+        for (int ix = bx0; ix <= bx1; ix++)
+            for (int iy = by0; iy <= by1; iy++)
+                for (int iz = bz0; iz <= bz1; iz++) {
+                    int t = level->getTile(ix, iy, iz);
+                    if (t > 0) Tile::tiles[t]->entityInside(&g_world, ix, iy, iz, this);
+                }
+    }
+}
+
 void Entity::move(float xa, float ya, float za) {
     if (noPhysics) {
         bb.move(xa, ya, za);
@@ -130,6 +191,7 @@ void Entity::move(float xa, float ya, float za) {
         return;
     }
 
+    const float yOrigin = y;
     float xOrigin = x;
     float zOrigin = z;
 
@@ -221,7 +283,7 @@ void Entity::move(float xa, float ya, float za) {
     if (yaOrg != ya) yd = 0;
     if (zaPre != za) zd = 0;
 
-    if (makeStepSound && !sneaking) {
+    if (makeStepSound && !sneaking && !riding) {
         float xm = x - xOrigin, zm = z - zOrigin;
         walkDist += sqrtf(xm * xm + zm * zm) * 0.6f;
         int xt = Mth::floor(x);
@@ -233,22 +295,20 @@ void Entity::move(float xa, float ya, float za) {
             if (isFence((unsigned char)under) || isFenceGate((unsigned char)under) ||
                 isWall((unsigned char)under)) t = under;
         }
-        if (walkDist > nextStep && t > 0) {
-            nextStep = ((int)walkDist) + 1;
+        const float ym = t == BLOCK_LADDER ? y - yOrigin : 0.0f;
+        stepDist += sqrtf(xm * xm + ym * ym + zm * zm) * 0.6f;
+        if (stepDist > nextStep && t > 0) {
+            nextStep = ((int)stepDist) + 1;
+            if (isInWater()) {
+                const float v = sqrtf(xd * xd * 0.2f + yd * yd + zd * zd * 0.2f) * 0.35f;
+                level->playSound(this, "liquid.swim", v > 1.0f ? 1.0f : v,
+                                 1.0f + (sharedRandom.nextFloat() - sharedRandom.nextFloat()) * 0.4f);
+            }
             playStepSound(xt, yt, zt, t);
         }
     }
 
-    int bx0 = Mth::floor(bb.x0), by0 = Mth::floor(bb.y0), bz0 = Mth::floor(bb.z0);
-    int bx1 = Mth::floor(bb.x1), by1 = Mth::floor(bb.y1), bz1 = Mth::floor(bb.z1);
-    if (level->hasChunksAt(bx0, by0, bz0, bx1, by1, bz1)) {
-        for (int ix = bx0; ix <= bx1; ix++)
-            for (int iy = by0; iy <= by1; iy++)
-                for (int iz = bz0; iz <= bz1; iz++) {
-                    int t = level->getTile(ix, iy, iz);
-                    if (t > 0) Tile::tiles[t]->entityInside(&g_world, ix, iy, iz, this);
-                }
-    }
+    checkInsideTiles();
 
     ySlideOffset *= 0.4f;
 
@@ -256,8 +316,9 @@ void Entity::move(float xa, float ya, float za) {
 }
 
 void Entity::checkFireAndWaterTiles() {
-    bool water = isInWater();
-    if (level->containsFireTile(bb)) {
+    bool water = isInWaterOrRain();
+
+    if (level->containsFireTile(bb.grow(-0.001f, -0.001f, -0.001f))) {
         burn(1);
         if (!water) { onFire++; if (onFire == 0) onFire = 20 * 15; }
     } else {
@@ -338,8 +399,8 @@ void Entity::baseTick() {
     xo = x; yo = y; zo = z;
     xRotO = xRot; yRotO = yRot;
 
-    if (isInWater()) {
-        if (!wasInWater && !firstTick) doWaterSplashEffect();
+    if (updateInWaterState()) {
+        if (!wasInWater && !firstTick && canCreateParticles()) doWaterSplashEffect();
         fallDistance = 0;
         wasInWater = true;
         onFire = 0;
@@ -354,7 +415,7 @@ void Entity::baseTick() {
             if (fireImmune) {
                 onFire -= 4; if (onFire < 0) onFire = 0;
             } else {
-                if (onFire % 20 == 0) hurt(0, 1);
+                if (onFire % 20 == 0) hurt(DamageSource::onFire, 1);
                 onFire--;
             }
         }
@@ -424,6 +485,7 @@ float Entity::distanceToSqr(float x2, float y2, float z2) {
 float Entity::distanceToSqr(Entity* e) { return distanceToSqr(e->x, e->y, e->z); }
 
 void Entity::push(Entity* e) {
+    if (e->rider == this || e->riding == this) return;
     float xa = e->x - x, za = e->z - z;
     float dd = Mth::absMax(xa, za);
     if (dd >= 0.01f) {
@@ -439,7 +501,7 @@ void Entity::push(Entity* e) {
 void Entity::push(float xa, float ya, float za) { xd += xa; yd += ya; zd += za; }
 
 void Entity::markHurt() { hurtMarked = true; }
-bool Entity::hurt(Entity*, int) { markHurt(); return false; }
+bool Entity::hurt(const DamageSource&, int) { markHurt(); return false; }
 
 void Entity::reset() { _init(); }
 void Entity::_init() {
@@ -458,7 +520,6 @@ bool Entity::isShootable() { return false; }
 void Entity::awardKillScore(Entity*, int) {}
 
 bool Entity::shouldRender(float cx, float cy, float cz) {
-    if (invisible) return false;
     float dx = x - cx, dy = y - cy, dz = z - cz;
     return shouldRenderAtSqrDistance(dx * dx + dy * dy + dz * dz);
 }
@@ -473,6 +534,7 @@ bool  Entity::isAlive() { return !removed; }
 bool  Entity::interact() { return false; }
 
 void Entity::ride(Entity* e) {
+    xRideRotA = yRideRotA = 0.0f;
     Entity* was = riding;
     if (e) {
         if (was) was->rider = 0;
@@ -491,6 +553,12 @@ void Entity::ride(Entity* e) {
 void Entity::positionRider(bool dying) {
     if (!rider) return;
     float h = (removed || dying) ? 0.01f : getRideHeight();
+
+    if (rider != (Entity*)level->player) {
+        rider->xOld = xOld;
+        rider->yOld = yOld + h + rider->getRidingHeight();
+        rider->zOld = zOld;
+    }
     rider->setPos(x, y + h + rider->getRidingHeight(), z);
 }
 
@@ -504,7 +572,30 @@ void Entity::rideTick() {
     }
     xd = yd = zd = 0.0f;
     tick();
-    if (riding) riding->positionRider(false);
+    if (!riding) return;
+    riding->positionRider(false);
+    applyRideRotation();
+}
+
+void Entity::applyRideRotation() {
+    if (!riding) return;
+    yRideRotA += riding->yRot - riding->yRotO;
+    xRideRotA += riding->xRot - riding->xRotO;
+    while (yRideRotA >= 180) yRideRotA -= 360;
+    while (yRideRotA < -180) yRideRotA += 360;
+    while (xRideRotA >= 180) xRideRotA -= 360;
+    while (xRideRotA < -180) xRideRotA += 360;
+    float yra = yRideRotA * 0.5f;
+    float xra = xRideRotA * 0.5f;
+    const float max = 10;
+    if (yra > max)  yra = max;
+    if (yra < -max) yra = -max;
+    if (xra > max)  xra = max;
+    if (xra < -max) xra = -max;
+    yRideRotA -= yra;
+    xRideRotA -= xra;
+    yRot += yra;
+    xRot += xra;
 }
 
 void  Entity::lerpTo(float x, float y, float z, float yr, float xr, int) {
@@ -518,9 +609,15 @@ bool  Entity::isSneaking() { return sneaking; }
 bool  Entity::isPlayer() { return false; }
 
 void Entity::lavaHurt() {
-    if (!fireImmune) { hurt(0, 4); onFire = 30 * TicksPerSecond; }
+    if (!fireImmune) { hurt(DamageSource::lava, 4); setOnFire(15); }
 }
-void Entity::burn(int dmg) { if (!fireImmune) hurt(0, dmg); }
+void Entity::burn(int dmg) { if (!fireImmune) hurt(DamageSource::inFire, dmg); }
+
+void Entity::thunderHit() {
+    burn(5);
+    onFire++;
+    if (onFire == 0) setOnFire(8);
+}
 
 bool Entity::save(CompoundTag* tag) {
     int id = getEntityTypeId();
@@ -556,9 +653,9 @@ bool Entity::load(CompoundTag* tag) {
     const float padding = bbWidth * 0.5f + 0.001f;
 #if WORLD_SIZE_CHUNKS
 
-    const float lim = (float)(WORLD_SIZE_CHUNKS * CHUNK_SX);
-    xx = Mth::clamp(xx, padding, lim - padding);
-    zz = Mth::clamp(zz, padding, lim - padding);
+    const float lo = (float)WORLD_MIN_BLOCK, hi = (float)WORLD_MAX_BLOCK;
+    xx = Mth::clamp(xx, lo + padding, hi - padding);
+    zz = Mth::clamp(zz, lo + padding, hi - padding);
 #endif
 
     xo = xOld = x = xx;
@@ -579,21 +676,22 @@ bool Entity::load(CompoundTag* tag) {
     return (tag->errorState == 0);
 }
 
-ItemEntity* Entity::spawnAtLocation(int resource, int count) {
-    return spawnAtLocation(resource, count, 0);
+void Entity::spawnAtLocation(int resource, int count) { spawnAtLocation(resource, count, 0); }
+void Entity::spawnAtLocation(int resource, int count, float yOffs) {
+    if (resource > 0) spawnAtLocation(ItemInstance((short)resource, (short)count, 0), yOffs);
 }
-ItemEntity* Entity::spawnAtLocation(int resource, int count, float yOffs) {
-    if (resource <= 0 || count <= 0) return 0;
-    ItemEntity* ie = new ItemEntity(level, x, y + yOffs, z, ItemInstance((short)resource, (short)count, 0));
+void Entity::spawnAtLocation(const ItemInstance& item, float yOffs) {
+    if (item.isNull()) return;
+    ItemEntity* ie = new ItemEntity(level, x, y + yOffs, z, item);
     ie->throwTime = 10;
     level->addEntity(ie);
-    return ie;
 }
 
 bool Entity::isOnFire() { return onFire > 0; }
 
 void Entity::setOnFire(int seconds) {
     int ticks = seconds * TicksPerSecond;
+    ticks = ProtectionEnchantment::getFireAfterDampener(this, ticks);
     if (onFire < ticks) onFire = ticks;
 }
 
@@ -603,5 +701,6 @@ bool Entity::isHangingEntity() { return false; }
 int  Entity::getAuxData() { return 0; }
 
 void Entity::playStepSound(int xt, int yt, int zt, int t) {
-    level->playStepSound(this, xt, yt, zt, t);
+    if (const char* own = getStepSound()) level->playSound(this, own, 0.15f, 1.0f);
+    else level->playStepSound(this, xt, yt, zt, t);
 }

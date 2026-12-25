@@ -1,5 +1,4 @@
 
-#include <pspgu.h>
 #include <cstdio>
 #include <cstring>
 
@@ -7,7 +6,7 @@
 #include "client/gui/screens/world_icons.h"
 #include "platform/path.h"
 
-static const int ICON_SLOTS = 4;
+static const int ICON_SLOTS = 6;
 static struct IconSlot {
     char name[64];
     Texture tex;
@@ -35,7 +34,7 @@ Texture* worldIcon(const char* name) {
     char rel[320];
     std::snprintf(rel, sizeof(rel), "saves/%s/icon.png", name);
 
-    victim->have = textureLoad16Optional(savePath(rel), &victim->tex, GU_PSM_5650);
+    victim->have = textureLoad16Optional(savePath(rel), &victim->tex, TEX_FMT_5650);
     return victim->have ? &victim->tex : 0;
 }
 

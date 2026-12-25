@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mcoldgen"
+    android:versionCode="1" android:versionName="2.0" android:installLocation="auto">
+    <uses-sdk android:minSdkVersion="5" android:targetSdkVersion="29" />
+    <uses-feature android:glEsVersion="0x00010001" android:required="true" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- games/com.mcoldgen, where people reach their worlds and packs (Main.userFolder). Target 29
+         and requestLegacyExternalStorage: with a newer target Android 11 and up show an app no such folder. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application android:label="Minecraft Old-Gen Edition" android:icon="@drawable/icon" android:hasCode="true"
+        android:extractNativeLibs="true" android:allowBackup="false" android:requestLegacyExternalStorage="true" android:isGame="true">
+        <meta-data android:name="xperiaplayoptimized_content" android:resource="@string/xperiaplayoptimized_content" />
+        <uses-library android:name="xperiaplaycertified" android:required="false" />
+        <activity android:name=".Main" android:exported="true" android:screenOrientation="sensorLandscape"
+            android:launchMode="singleTask" android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:resizeableActivity="true" android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -34,18 +34,30 @@ bool GoalSelector::canUseInSystem(const Entry& e) const {
 
 void GoalSelector::tick() {
 
-    for (unsigned int i = 0; i < goals.size(); i++) {
-        Entry& e = goals[i];
-        if (e.running) {
-            if (canUseInSystem(e) && e.goal->canContinueToUse()) continue;
-            e.goal->stop();
-            e.running = false;
-        }
-        if (canUseInSystem(e) && e.goal->canUse()) {
+    unsigned char toStart[32];
+    int nStart = 0;
+    if (tickCount++ % NEW_GOAL_RATE == 0) {
+        for (unsigned int i = 0; i < goals.size(); i++) {
+            Entry& e = goals[i];
+            if (e.running) {
+                if (canUseInSystem(e) && e.goal->canContinueToUse()) continue;
+                e.goal->stop();
+                e.running = false;
+            }
+            if (!canUseInSystem(e) || !e.goal->canUse()) continue;
             e.running = true;
-            e.goal->start();
+            if (nStart < 32) toStart[nStart++] = (unsigned char)i;
+        }
+    } else {
+        for (unsigned int i = 0; i < goals.size(); i++) {
+            Entry& e = goals[i];
+            if (e.running && !e.goal->canContinueToUse()) {
+                e.goal->stop();
+                e.running = false;
+            }
         }
     }
+    for (int i = 0; i < nStart; i++) goals[toStart[i]].goal->start();
     for (unsigned int i = 0; i < goals.size(); i++)
         if (goals[i].running) goals[i].goal->tick();
 }

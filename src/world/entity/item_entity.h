@@ -5,17 +5,31 @@
 #include "world/entity/entity.h"
 #include "world/item/item_instance.h"
 
+class CompoundTag;
+
+namespace drops {
+    bool take(ItemEntity* e);
+    void settle();
+    int  waiting();
+    bool anyIn(int cx, int cz);
+    void saveChunk(int cx, int cz, void (*put)(CompoundTag*, void*), void* arg);
+    void dropChunk(int cx, int cz);
+    void clear();
+}
+
 class ItemEntity : public Entity {
     typedef Entity super;
 public:
+    static void* operator new(size_t n) { return dropAlloc(n); }
     ItemEntity(Level* level);
     ItemEntity(Level* level, float x, float y, float z, const ItemInstance& item);
 
     virtual void tick();
-    virtual bool hurt(Entity* source, int damage);
+    virtual bool hurt(const DamageSource& source, int damage);
     virtual bool isItemEntity();
 
-    virtual bool isInWater();
+    bool updateInWaterState() override;
+    virtual bool isAttackable() { return false; }
     virtual int  getEntityTypeId() const;
     int getLifeTime() const;
 
@@ -31,7 +45,7 @@ protected:
     virtual void burn(int dmg);
 
 private:
-    bool checkInTile(float x, float y, float z);
+    unsigned int hopperKey = 0;
     void tryPlayerPickup();
     void tryMergeNearby();
 

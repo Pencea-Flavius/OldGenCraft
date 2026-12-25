@@ -1,11 +1,12 @@
 #include "client/renderer/item_anim_icon.h"
 #include "world/item/item.h"
+#include "world/entity/player.h"
+#include "gpu/item_icons.h"
 #include "world/item/clock_item.h"
 #include "world/item/compass_item.h"
 #include "world/item/dial_math.h"
 #include "gpu/texture.h"
 #include "platform/path.h"
-#include <pspgu.h>
 
 static Texture s_watch, s_compass;
 static bool    s_loaded = false, s_watchOk = false, s_compassOk = false;
@@ -13,10 +14,10 @@ static bool    s_loaded = false, s_watchOk = false, s_compassOk = false;
 static void ensureAssets() {
     if (s_loaded) return;
     s_loaded = true;
-    s_watchOk = textureLoad16(assetPath("data/images/item/watch-atlas.png"), &s_watch, GU_PSM_5551)
-             || textureLoad16("data/images/item/watch-atlas.png", &s_watch, GU_PSM_5551);
-    s_compassOk = textureLoad16(assetPath("data/images/item/compass.png"), &s_compass, GU_PSM_5551)
-               || textureLoad16("data/images/item/compass.png", &s_compass, GU_PSM_5551);
+    s_watchOk = textureLoad16(assetPath("data/images/item/watch-atlas.png"), &s_watch, TEX_FMT_5551)
+             || textureLoad16("data/images/item/watch-atlas.png", &s_watch, TEX_FMT_5551);
+    s_compassOk = textureLoad16(assetPath("data/images/item/compass.png"), &s_compass, TEX_FMT_5551)
+               || textureLoad16("data/images/item/compass.png", &s_compass, TEX_FMT_5551);
 }
 
 const Texture* itemAnimIcon(short id, int frame, int* sx, int* sy) {
@@ -50,6 +51,8 @@ int itemAnimFrame(short id, const Player* holder) {
 }
 
 int itemAnimStage(short id, const Player* holder) {
+
+    if (id == ITEM_FISHING_ROD) return (holder && holder->fishing) ? II_FISHING_ROD_EMPTY : -1;
     int sx, sy;
     if (!itemAnimIcon(id, 0, &sx, &sy)) return -1;
     return itemAnimFrame(id, holder);

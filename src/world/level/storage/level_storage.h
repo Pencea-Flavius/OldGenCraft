@@ -3,33 +3,57 @@
 #define MCPSP_WORLD_STORAGE_LEVEL_STORAGE_H
 
 #include "world/level/levelgen/level_source.h"
-#include "world/level/levelgen/gen_features.h"
 
 struct World;
+class CompoundTag;
 
 namespace LevelStorage {
 
 bool hasSave(const char* absDir);
 
-bool save(World* w, const char* absDir, long seed, int gameType, const char* levelName,
-          bool fullSave = false);
+bool save(World* w, const char* absDir, long long seed, int gameType, const char* levelName,
+          bool fullSave = false, bool commit = true);
 
-bool load(World* w, const char* absDir, long* outSeed, int* outGameType);
+void discardUnsaved(const char* absDir);
+#if defined(PLATFORM_PC)
+bool saveCutShort(const char* absDir);
+#endif
+
+bool load(World* w, const char* absDir, long long* outSeed, int* outGameType);
+
+bool loadDimension(World* w, const char* absDir);
 
 void applyLoadedHotbar();
 
 bool loadedValidPlayerPos();
 
-bool readInfo(const char* absDir, char* nameOut, int nameCap, int* outGameType, long* outSeed);
+bool loadedPlayerData();
 
-void setActiveWorld(const char* absDir, long seed, int gameType, const char* levelName,
-                    int worldType = WORLD_TYPE_OLD, int genMask = GEN_FEATURES_ALL_ON);
+bool loadedMovedFromNether();
+
+bool resetDimensionPlayerPositions(const char* absDir, int dim);
+
+bool readInfo(const char* absDir, char* nameOut, int nameCap, int* outGameType, long long* outSeed);
+
+void setActiveWorld(const char* absDir, long long seed, int gameType, const char* levelName,
+                    int worldType = WORLD_TYPE_OLD, bool mapFeatures = true, bool bonusChest = false);
 const char* getActiveDir();
-long getActiveSeed();
+long long getActiveSeed();
 int getActiveGameType();
 int getActiveWorldType();
-int getActiveGenMask();
+
+bool getActiveMapFeatures();
+
+bool getActiveBonusChest();
 const char* getActiveName();
+
+CompoundTag* readDataFile(const char* absDir, const char* id);
+bool writeDataFile(const char* absDir, const char* id, CompoundTag* root);
+bool dataFileExists(const char* absDir, const char* id);
+void deleteDataFile(const char* absDir, const char* id);
+
+bool readRawFile(const char* absDir, const char* name, void* out, int size);
+bool writeRawFile(const char* absDir, const char* name, const void* data, int size);
 
 enum { WORLD_BORDER_BY_TYPE = -1, WORLD_BORDER_OCEAN = 0, WORLD_BORDER_SUPERFLAT = 1, WORLD_BORDER_VOID = 2 };
 int getActiveBorder();

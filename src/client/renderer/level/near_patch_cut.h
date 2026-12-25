@@ -8,10 +8,11 @@
 struct PieceVertex {
     short u, v;
     unsigned int color;
+    signed char nx, ny, nz, npad;
     float x, y, z;
 };
 
-struct PV { float x, y, z, lx, ly, lz, u, v; int r, g, b, a; };
+struct PV { float x, y, z, lx, ly, lz, u, v; int r, g, b, a; float nx, ny; };
 
 static inline float dist2(const PV& p, const PV& q) {
     float dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
@@ -26,8 +27,10 @@ static inline void decode(const DrawVertex& d, const int origin[3], float oversc
     o.lx = d.x; o.ly = d.y; o.lz = d.z;
     o.u = d.u / 32767.0f;
     o.v = d.v / 32767.0f;
-    o.r = d.color & 0xFF;         o.g = (d.color >> 8) & 0xFF;
-    o.b = (d.color >> 16) & 0xFF; o.a = (d.color >> 24) & 0xFF;
+    const unsigned int c = color5650To8888(d.color);
+    o.r = c & 0xFF;         o.g = (c >> 8) & 0xFF;
+    o.b = (c >> 16) & 0xFF; o.a = (c >> 24) & 0xFF;
+    o.nx = d.nx; o.ny = d.ny;
 }
 
 struct Out { PieceVertex* out; int n, cap; bool full; };
@@ -39,6 +42,12 @@ static inline void put(Out& o, const PV& p) {
               ((unsigned int)p.b << 16) | ((unsigned int)p.a << 24);
     const float k = 1.0f / 32768.0f;
     d.x = p.lx * k; d.y = p.ly * k; d.z = p.lz * k;
+
+    d.nx = (signed char)(p.nx + (p.nx < 0 ? -0.5f : 0.5f));
+    d.ny = (signed char)(p.ny + (p.ny < 0 ? -0.5f : 0.5f));
+    const float c2 = 127.0f * 127.0f - p.nx * p.nx - p.ny * p.ny;
+    d.nz = (signed char)(c2 > 0.0f ? sqrtf(c2) + 0.5f : 0.0f);
+    d.npad = 0;
 }
 
 static const int GRID_MAX_DEPTH = 3;
@@ -68,6 +77,8 @@ static inline void emitGrid(Out& o, const PV& a, const PV& b, const PV& c, int d
             q.g = (int)(a.g * fa + b.g * fb + c.g * fc + 0.5f);
             q.b = (int)(a.b * fa + b.b * fb + c.b * fc + 0.5f);
             q.a = (int)(a.a * fa + b.a * fb + c.a * fc + 0.5f);
+            q.nx = a.nx * fa + b.nx * fb + c.nx * fc;
+            q.ny = a.ny * fa + b.ny * fb + c.ny * fc;
         }
 
     for (int j = 0; j < n; j++) {

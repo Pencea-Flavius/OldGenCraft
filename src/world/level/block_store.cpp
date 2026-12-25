@@ -8,6 +8,12 @@ unsigned int g_blockOomDrops = 0;
 const unsigned char* g_edgeColumn = 0;
 int g_edgeSkyFromY = 0;
 const unsigned char* g_seaColumn = 0;
+int g_remeshAll = 0;
+
+unsigned char worldBlockUnloaded(int x, int y, int z) {
+    return worldReadsSea(x, z) ? g_edgeColumn[y] : (unsigned char)BLOCK_AIR;
+}
+int g_windowBits = WORLD_SLOT_BITS;
 void (*g_onEdgeBlockChanged)(int x, int y, int z) = 0;
 
 void blockAlloc(World* w) {
@@ -107,6 +113,11 @@ static bool secWrite(World* w, BlockSection* s, int off, unsigned char id) {
 
 bool blockPut(World* w, int x, int y, int z, unsigned char id) {
     if (y < 0 || y >= WORLD_H || !worldReady(w, x, z)) return false;
+
+    if (w->rainHeight) {
+        unsigned char& rh = w->rainHeight[worldColumn(w, x, z)];
+        if (y >= rh - 1) rh = 255;
+    }
     BlockSection* s = &w->bsec[bsSection(w, x, y, z)];
     if (!s->page) {
 
@@ -117,7 +128,7 @@ bool blockPut(World* w, int x, int y, int z, unsigned char id) {
 }
 
 void blockColumnGet(const World* w, int x, int z, unsigned char* out128) {
-    if (!worldReady(w, x, z)) { memset(out128, BLOCK_INVISIBLE_BEDROCK, WORLD_H); return; }
+    if (!worldReady(w, x, z)) { memset(out128, BLOCK_AIR, WORLD_H); return; }
 
     for (int y0 = 0; y0 < WORLD_H; y0 += SECTION_SY) {
         const BlockSection* s = &w->bsec[bsSection(w, x, y0, z)];
@@ -133,8 +144,40 @@ void blockColumnGet(const World* w, int x, int z, unsigned char* out128) {
     }
 }
 
+void blockSpanGet(const World* w, int x, int y, int z, int n, unsigned char* out) {
+    const bool ready = worldReady(w, x, z);
+    while (n > 0) {
+        if (y < 0 || y >= WORLD_H || !ready) {
+            *out++ = (y < 0 || y >= WORLD_H) ? (unsigned char)BLOCK_AIR : worldBlockUnloaded(x, y, z);
+            y++; n--;
+            continue;
+        }
+        const BlockSection* s = &w->bsec[bsSection(w, x, y, z)];
+        int k = SECTION_SY - (y & (SECTION_SY - 1));
+        if (k > n) k = n;
+        if (!s->page) memset(out, s->uniform, k);
+        else {
+            int off = bsOffset(x, y, z);
+            if (!s->palN) memcpy(out, s->page + off, k);
+            else for (int i = 0; i < k; i++, off++)
+                out[i] = s->pal[(s->page[off >> 1] >> ((off & 1) << 2)) & 0x0F];
+        }
+        out += k; y += k; n -= k;
+    }
+}
+
+bool blockSectionMayHold(const World* w, int x, int y, int z, const bool* want) {
+    if (y < 0 || y >= WORLD_H || !worldReady(w, x, z)) return true;
+    const BlockSection* s = &w->bsec[bsSection(w, x, y, z)];
+    if (!s->page) return want[s->uniform];
+    if (!s->palN) return true;
+    for (int i = 0; i < s->palN; i++) if (want[s->pal[i]]) return true;
+    return false;
+}
+
 void blockColumnPut(World* w, int x, int z, const unsigned char* in128) {
     if (!worldReady(w, x, z)) return;
+    if (w->rainHeight) w->rainHeight[worldColumn(w, x, z)] = 255;
 
     for (int y0 = 0; y0 < WORLD_H; y0 += SECTION_SY) {
         BlockSection* s = &w->bsec[bsSection(w, x, y0, z)];

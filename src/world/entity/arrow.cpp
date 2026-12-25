@@ -1,4 +1,5 @@
 
+#include "world/item/enchantment/thorns_enchantment.h"
 #include "world/entity/arrow.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
@@ -32,26 +33,35 @@ static unsigned char lodgedData(World* w, int x, int y, int z) {
 static const float ARROW_BASE_DAMAGE = 2.0f;
 int Arrow::damageForSpeed() {
     float pow = Mth::sqrt(xd * xd + yd * yd + zd * zd);
-    int dmg = (int)ceilf(pow * ARROW_BASE_DAMAGE);
+    int dmg = (int)ceilf(pow * baseDamage);
 
     if (critArrow) dmg += sharedRandom.nextInt(dmg / 2 + 2);
     return dmg;
 }
 
+Entity* Arrow::getOwner() const { return ownerId ? level->getEntity(ownerId) : 0; }
+
 Arrow::Arrow(Level* level)
-    : super(level), ownerId(0), inGround(false), life(0), shakeTime(0), critArrow(false),
-      playerArrow(false), xTile(-1), yTile(-1), zTile(-1), lastTile(0), lastData(0), flightTime(0) {
+    : super(level), ownerId(0), ownerType(0), inGround(false), life(0), shakeTime(0), critArrow(false),
+      pickup(PICKUP_DISALLOWED), baseDamage(ARROW_BASE_DAMAGE), knockback(0),
+      xTile(-1), yTile(-1), zTile(-1), lastTile(0), lastData(0), flightTime(0) {
     setSize(0.25f, 0.25f);
     entityRendererId = ER_ARROW_RENDERER;
 }
 
 Arrow::Arrow(Level* level, float px, float py, float pz,
-             float yaw, float pitch, float speed, bool crit, bool fromPlayer,
+             float yaw, float pitch, float speed, bool crit, Mob* owner,
              float uncertainty)
-    : super(level), ownerId(0), inGround(false), life(0), shakeTime(0), critArrow(crit),
-      playerArrow(fromPlayer), xTile(-1), yTile(-1), zTile(-1), lastTile(0), lastData(0), flightTime(0) {
+    : super(level), ownerId(0), ownerType(0), inGround(false), life(0), shakeTime(0), critArrow(crit),
+      pickup(PICKUP_DISALLOWED), baseDamage(ARROW_BASE_DAMAGE), knockback(0),
+      xTile(-1), yTile(-1), zTile(-1), lastTile(0), lastData(0), flightTime(0) {
     setSize(0.25f, 0.25f);
     entityRendererId = ER_ARROW_RENDERER;
+    if (owner) {
+        ownerId = owner->entityId;
+        ownerType = owner->getEntityTypeId();
+        if (owner->isPlayer()) pickup = PICKUP_ALLOWED;
+    }
 
     float cy = cosf(yaw * DEG),   sy = sinf(yaw * DEG);
     float cp = cosf(pitch * DEG), sp = sinf(pitch * DEG);
@@ -82,17 +92,16 @@ void Arrow::tick() {
 
     if (inGround) {
 
-        if (shakeTime <= 0 && playerArrow) {
+        const bool creative = g_level.player->inventory->isCreative();
+        if (shakeTime <= 0 && (pickup == PICKUP_ALLOWED || (pickup == PICKUP_CREATIVE_ONLY && creative))) {
             float feet = g_level.player->y - PLAYER_EYE;
             float r    = PLAYER_W * 0.5f + 1.0f;
             if (x >= g_level.player->x - r && x <= g_level.player->x + r &&
                 z >= g_level.player->z - r && z <= g_level.player->z + r &&
                 y >= feet     && y <= feet + PLAYER_H) {
-
-                if (!g_level.player->inventory->isCreative()) {
+                if (pickup == PICKUP_ALLOWED) {
                     ItemInstance stack(ITEM_ARROW, 1, 0);
                     if (!g_level.player->inventory->add(stack)) return;
-                    g_level.player->inventory->ensureHotbar(ITEM_ARROW, 0);
                 }
                 level->playSound(this, "random.pop", 0.2f,
                                  (((rand() / (float)RAND_MAX) - (rand() / (float)RAND_MAX)) * 0.7f + 1.0f) * 2.0f);
@@ -145,7 +154,8 @@ void Arrow::tick() {
                 (!hitEntity || t < nearest)) { hitEntity = e; nearest = t; }
         }
 
-        if (ownerId != 0 && level->player && level->player->isAlive()) {
+        if (level->player && level->player->isAlive() &&
+            !(level->player->entityId == ownerId && flightTime < 5)) {
             LocalPlayer* p = level->player;
             float pf = p->y - PLAYER_EYE;
             AABB pbb(p->x - PLAYER_W * 0.5f, pf, p->z - PLAYER_W * 0.5f,
@@ -156,18 +166,38 @@ void Arrow::tick() {
     }
     if (hitEntity) {
 
-        bool took = hitPlayer ? level->player->hurt(this, damageForSpeed())
-                              : hitEntity->hurt(this, damageForSpeed());
+        Entity* owner = getOwner();
+        const DamageSource source = DamageSource::arrow(this, owner ? owner : (Entity*)this);
+        const int dmg = damageForSpeed();
+        bool took = hitEntity->hurt(source, dmg);
         if (took) {
-            level->playSound(this, "random.bowhit", 1.0f, arrowPitch());
-            remove();
-        } else {
 
-            xd *= -0.1f; yd *= -0.1f; zd *= -0.1f;
-            yRot += 180.0f; yRotO += 180.0f;
-            flightTime = 0;
+            if (isOnFire()) hitEntity->setOnFire(5);
+            if (hitEntity->isMob()) {
+                Mob* mob = (Mob*)hitEntity;
+                if (knockback > 0) {
+                    float pushLen = Mth::sqrt(xd * xd + zd * zd);
+                    if (pushLen > 0)
+                        hitEntity->push(xd * knockback * .6f / pushLen, 0.1f, zd * knockback * .6f / pushLen);
+                }
+                if (owner && owner->isMob()) ThornsEnchantment::doThornsAfterAttack((Mob*)owner, mob, sharedRandom);
+            }
         }
-        return;
+
+        const bool passOn = took && !hitPlayer &&
+                            hitEntity->getEntityTypeId() == EntityTypes::IdEnderman;
+        if (took) level->playSound(this, "random.bowhit", 1.0f, arrowPitch());
+        if (!passOn) {
+            if (took) {
+                remove();
+            } else {
+
+                xd *= -0.1f; yd *= -0.1f; zd *= -0.1f;
+                yRot += 180.0f; yRotO += 180.0f;
+                flightTime = 0;
+            }
+            return;
+        }
     }
 
     if (hit) {
@@ -188,6 +218,7 @@ void Arrow::tick() {
         critArrow = false;
         level->playSound(this, "random.bowhit", 1.0f, arrowPitch());
         setPos(x, y, z);
+        checkInsideTiles();
         return;
     }
 
@@ -233,7 +264,8 @@ void Arrow::addAdditonalSaveData(CompoundTag* tag) {
     tag->putByte("inData", (char)lastData);
     tag->putByte("shake", (char)shakeTime);
     tag->putByte("inGround", (char)(inGround ? 1 : 0));
-    tag->putBoolean("player", playerArrow);
+    tag->putByte("pickup", (char)pickup);
+    tag->putDouble("damage", baseDamage);
 }
 
 void Arrow::readAdditionalSaveData(CompoundTag* tag) {
@@ -244,6 +276,8 @@ void Arrow::readAdditionalSaveData(CompoundTag* tag) {
     lastData = tag->getByte("inData") & 0xff;
     shakeTime = tag->getByte("shake") & 0xff;
     inGround = tag->getByte("inGround") == 1;
-    playerArrow = tag->getBoolean("player");
+    if (tag->contains("damage")) baseDamage = (float)tag->getDouble("damage");
+    if (tag->contains("pickup")) pickup = tag->getByte("pickup");
+    else if (tag->contains("player")) pickup = tag->getBoolean("player") ? PICKUP_ALLOWED : PICKUP_DISALLOWED;
     life = 0;
 }

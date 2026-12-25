@@ -4,38 +4,45 @@
 #include "client/renderer/entity/mob_model.h"
 #include "world/entity/monster/creeper.h"
 #include <math.h>
-#include <pspgu.h>
 
 static const float DEG2RAD = 3.14159265f / 180.0f;
 static const float PIF     = 3.14159265f;
 
 enum { P_HEAD, P_BODY, P_LEG0, P_LEG1, P_LEG2, P_LEG3, P_COUNT };
 static MobPart parts[P_COUNT];
+
+static MobPart aura[P_COUNT];
 static bool    g_built = false;
+
+static void buildInto(MobPart* p, float g) {
+    mobBuildBox(p[P_HEAD].base, -4,-8,-4, 4,0,4,  0, 0, 8,8,8, false, g);
+    p[P_HEAD].px = 0; p[P_HEAD].py = 6; p[P_HEAD].pz = 0;
+    mobBuildBox(p[P_BODY].base, -4,0,-2, 4,12,2, 16,16, 8,12,4, false, g);
+    p[P_BODY].px = 0; p[P_BODY].py = 6; p[P_BODY].pz = 0;
+    const float lp[4][3] = { {-2,18,4}, {2,18,4}, {-2,18,-4}, {2,18,-4} };
+    for (int i = 0; i < 4; i++) {
+        mobBuildBox(p[P_LEG0+i].base, -2,0,-2, 2,6,2, 0,16, 4,6,4, false, g);
+        p[P_LEG0+i].px = lp[i][0]; p[P_LEG0+i].py = lp[i][1]; p[P_LEG0+i].pz = lp[i][2];
+    }
+    p[P_HEAD].head = true;
+}
 
 static void build() {
     if (g_built) return;
-    mobBuildBox(parts[P_HEAD].base, -4,-8,-4, 4,0,4,  0, 0, 8,8,8, false, 0);
-    parts[P_HEAD].px = 0; parts[P_HEAD].py = 6; parts[P_HEAD].pz = 0;
-    mobBuildBox(parts[P_BODY].base, -4,0,-2, 4,12,2, 16,16, 8,12,4, false, 0);
-    parts[P_BODY].px = 0; parts[P_BODY].py = 6; parts[P_BODY].pz = 0;
-    const float lp[4][3] = { {-2,18,4}, {2,18,4}, {-2,18,-4}, {2,18,-4} };
-    for (int i = 0; i < 4; i++) {
-        mobBuildBox(parts[P_LEG0+i].base, -2,0,-2, 2,6,2, 0,16, 4,6,4, false, 0);
-        parts[P_LEG0+i].px = lp[i][0]; parts[P_LEG0+i].py = lp[i][1]; parts[P_LEG0+i].pz = lp[i][2];
-    }
-    parts[P_HEAD].head = true;
+    buildInto(parts, 0.0f);
+    buildInto(aura, 2.0f);
 
     dcacheFlush(parts, sizeof(parts));
+    dcacheFlush(aura, sizeof(aura));
     g_built = true;
 }
 
-CreeperRenderer::CreeperRenderer() : haveTex(false) {
+CreeperRenderer::CreeperRenderer() : haveTex(false), triedPower(false), havePower(false) {
     shadowRadius = 0.5f; shadowStrength = 1.0f;
 }
 
 void CreeperRenderer::render(Entity* e, float x, float y, float z, float rot, float a) {
-    if (!haveTex) { haveTex = textureLoad16("data/images/mob/creeper.png", &tex, GU_PSM_5551); if (!haveTex) return; }
+    if (!haveTex) { haveTex = textureLoad16("data/images/mob/creeper.png", &tex, TEX_FMT_5551); if (!haveTex) return; }
     build();
     Creeper* cr = (Creeper*)e;
     Mob* mob = (Mob*)e;
@@ -62,6 +69,20 @@ void CreeperRenderer::render(Entity* e, float x, float y, float z, float rot, fl
         flash = gs * 0.2f; if (flash < 0.0f) flash = 0.0f; if (flash > 1.0f) flash = 1.0f;
     }
 
+    MobArmorPass auraPass = { &power, aura, P_COUNT, 0xFF808080u, true, 0.0f, 0.0f };
+    const bool charged = cr->isPowered();
+    if (charged) {
+        if (!triedPower) { triedPower = true; havePower = textureLoad16("data/images/armor/power.png", &power, TEX_FMT_5551); }
+        for (int i = 0; i < P_COUNT; i++) {
+            aura[i].px = parts[i].px; aura[i].py = parts[i].py; aura[i].pz = parts[i].pz;
+            aura[i].xRot = parts[i].xRot; aura[i].yRot = parts[i].yRot; aura[i].zRot = parts[i].zRot;
+        }
+        const float time = (float)mob->tickCount + a;
+        auraPass.uOff = time * 0.01f;
+        auraPass.vOff = time * 0.01f;
+    }
+
     mobRenderParts(mob, parts, P_COUNT, &tex, x, y, z, ibody, a, 0xFFFFFFFFu,
-                   8.0f, 4.0f, scaleXZ, flash, -1, scaleY);
+                   8.0f, 4.0f, scaleXZ, flash, -1, scaleY, 0, false, 0,
+                   (charged && havePower) ? &auraPass : 0);
 }

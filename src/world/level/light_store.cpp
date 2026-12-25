@@ -1,12 +1,15 @@
+#include <cstring>
 
 #include "world/level/world.h"
+#include "world/level/dimension.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-static const int LIGHT_PLANES = 2 * (WORLD_CHUNKS_X * WORLD_CHUNKS_Z) * WORLD_H;
+#define LIGHT_PLANES (2 * (w->cols >> 8) * WORLD_H)
 
 bool lightAlloc(World* w) {
+    if (!w->cols) w->cols = WORLD_W * WORLD_D;
     memset(w->lightPool, 0, sizeof(w->lightPool));
     w->lightBlocksUsed   = 0;
     w->lightPagesUsed    = 0;
@@ -99,6 +102,8 @@ void lightInitSkyChunk(World* w, int cx, int cz) {
                     if (hy < hmin) hmin = hy;
                     if (hy > hmax) hmax = hy;
                 }
+
+            if (dimHasCeiling()) hmin = hmax = WORLD_H;
             int slot0 = lightPlaneSlot0(w, 0, cx, cz);
             for (int y = 0; y < WORLD_H; y++) {
                 int slot = slot0 + y * 2;
@@ -110,9 +115,10 @@ void lightInitSkyChunk(World* w, int cx, int cz) {
                 unsigned int id = lightPagePromote(w, slot, 0x00);
                 if (id >= LP_SENT) continue;
                 unsigned char* p = lightPage(w, id);
+                const unsigned char* hm = &w->heightmap[worldColumn(w, cx * 16, cz * 16)];
                 for (int lx = 0; lx < 16; lx++)
                     for (int lz = 0; lz < 16; lz++) {
-                        if (y < w->heightmap[worldColumn(w, cx * 16 + lx, cz * 16 + lz)]) continue;
+                        if (y < hm[(lx << 4) | lz]) continue;
                         int pi = (lx << 4) | lz;
                         p[pi >> 1] |= (unsigned char)(0x0F << ((pi & 1) * 4));
                     }
@@ -129,6 +135,8 @@ void lightInitSkyFromHeightmap(World* w) {
                     if (hy < hmin) hmin = hy;
                     if (hy > hmax) hmax = hy;
                 }
+
+            if (dimHasCeiling()) hmin = hmax = WORLD_H;
             int slot0 = lightPlaneSlot0(w, 0, cx, cz);
             for (int y = 0; y < WORLD_H; y++) {
                 int slot = slot0 + y * 2;
@@ -209,15 +217,58 @@ static bool compactGroup(World* w, int group) {
 
 void lightCompactStep(World* w) {
     static int cursor = 0;
+    const int n = (w->cols >> 8) * 2;
+    if (n <= 0) return;
+    cursor %= n;
     compactGroup(w, cursor);
-    cursor = (cursor + 1) % (WORLD_CHUNKS_X * WORLD_CHUNKS_Z * 2);
+    cursor = (cursor + 1) % n;
 }
 
 void lightCompactAll(World* w) {
-    for (int g = 0; g < WORLD_CHUNKS_X * WORLD_CHUNKS_Z * 2; g++) compactGroup(w, g);
+    for (int g = 0; g < (w->cols >> 8) * 2; g++) compactGroup(w, g);
 }
 
 unsigned int lightBytes(const World* w) {
     return (unsigned int)LIGHT_PLANES * sizeof(unsigned short)
          + (unsigned int)w->lightBlocksUsed * (LP_BLK_PAGES * LP_PAGE);
+}
+
+static unsigned short s_prevIdx[2][WORLD_H];
+static unsigned char  s_prevPage[2][WORLD_H][128];
+void lightChunkSnapshot(const World* w, int cx, int cz) {
+    for (int l = 0; l < 2; l++) {
+        const int slot0 = lightPlaneSlot0(w, l, cx, cz);
+        for (int y = 0; y < WORLD_H; y++) {
+            unsigned int id = w->lightIdx[slot0 + y * 2];
+            s_prevIdx[l][y] = (unsigned short)id;
+            if (id < LP_SENT) memcpy(s_prevPage[l][y], lightPage(w, id), 128);
+        }
+    }
+}
+
+int lightChunkSnapshotGet(int layer, int lx, int y, int lz) {
+    unsigned int was = s_prevIdx[layer][y];
+    if (was >= LP_SENT) return (int)(was & 1) * 15;
+    const int pi = (lx << 4) | lz;
+    return (s_prevPage[layer][y][pi >> 1] >> ((pi & 1) * 4)) & 15;
+}
+bool lightChunkPlaneSame(const World* w, int cx, int cz, int layer, int y) {
+    const unsigned int was = s_prevIdx[layer][y], now = w->lightIdx[lightPlaneSlot0(w, layer, cx, cz) + y * 2];
+    if (was >= LP_SENT || now >= LP_SENT) return was == now;
+    return memcmp(s_prevPage[layer][y], lightPage(w, now), 128) == 0;
+}
+void lightChunkForEachChanged(World* w, int cx, int cz, void (*fn)(World*, int, int, int)) {
+    for (int l = 0; l < 2; l++) {
+        const int slot0 = lightPlaneSlot0(w, l, cx, cz);
+        for (int y = 0; y < WORLD_H; y++) {
+            unsigned int was = s_prevIdx[l][y], now = w->lightIdx[slot0 + y * 2];
+            if (was >= LP_SENT && was == now) continue;
+            const unsigned char* nowP = (now < LP_SENT) ? lightPage(w, now) : 0;
+            for (int pi = 0; pi < 256; pi++) {
+                int a = (was >= LP_SENT) ? (int)(was & 1) * 15 : (s_prevPage[l][y][pi >> 1] >> ((pi & 1) * 4)) & 15;
+                int b = nowP ? (nowP[pi >> 1] >> ((pi & 1) * 4)) & 15 : (int)(now & 1) * 15;
+                if (a != b) fn(w, cx * 16 + (pi >> 4), y, cz * 16 + (pi & 15));
+            }
+        }
+    }
 }

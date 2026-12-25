@@ -1,35 +1,124 @@
+#include "world/level/chunk/mesh_pool.h"
+#include <new>
+#include "platform/sys.h"
+#include <stdlib.h>
+#include "render/render_manager.h"
 #include "world/level/chunk/chunk.h"
-#include "gpu/gu.h"
+#include "world/level/world.h"
+extern World g_world;
 #include "platform/dcache.h"
 #include "util/prof.h"
 #include "world/level/chunk/mesh_sink.h"
 #include "util/fast_memcpy.h"
-#include <pspgu.h>
-#include <pspgum.h>
 #include <malloc.h>
-#include <pspkernel.h>
-#include <pspgum.h>
 
-void chunkPackInto(DrawVertex* d, const ChunkVertex* s, int n,
-                   int ox, int oy, int oz, int* qlo, int* qhi) {
-    profAdd(PROFC_PACKVERTS, n);
-    profBegin(PROF_MCONV);
+static inline __attribute__((always_inline)) void packOne(DrawVertex* o, const ChunkVertex& v,
+        float fox, float foy, float foz, int& lo, int& hi) {
+    o->u = uvQ(v.u); o->v = uvQ(v.v);
+    o->color = color8888To5650(v.color);
+    const signed char* kn = g_keyNormal[v.color >> 24];
+    o->nx = kn[0]; o->ny = kn[1]; o->nz = kn[2]; o->npad = 0;
+
+    const float x = v.x - fox, y = v.y - foy, z = v.z - foz;
+    o->x = posQ(x); o->y = posQ(y); o->z = posQ(z);
+    if (o->y < lo) lo = o->y;
+    if (o->y > hi) hi = o->y;
+}
+
+static void packRun(DrawVertex* d, const ChunkVertex* s, int n, int ox, int oy, int oz, int* qlo, int* qhi) {
     int lo = *qlo, hi = *qhi;
-    for (int i = 0; i < n; i++) {
-        d[i].u = uvQ(s[i].u); d[i].v = uvQ(s[i].v); d[i].color = s[i].color;
-        d[i].x = posQ(s[i].x - ox); d[i].y = posQ(s[i].y - oy); d[i].z = posQ(s[i].z - oz); d[i].w = 0;
-        if (d[i].y < lo) lo = d[i].y;
-        if (d[i].y > hi) hi = d[i].y;
+    const float fox = (float)ox, foy = (float)oy, foz = (float)oz;
+    int i = 0;
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+    for (; i + 6 <= n; i += 6, d += 4, s += 6) {
+        packOne(d + 0, s[0], fox, foy, foz, lo, hi);
+        packOne(d + 1, s[1], fox, foy, foz, lo, hi);
+        packOne(d + 2, s[2], fox, foy, foz, lo, hi);
+        packOne(d + 3, s[4], fox, foy, foz, lo, hi);
     }
     *qlo = lo; *qhi = hi;
+    return;
+#endif
+    for (; i + 6 <= n; i += 6, d += 6, s += 6) {
+        packOne(d + 0, s[0], fox, foy, foz, lo, hi);
+        packOne(d + 1, s[1], fox, foy, foz, lo, hi);
+        packOne(d + 2, s[2], fox, foy, foz, lo, hi);
+        packOne(d + 4, s[4], fox, foy, foz, lo, hi);
+        d[3] = d[2]; d[5] = d[0];
+    }
+    for (; i < n; i++, d++, s++) packOne(d, *s, fox, foy, foz, lo, hi);
+    *qlo = lo; *qhi = hi;
+}
+void chunkPackInto(DrawVertex* d, const ChunkVertex* s, int n,
+                   int ox, int oy, int oz, int* qlo, int* qhi) {
+    profAdd(PROFC_PACKVERTS, quadVerts(n));
+    profBegin(PROF_MCONV);
+    packRun(d, s, n, ox, oy, oz, qlo, qhi);
     profEnd(PROF_MCONV);
 }
 
 float chunkPackDecodeY(int q, int oy) { return (float)q / (float)POS_ENC + oy; }
 
+static MeshPool* s_pool = 0;
+static unsigned s_poolBytes = 0;
+static SysSema s_poolLock = -1;
+void chunkMeshPoolInit(void* mem, unsigned bytes) {
+    if (!mem || s_pool) return;
+    s_poolLock = sysSemaCreate("mcMeshPool", 1, 1);
+    if (s_poolLock < 0) return;
+    alignas(MeshPool) static char room[sizeof(MeshPool)];
+    s_pool = new (room) MeshPool(mem, bytes);
+    s_poolBytes = bytes;
+}
+unsigned chunkMeshPoolBytes() { return s_pool ? s_poolBytes : 0; }
+
+static volatile unsigned s_want = 0;
+void chunkMeshPoolForget() { s_want = 0; }
+unsigned chunkMeshPoolLargest() {
+    if (!s_pool) return 0;
+    unsigned used, largest;
+    sysSemaWait(s_poolLock);
+    s_pool->stats(&used, &largest);
+    sysSemaSignal(s_poolLock);
+    return largest;
+}
+unsigned chunkMeshPoolWant() {
+    if (s_want && chunkMeshPoolLargest() >= s_want + 128) s_want = 0;
+    return s_want;
+}
+static void* meshAlloc(size_t n) {
+    void* p = 0;
+    if (s_pool) {
+        sysSemaWait(s_poolLock);
+        p = s_pool->alloc(n);
+        sysSemaSignal(s_poolLock);
+    }
+#if !defined(PLATFORM_3DS)
+    if (!p) p = memalign(64, n);
+#endif
+    if (!s_pool) return p;
+    if (!p) { if (n > s_want) s_want = (unsigned)n; }
+    else if (n >= s_want) s_want = 0;
+    return p;
+}
+void chunkMeshFree(void* p) {
+    if (!s_pool || !s_pool->owns(p)) { free(p); return; }
+    sysSemaWait(s_poolLock);
+    s_pool->free(p);
+    sysSemaSignal(s_poolLock);
+}
+
+static size_t vboBytes(size_t b) {
+    if (b <= 4096) return (b + 63) & ~(size_t)63;
+    size_t p = 4096;
+    while (p * 2 <= b) p *= 2;
+    const size_t step = p / 8;
+    return (b + step - 1) & ~(step - 1);
+}
+
 DrawVertex* chunkPackFinish(const DrawVertex* staging, int n) {
     profBegin(PROF_MALLOC);
-    DrawVertex* d = (DrawVertex*)memalign(64, (size_t)n * sizeof(DrawVertex));
+    DrawVertex* d = (DrawVertex*)meshAlloc(vboBytes((size_t)n * sizeof(DrawVertex)));
     profEnd(PROF_MALLOC);
     if (!d) return 0;
 
@@ -38,44 +127,209 @@ DrawVertex* chunkPackFinish(const DrawVertex* staging, int n) {
     return d;
 }
 
+static size_t retainMaxBytes() {
+    extern int g_lowMemHeap;
+    return g_lowMemHeap ? (64u << 10) : (128u << 10);
+}
+static const size_t SHRINK_SLACK = 16u << 10;
+
+static void freeLayer(DrawVertex** buf, int* cap) {
+    if (*buf) g_renderer.DeferFree(*buf);
+    *buf = 0; *cap = 0;
+}
+
+void chunkSectionFreeLayers(ChunkSection* s) {
+    freeLayer(&s->mesh, &s->meshCap);
+    freeLayer(&s->water, &s->waterCap);
+    freeLayer(&s->leaves, &s->leavesCap);
+    freeLayer(&s->noMip, &s->noMipCap);
+    s->vertexCount = s->waterCount = s->leavesCount = s->noMipCount = 0;
+    s->noMipLavaStart = s->noMipPlantStart = 0;
+}
+
+bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n) {
+
+    const bool inFlight = s->drawFrame == g_renderer.FrameId();
+    const size_t have = (size_t)*cap * sizeof(DrawVertex);
+    const size_t need = (size_t)quadVerts(n) * sizeof(DrawVertex);
+    if (n <= 0) {
+        if (*buf && (inFlight || have > retainMaxBytes())) freeLayer(buf, cap);
+        *count = 0;
+        return true;
+    }
+
+    (void)inFlight; (void)have; (void)SHRINK_SLACK;
+    DrawVertex* d = chunkPackFinish(staging, quadVerts(n));
+
+    if (!d) return false;
+    freeLayer(buf, cap);
+    *buf = d;
+    *cap = (int)(vboBytes(need) / sizeof(DrawVertex));
+    *count = n;
+    return true;
+}
+
+static void retireLayer(const ChunkSection* s, DrawVertex** buf, int* cap) {
+    if ((size_t)*cap * sizeof(DrawVertex) > retainMaxBytes() || s->drawFrame == g_renderer.FrameId())
+        freeLayer(buf, cap);
+}
+
+void chunkRetireMesh(ChunkMesh* c) {
+    for (int si = 0; si < N_SECTIONS; si++) {
+        ChunkSection* s = &c->sec[si];
+        s->gen++;
+        retireLayer(s, &s->mesh, &s->meshCap);
+        retireLayer(s, &s->water, &s->waterCap);
+        retireLayer(s, &s->leaves, &s->leavesCap);
+        retireLayer(s, &s->noMip, &s->noMipCap);
+        s->vertexCount = s->waterCount = s->leavesCount = s->noMipCount = 0;
+        s->noMipLavaStart = s->noMipPlantStart = 0;
+    }
+}
+
 DrawVertex* chunkPack(const ChunkVertex* s, int n, int ox, int oy, int oz,
                       float* ylo, float* yhi) {
     profBegin(PROF_MALLOC);
-    DrawVertex* d = (DrawVertex*)memalign(64, (size_t)n * sizeof(DrawVertex));
+    DrawVertex* d = (DrawVertex*)meshAlloc(vboBytes((size_t)quadVerts(n) * sizeof(DrawVertex)));
     profEnd(PROF_MALLOC);
     if (!d) return 0;
     int qlo = 32767, qhi = -32768;
     chunkPackInto(d, s, n, ox, oy, oz, &qlo, &qhi);
     if (ylo) *ylo = chunkPackDecodeY(qlo, oy);
     if (yhi) *yhi = chunkPackDecodeY(qhi, oy);
-    dcacheFlush(d, (size_t)n * sizeof(DrawVertex));
+    dcacheFlush(d, (size_t)quadVerts(n) * sizeof(DrawVertex));
     return d;
 }
 
 float g_relBaseX = 0.0f, g_relBaseY = 0.0f, g_relBaseZ = 0.0f;
 int   g_chunkDrawQuarter = 0;
 
+float g_skyDarkenF = 0.0f;
+static int s_lightQuarter = 0;
+static const RenderVec3 kLightSky = { 0.0f, 1.0f, 0.0f };
+
+static unsigned int grey(float c) {
+    int v = (int)(c * 255.0f + 0.5f);
+    if (v < 0) v = 0;
+    if (v > 255) v = 255;
+    return 0xFF000000u | ((unsigned)v << 16) | ((unsigned)v << 8) | (unsigned)v;
+}
+
+void chunkLightQuarter(int q) {
+    if (q == s_lightQuarter) return;
+    s_lightQuarter = q;
+
+    static const RenderVec3 kX[4] = { {1,0,0}, {0,0,-1}, {-1,0,0}, {0,0,1} };
+    g_renderer.StateSetLightDirection(2, &kX[q]);
+    g_renderer.StateSetLightDirection(3, &kX[q]);
+}
+
+void lightSkyTerm(bool flash, float out[3]) {
+    const float floorB = g_brightRamp[0], top = g_brightRamp[15];
+
+    float lvl = 15.0f - g_skyDarkenF;
+    if (lvl < 0.0f) lvl = 0.0f;
+    const int l0 = (int)lvl, l1 = l0 < 15 ? l0 + 1 : 15;
+    const float rampAt = g_brightRamp[l0] + (g_brightRamp[l1] - g_brightRamp[l0]) * (lvl - (float)l0);
+
+    const float day = flash ? 1.0f : top > floorB ? (rampAt - floorB) / (top - floorB) : 1.0f;
+
+    const float sd = 1.0f - g_skyDarkenF / 11.0f;
+    const float k = sd * 0.65f + 0.35f;
+    const float m = 1.0f / (0.886f * k + 0.114f);
+    float rg = day * k * m, b = day * m;
+    out[0] = out[1] = rg > 1.0f ? 1.0f : rg;
+    out[2] = b > 1.0f ? 1.0f : b;
+}
+
+unsigned int lightKeyRGB(int key, float floorMin) {
+    if (key == LIGHT_KEY_LIT) return g_brightColor[15];
+    float sky[3];
+    lightSkyTerm(g_world.lightningBoltTime > 0, sky);
+    const float floorB = g_brightRamp[0];
+    const float s = g_brightRamp[key >> 4] - floorB, bl = g_brightRamp[key & 15] - floorB;
+    unsigned int c = 0xFF000000u;
+    for (int i = 0; i < 3; i++) {
+        float v = floorB + s * sky[i] + bl;
+        if (v < floorMin) v = floorMin;
+        if (v > 1.0f) v = 1.0f;
+        c |= (unsigned int)(v * 255.0f + 0.5f) << (8 * i);
+    }
+    return c;
+}
+
+extern bool g_mobLightsLoaded;
+void chunkLightBegin(bool flash) {
+    g_mobLightsLoaded = false;
+    const float floorB = g_brightRamp[0];
+    float sky[3];
+    lightSkyTerm(flash, sky);
+    const unsigned int skyCol = 0xFF000000u | ((unsigned)(sky[2] * 255.0f + 0.5f) << 16) |
+                                ((unsigned)(sky[1] * 255.0f + 0.5f) << 8) | (unsigned)(sky[0] * 255.0f + 0.5f);
+
+    g_renderer.StateSetLightingEnable(true);
+    g_renderer.StateSetLightEnable(0, true); g_renderer.StateSetLightEnable(1, true);
+    g_renderer.StateSetLightEnable(2, true); g_renderer.StateSetLightEnable(3, true);
+    g_renderer.StateSetLightAmbientColour(grey(floorB));
+    g_renderer.StateSetLightMaterialFromVertex();
+    g_renderer.StateSetLightDirection(0, &kLightSky);
+    g_renderer.StateSetLightDirection(1, &kLightSky);
+    g_renderer.StateSetLightColour(0, skyCol);
+    g_renderer.StateSetLightColour(1, skyCol);
+    s_lightQuarter = -1;
+    chunkLightQuarter(0);
+    g_renderer.StateSetLightColour(2, skyCol ^ 0x00FFFFFFu);
+    g_renderer.StateSetLightColour(3, skyCol ^ 0x00FFFFFFu);
+}
+
+void chunkLightEnd(void) {
+    g_renderer.StateSetLightingEnable(false);
+}
+
+void meshToLit(LitVertex* d, const ChunkVertex* src, int n) {
+    for (int i = 0; i < n; i++) {
+        const ChunkVertex& v = src[i];
+        const signed char* kn = g_keyNormal[v.color >> 24];
+        d[i] = LitVertex{ v.u, v.v, v.color | 0xFF000000u, kn[0], kn[1], kn[2], 0, v.x, v.y, v.z };
+    }
+}
+void meshDrawLitRaw(const LitVertex* v, int n, bool flash) {
+    if (n <= 0) return;
+    chunkLightBegin(flash);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, v, Renderer::VERTEX_TYPE_PCTN);
+    chunkLightEnd();
+}
+void meshDrawLit(const ChunkVertex* src, int n, bool flash) {
+    if (n <= 0) return;
+    LitVertex* mesh = (LitVertex*)g_renderer.FrameAlloc(n * sizeof(LitVertex));
+    if (!mesh) return;
+    meshToLit(mesh, src, n);
+    meshDrawLitRaw(mesh, n, flash);
+}
+
 static inline void chunkSetModelAt(int ox, int oy, int oz, float scaleMul) {
     const float sm = POS_MODEL_SCALE * scaleMul;
-    ScePspFMatrix4 m;
-    m.x.x = sm;   m.x.y = 0.0f; m.x.z = 0.0f; m.x.w = 0.0f;
-    m.y.x = 0.0f; m.y.y = sm;   m.y.z = 0.0f; m.y.w = 0.0f;
-    m.z.x = 0.0f; m.z.y = 0.0f; m.z.z = sm;   m.z.w = 0.0f;
-    m.w.x = (float)ox - g_relBaseX;
-    m.w.y = (float)oy - g_relBaseY;
-    m.w.z = (float)oz - g_relBaseZ;
-    m.w.w = 1.0f;
+    RenderMatrix m;
+    m.m[0] = sm;   m.m[1] = 0.0f; m.m[2] = 0.0f; m.m[3] = 0.0f;
+    m.m[4] = 0.0f; m.m[5] = sm;   m.m[6] = 0.0f; m.m[7] = 0.0f;
+    m.m[8] = 0.0f; m.m[9] = 0.0f; m.m[10] = sm;   m.m[11] = 0.0f;
+    m.m[12] = (float)ox - g_relBaseX;
+    m.m[13] = (float)oy - g_relBaseY;
+    m.m[14] = (float)oz - g_relBaseZ;
+    m.m[15] = 1.0f;
 
     if (g_chunkDrawQuarter) {
         const float W = (float)CHUNK_SX;
         switch (g_chunkDrawQuarter & 3) {
-            case 1: m.x.x = 0.0f; m.x.z = -sm; m.z.x = sm;  m.z.z = 0.0f; m.w.z += W; break;
-            case 2: m.x.x = -sm;  m.z.z = -sm; m.w.x += W;  m.w.z += W; break;
-            case 3: m.x.x = 0.0f; m.x.z = sm;  m.z.x = -sm; m.z.z = 0.0f; m.w.x += W; break;
+            case 1: m.m[0] = 0.0f; m.m[2] = -sm; m.m[8] = sm;  m.m[10] = 0.0f; m.m[14] += W; break;
+            case 2: m.m[0] = -sm;  m.m[10] = -sm; m.m[12] += W;  m.m[14] += W; break;
+            case 3: m.m[0] = 0.0f; m.m[2] = sm;  m.m[8] = -sm; m.m[10] = 0.0f; m.m[12] += W; break;
         }
     }
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadMatrix(&m);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixLoad(m.m);
+
+    chunkLightQuarter(g_chunkDrawQuarter & 3);
 }
 static inline void chunkSetModel(const ChunkSection* s, float scaleMul) {
     chunkSetModelAt(s->ox, s->oy, s->oz, scaleMul);
@@ -84,53 +338,109 @@ void chunkSetModelOrigin(int ox, int oy, int oz, float scaleMul) {
     chunkSetModelAt(ox, oy, oz, scaleMul);
 }
 
+static const Renderer::eVertexType CHUNK_VTX_FMT = Renderer::VERTEX_TYPE_CHUNK;
+
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+
+void chunkFacingSort(ChunkFacing* f, DrawVertex* v, int triVerts) {
+    static DrawVertex* tmp = 0;
+    static unsigned char* dir = 0;
+    static int cap = 0;
+    memset(f, 0, sizeof *f);
+    const int faces = triVerts / 6;
+    if (faces <= 0 || faces > 65535) return;
+    if (faces > cap) {
+        free(tmp); free(dir);
+        cap = faces + faces / 4;
+        tmp = (DrawVertex*)malloc((size_t)cap * 4 * sizeof(DrawVertex));
+        dir = (unsigned char*)malloc(cap);
+        if (!tmp || !dir) { free(tmp); free(dir); tmp = 0; dir = 0; cap = 0; return; }
+    }
+    unsigned int n[7] = {};
+    for (int a = 0; a < 6; a++) f->at[a] = a & 1 ? 32767 : -32768;
+    for (int i = 0; i < faces; i++) {
+        const DrawVertex* q = v + i * 4;
+        int d = 6;
+        for (int a = 0; a < 3; a++) {
+            const short p = (&q[0].x)[a];
+            if ((&q[1].x)[a] != p || (&q[2].x)[a] != p || (&q[3].x)[a] != p) continue;
+            const int b = (a + 1) % 3, c = (a + 2) % 3;
+            const long long s = (long long)((&q[1].x)[b] - (&q[0].x)[b]) * ((&q[2].x)[c] - (&q[0].x)[c]) -
+                                (long long)((&q[1].x)[c] - (&q[0].x)[c]) * ((&q[2].x)[b] - (&q[0].x)[b]);
+            if (!s) break;
+            d = a * 2 + (s > 0);
+            if (s > 0 ? p < f->at[d] : p > f->at[d]) f->at[d] = p;
+            break;
+        }
+        dir[i] = (unsigned char)d;
+        n[d]++;
+    }
+    unsigned int at[7], sum = 0;
+    for (int d = 0; d < 7; d++) { f->n[d] = (unsigned short)n[d]; at[d] = sum; sum += n[d]; }
+    memcpy(tmp, v, (size_t)faces * 4 * sizeof(DrawVertex));
+    for (int i = 0; i < faces; i++) memcpy(v + (size_t)at[dir[i]]++ * 4, tmp + i * 4, 4 * sizeof(DrawVertex));
+}
+#define FACING(f) renderGxFacing(f)
+#else
+#define FACING(f) ((void)0)
+#endif
+
+static void chunkDrawQuads(const DrawVertex* vb, int first, int count) {
+    if (count > 0) g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, count, vb + quadVerts(first), CHUNK_VTX_FMT);
+}
+
 void chunkDrawSection(const ChunkSection* s) {
     if (s->vertexCount <= 0 || !s->mesh) return;
+    s->drawFrame = g_renderer.FrameId();
     chunkSetModel(s, SEAM_OVERSCALE_OPAQUE);
-    const unsigned int fmt = GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_3D;
-    sceGumDrawArray(GU_TRIANGLES, fmt, s->vertexCount, 0, s->mesh);
+    FACING(&s->face[0]);
+    chunkDrawQuads(s->mesh, 0, s->vertexCount);
 }
 
 void chunkDrawWaterSection(const ChunkSection* s) {
     if (s->waterCount > 0 && s->water) {
+        s->drawFrame = g_renderer.FrameId();
         chunkSetModel(s, SEAM_OVERSCALE_TRANS);
-        sceGumDrawArray(GU_TRIANGLES,
-                        GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_3D,
-                        s->waterCount, 0, s->water);
+        chunkDrawQuads(s->water, 0, s->waterCount);
     }
 }
 
 void chunkDrawLeavesSection(const ChunkSection* s) {
     if (s->leavesCount > 0 && s->leaves) {
+        s->drawFrame = g_renderer.FrameId();
         chunkSetModel(s, SEAM_OVERSCALE_OPAQUE);
-        sceGumDrawArray(GU_TRIANGLES,
-                        GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_3D,
-                        s->leavesCount, 0, s->leaves);
+        FACING(&s->face[1]);
+        chunkDrawQuads(s->leaves, 0, s->leavesCount);
     }
 }
 
 void chunkDrawNoMipSection(const ChunkSection* s, int part) {
     if (s->noMipCount <= 0 || !s->noMip) return;
 
-    int first = 0, count = s->noMipCount;
-    if (part == NOMIP_NO_LAVA) count = s->noMipLavaStart;
-    else if (part == NOMIP_LAVA) { first = s->noMipLavaStart; count = s->noMipCount - first; }
-    if (count <= 0) return;
+    const int plant = s->noMipPlantStart, lava = s->noMipLavaStart;
+    int first = 0, count = plant, tail = 0;
+    if (part == NOMIP_ALL) tail = s->noMipCount - lava;
+    else if (part == NOMIP_LAVA) { first = lava; count = s->noMipCount - lava; }
+    else if (part == NOMIP_PLANTS) { first = plant; count = lava - plant; }
+    if (count <= 0 && tail <= 0) return;
+    s->drawFrame = g_renderer.FrameId();
     chunkSetModel(s, SEAM_OVERSCALE_OPAQUE);
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_3D,
-                    count, 0, s->noMip + first);
+    if (count > 0 && tail > 0 && plant == lava) count += tail, tail = 0;
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+
+    if (part == NOMIP_ALL || part == NOMIP_NO_LAVA) {
+        if (count > plant) { tail = count - plant; count = plant; }
+        if (count > 0) FACING(&s->face[2]);
+    }
+#endif
+    if (count > 0) chunkDrawQuads(s->noMip, first, count);
+    if (tail > 0)  chunkDrawQuads(s->noMip, lava, tail);
 }
 
 void chunkFreeMesh(ChunkMesh* c) {
     for (int si = 0; si < N_SECTIONS; si++) {
         ChunkSection* s = &c->sec[si];
         s->gen++;
-        if (s->mesh)   { guDeferFree(s->mesh);   s->mesh = 0; }
-        if (s->water)  { guDeferFree(s->water);  s->water = 0; }
-        if (s->leaves) { guDeferFree(s->leaves); s->leaves = 0; }
-        if (s->noMip)  { guDeferFree(s->noMip);  s->noMip = 0; }
-        s->vertexCount = s->waterCount = s->leavesCount = s->noMipCount = 0;
-        s->noMipLavaStart = 0;
+        chunkSectionFreeLayers(s);
     }
 }

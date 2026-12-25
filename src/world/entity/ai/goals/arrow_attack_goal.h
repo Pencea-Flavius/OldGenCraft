@@ -12,18 +12,22 @@ public:
 
     enum { ATTACK_ARROW = 1, ATTACK_SNOWBALL = 2 };
 
-    ArrowAttackGoal(Mob* mob, float speed, int attackType, int delayBetweenAttacks);
+    ArrowAttackGoal(Mob* mob, float speed, int attackType, int delayBetweenAttacks,
+                    float range = 10.0f, int minDelay = 0);
     virtual bool canUse();
     virtual bool canContinueToUse();
     virtual void stop();
     virtual void tick();
 private:
+    Entity* target() const;
     void fireAtTarget(Entity* target);
 
     Mob*  mob;
     float speedMultiplier;
     int   attackType;
-    int   delayBetweenAttacks, attackTimeout, seenTicks;
+    int   delayBetweenAttacks, minDelay, attackTimeout, seenTicks;
+    float rangeSqr;
+    int   targetId;
 };
 
 #endif

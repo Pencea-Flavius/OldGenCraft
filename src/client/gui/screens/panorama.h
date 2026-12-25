@@ -6,6 +6,8 @@ void panoramaSetLoaded(bool want);
 
 void panoramaLoadAll(void);
 
+void panoramaLoadAllIfWanted(void);
+
 bool panoramaRender();
 
 #endif

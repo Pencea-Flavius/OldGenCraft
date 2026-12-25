@@ -5,8 +5,10 @@
 class Level;
 
 namespace MobSpawner {
-    void tick(Level* level, bool spawnEnemies, bool spawnFriendlies);
-    void populateInitial(Level* level);
+
+    void tick(Level* level, bool spawnEnemies, bool spawnFriendlies, bool spawnWater = false);
+
+    bool isSpawnPositionOk(Level* level, int x, int y, int z);
 }
 
 #endif

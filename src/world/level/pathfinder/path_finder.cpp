@@ -1,12 +1,13 @@
 #include "world/level/pathfinder/path_finder.h"
 #include "world/level/pathfinder/path.h"
-#include "world/entity/entity.h"
+#include "world/entity/mob.h"
 #include "world/level/level.h"
 #include "world/level/chunk/chunk.h"
 #include "util/mth.h"
 #include <cstring>
+#include "util/prof.h"
 
-PathFinder::PathFinder() : avoidWater(false), passDoors(false), level(0), _nodeIndex(0) {}
+PathFinder::PathFinder() : avoidWater(false), passDoors(false), level(0), _nodeIndex(0), avoidRails(false), maxDrop(3) {}
 
 bool PathFinder::findPath(Path* path, Entity* from, Entity* to, float maxDist) {
     if (!path || !from || !to) { if (path) path->destroy(); return false; }
@@ -18,10 +19,22 @@ bool PathFinder::findPath(Path* path, Entity* from, int x, int y, int z, float m
 }
 
 bool PathFinder::findPathTo(Path& path, Entity* e, float xt, float yt, float zt, float maxDist) {
+    lastReached = false;
+#if PROF
+    struct PathTimer {
+        unsigned int t0;
+        PathTimer() : t0(profNow()) {}
+        ~PathTimer() { profPathAdd(profNow() - t0); }
+    } pathTimer;
+#endif
 
     if (!e || !level) { path.destroy(); return false; }
     memset(_table, 0, sizeof(_table));
     _nodeIndex = 0;
+
+    const int ex = Mth::floor(e->x), ey = Mth::floor(e->bb.y0), ez = Mth::floor(e->z);
+    avoidRails = !isRail((unsigned char)level->getTile(ex, ey, ez)) && !isRail((unsigned char)level->getTile(ex, ey - 1, ez));
+    maxDrop = e->isMob() ? ((Mob*)e)->getMaxFallDistance() : 3;
 
     const bool resetAvoidWater = avoidWater;
     int startY;
@@ -65,8 +78,9 @@ bool PathFinder::findPathTo(Path& path, Entity* e, float xt, float yt, float zt,
 bool PathFinder::findPathNodes(Path& path, Entity* e, Node* from, Node* to, const Node* size, float maxDist) {
 
     if (!from || !to) { path.destroy(); return false; }
+
     from->g = 0;
-    from->h = from->distanceTo(to);
+    from->h = from->distanceToSqr(to);
     from->f = from->h;
 
     openSet.clear();
@@ -80,19 +94,19 @@ bool PathFinder::findPathNodes(Path& path, Entity* e, Node* from, Node* to, cons
     while (!openSet.isEmpty()) {
         if (++iters > MAX_POP_ITERS) break;
         Node* x = openSet.pop();
-        if (*x == *to) { reconstruct(path, from, to); return true; }
-        if (x->distanceTo(to) < closest->distanceTo(to)) closest = x;
+        if (*x == *to) { reconstruct(path, from, to); lastReached = true; return true; }
+        if (x->distanceToSqr(to) < closest->distanceToSqr(to)) closest = x;
         x->closed = true;
 
         int n = getNeighbors(e, x, size, to, maxDist);
         for (int i = 0; i < n; i++) {
             Node* y = neighbors[i];
             if (y->closed) continue;
-            float tentative_g = x->g + x->distanceTo(y);
+            float tentative_g = x->g + x->distanceToSqr(y);
             if (!y->inOpenSet() || tentative_g < y->g) {
                 y->cameFrom = x;
                 y->g = tentative_g;
-                y->h = y->distanceTo(to);
+                y->h = y->distanceToSqr(to);
                 if (y->inOpenSet()) openSet.changeCost(y, y->g + y->h);
                 else { y->f = y->g + y->h; openSet.insert(y); }
             }
@@ -137,7 +151,7 @@ Node* PathFinder::getNodeFor(Entity* e, int x, int y, int z, const Node* size, i
             cost = isFree(e, x, y - 1, z, size);
             if (avoidWater && cost == TYPE_WATER) return 0;
             if (cost != TYPE_OPEN) break;
-            if (++drop >= 4) return 0;
+            if (++drop > maxDrop) return 0;
             if (--y > 0) best = getNode(x, y, z);
         }
         if (cost == TYPE_LAVA) return 0;
@@ -171,6 +185,11 @@ bool pathIsHole(const Level* level, int x, int y, int z, unsigned char id) {
 }
 
 int PathFinder::isFree(Entity* , int x, int y, int z, const Node* size) {
+    return isFree(level, x, y, z, size, avoidWater, passDoors, avoidRails);
+}
+
+int PathFinder::isFree(Level* level, int x, int y, int z, const Node* size,
+                       bool avoidWater, bool passDoors, bool avoidRails) {
 
     bool sawWater = false;
     for (int xx = x; xx < x + size->x; xx++)
@@ -179,6 +198,7 @@ int PathFinder::isFree(Entity* , int x, int y, int z, const Node* size) {
                 int id = level->getTile(xx, yy, zz);
                 if (id <= 0) continue;
                 unsigned char b = (unsigned char)id;
+                if (avoidRails && isRail(b)) return TYPE_FENCE;
 
                 if (pathIsHole(level, xx, yy, zz, b)) {
 

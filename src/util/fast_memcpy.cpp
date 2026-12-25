@@ -1,6 +1,10 @@
 #include "util/fast_memcpy.h"
 #include <string.h>
 
+#ifndef __psp__
+
+void memcpy_vfpu(void* dst, const void* src, size_t size) { memcpy(dst, src, size); }
+#else
 typedef unsigned char  u8;
 typedef unsigned int   u32;
 
@@ -137,3 +141,4 @@ void memcpy_vfpu( void* dst, const void* src, size_t size )
         size--;
     }
 }
+#endif

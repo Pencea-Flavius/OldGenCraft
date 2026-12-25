@@ -14,10 +14,13 @@ public:
         if (blockId == BLOCK_WOOL)                              return 5.0f;
         return Item::getDestroySpeed(blockId);
     }
-    virtual bool canDestroySpecial(int blockId) const { return blockId == BLOCK_COBWEB; }
+    virtual bool canDestroySpecial(int blockId) const {
+        return blockId == BLOCK_COBWEB || blockId == BLOCK_REDSTONE_WIRE || blockId == BLOCK_TRIPWIRE;
+    }
 
     virtual bool mineBlock(ItemInstance* item, World* world, int blockId, int x, int y, int z, Player* player);
     virtual int getIcon(short) const { return icon; }
+    virtual bool isShears() const { return true; }
 private:
     int icon;
 };

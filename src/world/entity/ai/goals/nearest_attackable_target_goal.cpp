@@ -2,8 +2,8 @@
 #include "world/entity/path_finder_mob.h"
 #include "world/level/level.h"
 
-NearestAttackableTargetGoal::NearestAttackableTargetGoal(PathfinderMob* mob, float radius)
-:   TargetGoal(mob, radius, true), pfMob(mob), candidateId(0) {
+NearestAttackableTargetGoal::NearestAttackableTargetGoal(PathfinderMob* mob, float radius, bool needsSight)
+:   TargetGoal(mob, radius, needsSight), pfMob(mob), candidateId(0) {
     setRequiredControlFlags(CONTROL_MOVE);
 }
 

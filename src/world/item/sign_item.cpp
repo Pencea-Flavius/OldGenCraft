@@ -1,4 +1,5 @@
 
+#include "client/achievements.h"
 #include "world/entity/player.h"
 #include "world/inventory/inventory.h"
 #include "world/item/sign_item.h"
@@ -57,6 +58,7 @@ bool SignItem::useOn(ItemInstance* item, Player* player, World* world,
 
     TileEntity* te = g_level.getTileEntity(nx, ny, nz);
 
+    if (player) achievementsOnPlaced(item->id);
     if (player) player->inventory->consumeSelected();
     if (te && te->type == TE_SIGN) signStartEdit((SignTileEntity*)te);
     return true;

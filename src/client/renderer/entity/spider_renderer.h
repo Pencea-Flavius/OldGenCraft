@@ -11,8 +11,8 @@ public:
     virtual void render(Entity* entity, float x, float y, float z, float rot, float a);
 
 private:
-    Texture tex;
-    bool    haveTex;
+    Texture tex, caveTex;
+    bool    haveTex, haveCaveTex;
 };
 
 #endif

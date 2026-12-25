@@ -6,20 +6,24 @@
 
 class Sheep : public Animal {
 public:
+
+    static const float COLOR[16][3];
+
     Sheep(Level* level);
     virtual ~Sheep();
 
     virtual int  getEntityTypeId() const;
     virtual int  getMaxHealth() { return 8; }
-    virtual void dropDeathLoot();
+    virtual void dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel);
     virtual bool playerInteract();
     virtual bool  useNewAi() { return true; }
     virtual bool  isFood(ItemInstance* item);
-    virtual Animal* getBreedOffspring(Animal* partner);
+    virtual AgableMob* getBreedOffspring(AgableMob* partner);
     virtual void  serverAiMobStep();
     virtual void  ate();
 
     virtual const char* getAmbientSound() { return "mob.sheep"; }
+    virtual const char* getStepSound()    { return "mob.sheep.step"; }
     virtual const char* getHurtSound()    { return "mob.sheep"; }
     virtual const char* getDeathSound()   { return "mob.sheep"; }
 

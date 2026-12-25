@@ -1,0 +1,16 @@
+MINECRAFT: OLD-GEN EDITION - WII        *** WORK IN PROGRESS ***
+
+So far this build has only been tested in the Dolphin emulator.
+
+1. Copy the apps folder onto the SD card. You should end up with:
+       apps/mcwii/boot.dol
+       apps/mcwii/data/
+2. Start it from the Homebrew Channel.
+
+Controllers: Wii Remote + Nunchuk, Classic Controller (Pro) or GameCube pad.
+Wii Remote: point to look around, A jump, B break, Z place, C sneak,
+- inventory, + crafting, HOME pause. In menus point and press A.
+
+Dolphin: turn on the SD card and its folder sync, put the folder on it, open
+boot.dol. Set Texture Cache Accuracy to Safe and turn off "Skip EFB Access from
+CPU", or animated textures freeze and world pictures come out black.

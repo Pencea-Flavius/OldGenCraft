@@ -1,7 +1,7 @@
+#include "render/render_manager.h"
+#include "util/mat4.h"
 #include "client/renderer/level/frustum.h"
 #include <math.h>
-#include <pspgu.h>
-#include <pspgum.h>
 
 static float g_frustum[6][4];
 
@@ -13,11 +13,11 @@ static void normalizePlane(int side) {
 
 void worldSetFrustumCamera(float, float, float, float, float, float,
                            float, float, float, float, float) {
-    ScePspFMatrix4 proj, view, clip;
-    sceGumMatrixMode(GU_PROJECTION); sceGumStoreMatrix(&proj);
-    sceGumMatrixMode(GU_VIEW);       sceGumStoreMatrix(&view);
-    sceGumMatrixMode(GU_MODEL);
-    gumMultMatrix(&clip, &proj, &view);
+    RenderMatrix proj; RenderMatrix view; RenderMatrix clip;
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION); g_renderer.MatrixGet(proj.m);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_VIEW);       g_renderer.MatrixGet(view.m);
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    mat4Mul(clip.m, proj.m, view.m);
     const float* c = (const float*)&clip;
 
     g_frustum[0][0]=c[3]-c[0];  g_frustum[0][1]=c[7]-c[4];  g_frustum[0][2]=c[11]-c[8];  g_frustum[0][3]=c[15]-c[12]; normalizePlane(0);
@@ -47,6 +47,10 @@ static bool cubeInFrustum(float x1, float y1, float z1, float x2, float y2, floa
 bool sectionVisible(const ChunkMesh* c, const ChunkSection* s) {
     return cubeInFrustum((float)c->ox, s->by0, (float)c->oz,
                          (float)(c->ox + CHUNK_SX), s->by1, (float)(c->oz + CHUNK_SZ));
+}
+
+bool boxInFrustum(float x0, float y0, float z0, float x1, float y1, float z1) {
+    return cubeInFrustum(x0, y0, z0, x1, y1, z1);
 }
 
 bool columnVisible(const ChunkMesh* c) {

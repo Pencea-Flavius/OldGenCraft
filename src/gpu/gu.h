@@ -29,12 +29,6 @@ enum { GUF_FRAME = 1, GUF_DIALOG, GUF_RESUME, GUF_PHOTO };
 
 void guDeferFree(void* p);
 
-extern int g_dither;
-
-void guSetDither(int wanted);
-
-int guDitherWanted(void);
-
 #ifndef MCPSP_DIAG
 #define MCPSP_DIAG 0
 #endif
@@ -80,8 +74,7 @@ void guDialogPresent(void);
 
 void guWaitGeIdle(void);
 
-bool guSavePhotoPng(const char* path, int shrink);
-void* guDrawBufferVram(void);
+bool guSavePhotoPng(const char* path, int shrink, int outW = 0, int outH = 0);
 
 void guWaitDrawBufferHidden(void);
 

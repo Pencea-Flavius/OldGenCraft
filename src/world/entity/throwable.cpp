@@ -1,3 +1,4 @@
+#include "client/achievements.h"
 #include "world/entity/throwable.h"
 #include "world/entity/entity_types.h"
 #include "world/entity/entity_renderer_id.h"
@@ -13,6 +14,11 @@
 #include "util/mth.h"
 #include <cmath>
 #include "client/gui/hud.h"
+#include "gpu/item_icons.h"
+#include "world/entity/experience_orb.h"
+#include "world/item/potion_item.h"
+#include "world/effect/mob_effect.h"
+#include "nbt/compound_tag.h"
 
 static const float RAD = 180.0f / Mth::PI;
 static const float DEG = Mth::PI / 180.0f;
@@ -22,10 +28,21 @@ void Throwable::configure(int t) {
     setSize(0.25f, 0.25f);
     if (t == EntityTypes::IdThrownEgg) {
         itemId = ITEM_EGG;      entityRendererId = ER_THROWNEGG_RENDERER;
+    } else if (t == EntityTypes::IdThrownEnderpearl) {
+
+        itemId = ITEM_ENDER_PEARL; entityRendererId = ER_SNOWBALL_RENDERER;
+    } else if (t == EntityTypes::IdThrownExpBottle) {
+
+        itemId = ITEM_EXP_BOTTLE; entityRendererId = ER_SNOWBALL_RENDERER;
+    } else if (t == EntityTypes::IdThrownPotion) {
+
+        itemId = ITEM_POTION; entityRendererId = ER_SNOWBALL_RENDERER;
     } else {
         itemId = ITEM_SNOWBALL; entityRendererId = ER_SNOWBALL_RENDERER;
     }
 }
+
+Entity* Throwable::getOwner() const { return ownerId ? level->getEntity(ownerId) : 0; }
 
 Throwable::Throwable(Level* level, int t) : super(level), ownerId(0), life(0) {
     configure(t);
@@ -45,8 +62,10 @@ Throwable::Throwable(Level* level, Mob* owner, int t) : super(level), ownerId(0)
 }
 
 Throwable::Throwable(Level* level, float px, float py, float pz,
-                     float yaw, float pitch, int t) : super(level), ownerId(0), life(0) {
+                     float yaw, float pitch, int t, int potion) : super(level), ownerId(0), life(0) {
     configure(t);
+    potionValue = potion;
+    if (level->player) ownerId = level->player->entityId;
 
     float cy = cosf(yaw * DEG),   sy = sinf(yaw * DEG);
     float cp = cosf(pitch * DEG), sp = sinf(pitch * DEG);
@@ -57,7 +76,12 @@ Throwable::Throwable(Level* level, float px, float py, float pz,
     setPos(px, py, pz);
     xOld = x; yOld = y; zOld = z;
 
-    shoot(-cp * sy, sp, cp * cy, 1.5f);
+    if (t == EntityTypes::IdThrownExpBottle)
+        shoot(-cp * sy, sinf((pitch + 20.0f) * DEG), cp * cy, 0.7f);
+    else if (t == EntityTypes::IdThrownPotion)
+        shoot(-cp * sy, sinf((pitch + 20.0f) * DEG), cp * cy, 0.5f);
+    else
+        shoot(-cp * sy, sp, cp * cy, 1.5f);
 }
 
 void Throwable::shoot(float dx, float dy, float dz, float power, float inaccuracy) {
@@ -75,13 +99,89 @@ void Throwable::shoot(float dx, float dy, float dz, float power, float inaccurac
     xRot = xRotO = atan2f(yd, sd) * RAD;
 }
 
+void Throwable::addAdditonalSaveData(CompoundTag* tag) {
+    if (type == EntityTypes::IdThrownPotion) tag->putInt("potionValue", potionValue);
+}
+void Throwable::readAdditionalSaveData(CompoundTag* tag) {
+    if (type == EntityTypes::IdThrownPotion) potionValue = tag->getInt("potionValue");
+}
+
+void Throwable::splashPotion(Entity* hitEntity) {
+    MobEffectInstance fx[MobEffect::NUM_EFFECTS];
+    int n = PotionItem::getMobEffects(potionValue, fx);
+    if (n > 0) {
+        static const float SPLASH_RANGE = 4.0f;
+        static EntityList near;
+        level->getEntities(this, bb.grow(SPLASH_RANGE, SPLASH_RANGE / 2, SPLASH_RANGE), near);
+
+        if (level->player && level->player->isAlive() &&
+            level->player->bb.intersects(bb.grow(SPLASH_RANGE, SPLASH_RANGE / 2, SPLASH_RANGE)))
+            near.push_back((Entity*)level->player);
+        Entity* owner = getOwner();
+        for (size_t i = 0; i < near.size(); i++) {
+            if (!near[i]->isMob()) continue;
+            Mob* e = (Mob*)near[i];
+            float dist = distanceToSqr(e);
+            if (dist >= SPLASH_RANGE * SPLASH_RANGE) continue;
+            double scale = 1.0 - (sqrt(dist) / SPLASH_RANGE);
+            if (e == hitEntity) scale = 1;
+            for (int k = 0; k < n; k++) {
+                const MobEffect* effect = MobEffect::get(fx[k].id);
+                if (effect->instantenous) {
+                    effect->applyInstantenousEffect(owner, e, fx[k].amplifier, scale);
+                } else {
+                    int duration = (int)(scale * (double)fx[k].duration + .5);
+                    if (duration > 20) e->addEffect(MobEffectInstance(fx[k].id, duration, fx[k].amplifier));
+                    if (fx[k].id == MobEffect::POISON && e->getEntityTypeId() == EntityTypes::IdWitch && achievementsIsLocalPlayer(owner))
+                        achievementAward(ACH_TASTE_OF_YOUR_OWN_MEDICINE);
+                }
+            }
+        }
+    }
+
+    const float ex = roundf(x), ey = roundf(y), ez = roundf(z);
+    particlesPotionSplash(ex, ey, ez, II_POTION_BOTTLE, (unsigned int)PotionItem::getColor(potionValue));
+    level->playSound(ex + 0.5f, ey + 0.5f, ez + 0.5f, "random.glass", 1.0f,
+                     sharedRandom.nextFloat() * 0.1f + 0.9f);
+    remove();
+}
+
 void Throwable::onHit() {
+
+    if (type == EntityTypes::IdThrownExpBottle) {
+        const float ex = roundf(x), ey = roundf(y), ez = roundf(z);
+        particlesPotionSplash(ex, ey, ez, II_POTION_BOTTLE, 0x385dc6);
+        level->playSound(ex + 0.5f, ey + 0.5f, ez + 0.5f, "random.glass", 1.0f,
+                         sharedRandom.nextFloat() * 0.1f + 0.9f);
+        ExperienceOrb::spawnOrbs(level, x, y, z, 3 + sharedRandom.nextInt(5) + sharedRandom.nextInt(5));
+        remove();
+        return;
+    }
+
+    if (type == EntityTypes::IdThrownEnderpearl) {
+        for (int i = 0; i < 32; i++)
+            particlesEnder(x, y + sharedRandom.nextFloat() * 2, z,
+                           sharedRandom.nextGaussian(), 0, sharedRandom.nextGaussian());
+        LocalPlayer* p = level->player;
+        if (p && p->isAlive() && ownerId == p->entityId) {
+
+            const float jx = p->x - x, jz = p->z - z;
+            if (jx * jx + jz * jz > 100.0f * 100.0f) achievementAward(ACH_BEAM_ME_UP);
+            p->setPos(x, y + PLAYER_EYE, z);
+            p->xo = p->xOld = p->x; p->yo = p->yOld = p->y; p->zo = p->zOld = p->z;
+            p->fallDistance = 0;
+            p->hurt(DamageSource::fall, 5);
+        }
+        remove();
+        return;
+    }
     if (type == EntityTypes::IdThrownEgg && sharedRandom.nextInt(8) == 0) {
         int count = sharedRandom.nextInt(32) == 0 ? 4 : 1;
         for (int i = 0; i < count; i++) {
             Chicken* c = new Chicken(level);
             c->setAge(-24000);
             c->moveTo(x, y, z, yRot, 0.0f);
+            c->setDespawnProtected();
             level->addEntity(c);
         }
     }
@@ -117,24 +217,31 @@ void Throwable::tick() {
                 (!hitEntity || t < nearest)) { hitEntity = e; nearest = t; }
         }
 
-        bool hitPlayer = false;
-        if (ownerId != 0 && level->player && level->player->isAlive()) {
+        if (level->player && level->player->isAlive() &&
+            (ownerId != level->player->entityId || life >= 5)) {
             LocalPlayer* p = level->player;
             float pf = p->y - PLAYER_EYE;
             AABB pbb(p->x - PLAYER_W * 0.5f, pf, p->z - PLAYER_W * 0.5f,
                      p->x + PLAYER_W * 0.5f, pf + PLAYER_H, p->z + PLAYER_W * 0.5f);
             if (pbb.grow(0.3f, 0.3f, 0.3f).clip(x, y, z, ux, uy, uz, dist, t) &&
-                (!hitEntity || t < nearest)) { hitEntity = (Entity*)p; hitPlayer = true; }
+                (!hitEntity || t < nearest)) hitEntity = (Entity*)p;
         }
         if (hitEntity) {
 
-            if (hitPlayer) level->player->hurt(this, 0);
-            else           hitEntity->hurt(this, 0);
+            int damage = (type == EntityTypes::IdSnowball &&
+                          hitEntity->getEntityTypeId() == EntityTypes::IdBlaze) ? 3 : 0;
+            if (type == EntityTypes::IdThrownExpBottle) {}
+            else if (type == EntityTypes::IdThrownPotion) { splashPotion(hitEntity); return; }
+            else hitEntity->hurt(DamageSource::thrown(this, getOwner()), damage);
             onHit();
             return;
         }
     }
-    if (tileHit.hit) { onHit(); return; }
+    if (tileHit.hit) {
+        if (type == EntityTypes::IdThrownPotion) splashPotion(0);
+        else onHit();
+        return;
+    }
 
     x += xd; y += yd; z += zd;
     float sd = Mth::sqrt(xd * xd + zd * zd);
@@ -150,7 +257,8 @@ void Throwable::tick() {
         }
     }
     xd *= inertia; yd *= inertia; zd *= inertia;
-    yd -= 0.03f;
+
+    yd -= (type == EntityTypes::IdThrownExpBottle) ? 0.07f : (type == EntityTypes::IdThrownPotion) ? 0.05f : 0.03f;
     setPos(x, y, z);
 
     if (++life >= 60 * TicksPerSecond) remove();

@@ -1,0 +1,59 @@
+include sources.mk
+
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+PREFIX   = $(DEVKITARM)/bin/arm-none-eabi-
+TOOLS    = $(DEVKITPRO)/tools/bin
+CTRU     = $(DEVKITPRO)/libctru
+PORTLIBS = $(DEVKITPRO)/portlibs/3ds
+OUT      = build/3ds
+NAME     = $(OUT)/mcoldgen
+CTR_SRCS = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
+           $(wildcard src/platform/ctr/*.cpp) src/client/gui/ctr_ui.cpp src/client/gui/screens/ctr_panel.cpp src/render/c3d/render_c3d.cpp
+
+CXX      = $(PREFIX)g++
+ARCH     = -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+CXXFLAGS = -std=gnu++17 $(ARCH) -O2 -fsigned-char -mword-relocations -fno-exceptions -fno-rtti \
+           -ffunction-sections -fdata-sections -Wall -MMD -MP -D__3DS__ -DPLATFORM_3DS \
+           -Isrc -I$(OUT) -Iandroid/third_party -I$(CTRU)/include -I$(PORTLIBS)/include $(EXTRA_CFLAGS)
+LDFLAGS  = -specs=3dsx.specs $(ARCH) -Wl,--gc-sections -Wl,--wrap=__system_allocateHeaps -Wl,-Map,$(NAME).map -L$(CTRU)/lib -L$(PORTLIBS)/lib
+LIBS     = -lpng -lz -lcitro3d -lctru -lm
+
+OBJS = $(CTR_SRCS:%.cpp=$(OUT)/%.o) $(OUT)/shader.shbin.o
+
+$(NAME).3dsx: $(NAME).elf $(NAME).smdh
+	$(TOOLS)/3dsxtool $< $@ --smdh=$(NAME).smdh
+
+$(NAME).smdh: presentation/icon_3ds.png
+	$(TOOLS)/smdhtool --create "Minecraft: Old-Gen Edition" "Minecraft: Old-Gen Edition for the Nintendo 3DS" "Old-Gen Edition" $< $@
+
+MAKEROM ?= makerom
+ROMFS   ?= $(OUT)/romfs
+VERSION_ARGS ?= -major 2 -minor 0 -micro 0
+cia: $(NAME).elf $(NAME).smdh presentation/banner_3ds.bnr presentation/cia_3ds.rsf
+	test -f $(ROMFS)/data/splashes.txt
+	$(MAKEROM) -f cia -o $(NAME).cia -elf $(NAME).elf -rsf presentation/cia_3ds.rsf -target t -exefslogo \
+	    -icon $(NAME).smdh -banner presentation/banner_3ds.bnr -DAPP_ROMFS=$(ROMFS) $(VERSION_ARGS)
+
+$(NAME).elf: $(OBJS)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+$(OUT)/shader.shbin: src/render/c3d/shader.v.pica
+	@mkdir -p $(OUT)
+	if command -v python3 >/dev/null; then python3 -I tools/check_pica_outputs.py $<; fi
+	$(TOOLS)/picasso -o $@ $<
+$(OUT)/shader.shbin.o: $(OUT)/shader.shbin
+	$(TOOLS)/bin2s -H $(OUT)/shader_shbin.h $< | $(PREFIX)as -o $@
+$(OUT)/src/render/c3d/render_c3d.o: $(OUT)/shader.shbin.o
+
+$(OUT)/src/world/level/levelgen/%.o $(OUT)/src/world/level/chunk/%.o $(OUT)/src/world/level/light.o $(OUT)/src/world/level/block_store.o: CXXFLAGS += -O3
+
+$(OUT)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: clean cia
+-include $(filter %.d,$(OBJS:.o=.d))

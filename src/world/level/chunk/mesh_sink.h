@@ -57,7 +57,7 @@ static inline int sinkCount(const MeshSink* sk, int layer) {
 }
 
 int meshSectionSink(const World* w, int ox, int oz, int y0, int y1,
-                    MeshSink* sk, int* nLava, bool leavesOpaque, bool leavesCull);
+                    MeshSink* sk, int* nLava, bool leavesOpaque, bool leavesCull, int* nPlant = 0);
 
 struct DrawVertex;
 struct World;

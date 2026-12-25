@@ -3,8 +3,9 @@
 #include "platform/dcache.h"
 #include "client/renderer/entity/mob_model.h"
 #include "world/entity/mob.h"
+#include "world/entity/monster/spider.h"
+#include "world/entity/entity_types.h"
 #include <math.h>
-#include <pspgu.h>
 
 static const float DEG2RAD = 3.14159265f / 180.0f;
 static const float PIF     = 3.14159265f;
@@ -38,12 +39,19 @@ static void build() {
     g_built = true;
 }
 
-SpiderRenderer::SpiderRenderer() : haveTex(false) {
+SpiderRenderer::SpiderRenderer() : haveTex(false), haveCaveTex(false) {
     shadowRadius = 0.7f; shadowStrength = 1.0f;
 }
 
 void SpiderRenderer::render(Entity* e, float x, float y, float z, float rot, float a) {
-    if (!haveTex) { haveTex = textureLoad16("data/images/mob/spider.png", &tex, GU_PSM_5551); if (!haveTex) return; }
+    Spider* sp = (Spider*)e;
+    const bool cave = sp->getEntityTypeId() == EntityTypes::IdCaveSpider;
+    Texture* skin = cave ? &caveTex : &tex;
+    bool& have = cave ? haveCaveTex : haveTex;
+    if (!have) {
+        have = textureLoad16(cave ? "data/images/mob/cavespider.png" : "data/images/mob/spider.png", skin, TEX_FMT_5551);
+        if (!have) return;
+    }
     build();
     Mob* mob = (Mob*)e;
 
@@ -85,5 +93,6 @@ void SpiderRenderer::render(Entity* e, float x, float y, float z, float rot, flo
     parts[P_LEG6].zRot += s3; parts[P_LEG7].zRot -= s3;
     for (int i = P_LEG0; i <= P_LEG7; i++) parts[i].xRot = 0;
 
-    mobRenderParts(mob, parts, P_COUNT, &tex, x, y, z, ibody, a, 0xFFFFFFFFu, 8.0f, 4.0f);
+    mobRenderParts(mob, parts, P_COUNT, skin, x, y, z, ibody, a, 0xFFFFFFFFu, 8.0f, 4.0f, sp->getModelScale(),
+                   0.0f, -1, -1.0f, 0, false, 0, 0, 1.0f, true);
 }

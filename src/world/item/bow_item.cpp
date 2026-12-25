@@ -5,6 +5,8 @@
 #include "world/inventory/inventory.h"
 #include "world/level/level.h"
 #include "client/gamemode/gamemode.h"
+#include "world/item/enchantment/enchantment.h"
+#include "world/item/enchantment/enchantment_helper.h"
 #include <stdlib.h>
 
 extern Level g_level;
@@ -21,28 +23,29 @@ void BowItem::use(ItemInstance* item, Player* player, World*) {
 }
 
 bool BowItem::hasArrow(Player* player) {
-    if (player->inventory->isCreative()) return true;
-
-    for (int i = player->inventory->firstGridSlot();
-         i < player->inventory->getContainerSize(); i++) {
-        ItemInstance* it = player->inventory->getItem(i);
-        if (it && it->id == ITEM_ARROW && it->count > 0) return true;
-    }
-    return false;
+    return player->inventory->isCreative() || player->inventory->hasResource(ITEM_ARROW);
 }
 
-void BowItem::releaseUsing(ItemInstance*, Player* player, int duration) {
+void BowItem::releaseUsing(ItemInstance* item, Player* player, int duration) {
+    const bool infiniteArrows = player->inventory->isCreative() ||
+        EnchantmentHelper::getEnchantmentLevel(Enchantment::ARROW_INFINITE, *item) > 0;
+    if (!infiniteArrows && !player->inventory->hasResource(ITEM_ARROW)) return;
     float pow = _getLaunchPower(duration);
-
     if (pow < 0.1f) return;
-    if (player->inventory->removeResource(ItemInstance(ITEM_ARROW, 1, 0), true) != 0) return;
 
-    g_level.addEntity(new Arrow(&g_level, player->x, player->y + player->getHeadHeight(),
-                                player->z, player->yRot, player->xRot,
-                                pow * 2.0f, pow >= 1.0f,  true));
-
-    g_level.playSound(player, "random.bow", 1.0f,
-                      1.0f / ((rand() / (float)RAND_MAX) * 0.4f + 1.2f) + pow * 0.5f);
+    Arrow* arrow = new Arrow(&g_level, player->x, player->y + player->getHeadHeight(),
+                             player->z, player->yRot, player->xRot,
+                             pow * 2.0f, pow == 1.0f, player);
+    int damageBonus = EnchantmentHelper::getEnchantmentLevel(Enchantment::ARROW_DAMAGE, *item);
+    if (damageBonus > 0) arrow->baseDamage += damageBonus * .5f + .5f;
+    int knockbackBonus = EnchantmentHelper::getEnchantmentLevel(Enchantment::ARROW_KNOCKBACK, *item);
+    if (knockbackBonus > 0) arrow->knockback = knockbackBonus;
+    if (EnchantmentHelper::getEnchantmentLevel(Enchantment::ARROW_FIRE, *item) > 0) arrow->setOnFire(100);
 
     player->inventory->hurtSelected(1);
+    g_level.playSound(player, "random.bow", 1.0f,
+                      1.0f / ((rand() / (float)RAND_MAX) * 0.4f + 1.2f) + pow * 0.5f);
+    if (infiniteArrows) arrow->pickup = Arrow::PICKUP_CREATIVE_ONLY;
+    else player->inventory->removeResource(ITEM_ARROW);
+    g_level.addEntity(arrow);
 }

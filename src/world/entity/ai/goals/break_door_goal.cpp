@@ -1,3 +1,4 @@
+#include "world/level/game_options.h"
 #include "world/entity/ai/goals/break_door_goal.h"
 #include "world/entity/mob.h"
 #include "world/level/level.h"
@@ -10,6 +11,7 @@ extern World g_world;
 
 bool BreakDoorGoal::canUse() {
     if (!DoorInteractGoal::canUse()) return false;
+    if (!gameRule(RULE_MOB_GRIEFING)) return false;
     return !isDoorOpen();
 }
 

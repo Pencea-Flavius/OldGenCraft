@@ -28,6 +28,8 @@ private:
     static bool canCoExist(const Entry& a, const Entry& b);
 
     std::vector<Entry> goals;
+    enum { NEW_GOAL_RATE = 3 };
+    int tickCount = 0;
 };
 
 #endif

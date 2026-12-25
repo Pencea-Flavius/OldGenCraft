@@ -1,370 +1,317 @@
-<img width="768" height="256" alt="SPLASH" src="https://github.com/user-attachments/assets/c58041a0-fcc8-4499-b131-c75cea22dc7b" />
+<div align="center">
 
-This repository contains a port of **Minecraft Pocket Edition** for the Sony PlayStation®Portable.
+<img src=".github/assets/splash.gif" width="768" alt="Minecraft: Old-Gen Edition">
 
-It runs on **every PSP™ model, including the 32 MB PSP™-1000** — see [Hardware](#hardware) for what the 1000 gives up.  
-The port is based on **MCPE v0.6.1** — this means all *World Logic*, *Save Format*, *Block Interaction*, *Movement* etc.  
-are ***exactly*** as in Pocket Edition on your phones[^1].  
-This doesn't mean however it isn't improved upon, the current feature set sits at **v0.8.1**[^2]  
-### This includes:  
-* world generation,
-* gamemodes,
-* mobs,
-* crafting,
-* furnaces,
-* chests,
-* armor,
-* TNT,
-* the Nether Reactor,
-* buckets,
-* fire,
-* signs,
-* paintings,
-* day light cycle,
-* the tripod camera,
-* audio,
-* and saving.
+**The Minecraft you grew up with, on the console you grew up with.**
 
-> [!Note]
-> Join the Discord for build help, bug reports and updates on the port:
-> **https://discord.gg/uQddmU7Vra**
+[![Release](https://img.shields.io/github/v/release/Pencea-Flavius/OldGenCraft?label=release&color=5b8731)](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Pencea-Flavius/OldGenCraft/total?color=5b8731)](https://github.com/Pencea-Flavius/OldGenCraft/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Pencea-Flavius/OldGenCraft/build.yml?branch=main)](https://github.com/Pencea-Flavius/OldGenCraft/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/engine-GPL--3.0-blue)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/uQddmU7Vra)
 
-## About the port
+[**Download**](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest) ·
+[Install](#install) ·
+[Controls](#controls) ·
+[Skins and textures](#skins-and-texture-packs) ·
+[Build](#building-from-source) ·
+[Credits](#credits)
 
-### This is a **source-port, not the source code itself**!
-The gameplay and world logic were re-interpreted line by line from the original code,   
-and fully re-written for the PSP™ where the code needed it the most.  
+</div>
 
-The biggest difference is how the map is kept in memory.  
-Originally MCPE holds the world data as a cache of separate chunk objects,  
-each carrying its own block, data and light arrays.  
+The PSP never got Minecraft. Neither did the PlayStation 2 or the GameCube, and the Wii had to
+watch the Wii U get it instead. This is what it could have looked like: the menus, the crafting
+screen and the tutorial island of the old console editions, with the gameplay of **Java Edition
+1.5.2** underneath, squeezed until it fit in the 32 MB of the very first PSP.
 
-Instead, here the whole world[^3] is present at once,  
-so all three of the bellow had to get much smaller than a byte per block.  
+And since a lot of us have an old phone in a drawer as well, it now runs on **Android**, from
+2.0 up to whatever came out this year.
 
-- `blocks` — block IDs are stored in **16×16×16 chunks**, same scheme Minecraft's console edition uses.  
-  A single ID section such as ***air above the surface***, or ***stone below the surface**,
-  get stored with one ID and costs nothing. Anything else gets a page:
-  **4 bits per block** indexing a 16-entry palette, if there are more than 16 block types per chunk
-  a full byte is used, resulting in a practically limitless palette per chunk where
-  you are actively building. TLDR, 8 MB of World Data become roughly 3 MB.
-- `data` — metadata is stored separately in **4 bits per block**:  
-  one 64-byte page per column, allocated on the first non-zero write.  
-  Real world test prove that ~95% of columns never hold any metadata at all,
-  so 4 MB is compressed to about 0.6 MB.
-- `light` — sky and block light is stored in **16×16 horizontal planes** with a sentinel index,  
-  also from the console editions. About 95% of sky planes and 80% of block-light planes are uniform,  
-  and cost one index entry instead of a page, so 8 MB of lighting data becomes 1 MB.
+<table align="center">
+<tr>
+<td align="center" width="33%"><img src=".github/assets/wither.png" alt="The Wither with its shield"><br>The Wither</td>
+<td align="center" width="33%"><img src=".github/assets/fireworks.png" alt="Fireworks and a beacon at night"><br>Fireworks and beacons</td>
+<td align="center" width="33%"><img src=".github/assets/redstone.png" alt="Hoppers, comparators and redstone lamps"><br>Hoppers and comparators</td>
+</tr>
+<tr>
+<td align="center" width="33%"><img src=".github/assets/armor.png" alt="Mobs wearing armor"><br>Mobs in armor</td>
+<td align="center" width="33%"><img src=".github/assets/witch.png" alt="A witch drinking a potion"><br>Witches</td>
+<td align="center" width="33%"><img src=".github/assets/minecarts.png" alt="Minecarts with TNT, hoppers and chests"><br>TNT and hopper minecarts</td>
+</tr>
+</table>
 
-Together that is roughly 20 MB of world data compressed down to about 4 MB,  
-which is what makes the whole map fit on a 32 MB PSP™ alongside the meshes.  
+<div align="center"><sub>All of these were taken in the PSP version. The 3DS has <a href="#on-the-nintendo-3ds">its own</a>.</sub></div>
 
-The world is generated once at load around the spawn point, and the rest builds lazily as you walk toward it.  
-Only the mesh columns near the camera are drawn.  
-So it is the same *fixed* MCPE world, just held and streamed differently.
+## Platforms
 
-## Building
+| Platform | Status | Runs on |
+|---|---|---|
+| **PSP** | ✅ Stable | Every model, including the 32 MB PSP-1000, and PPSSPP |
+| **PlayStation 2** | ✅ Playable | USB, MX4SIO, MMCE or hard drive, and PCSX2 |
+| **Android** | ✅ Playable | Android 2.0 and newer, ARM and x86, by touch or with a gamepad |
+| **PC (Linux)** | ✅ Playable | Any machine with OpenGL 2.1 |
+| **Wii** | 🚧 Work in progress | Only tested in Dolphin so far |
+| **GameCube** | 🚧 Work in progress | Only tested in Dolphin so far |
+| **Nintendo 3DS** | 🚧 Work in progress | Made for the first 3DS and 2DS, not just the New ones. Played on a real old 3DS |
 
-Make sure you have the [PSPDEV](https://github.com/pspdev/pspdev) toolchain on
-your `PATH`, then:
+> [!WARNING]
+> **The Wii, GameCube and 3DS builds are still a work in progress.** The 3DS one has been played on a
+> real old 3DS; nobody has confirmed the other two on a console yet. Expect bugs, and if you try one,
+> [tell us how it went](https://github.com/Pencea-Flavius/OldGenCraft/issues).
 
-```
-make clean && make
-```
+## What you can do in it
 
-This produces an `EBOOT.PBP`. To get a ready-to-copy folder instead:
+Dig in on the first night. Find a village and get cheated by a librarian. Tame a wolf, lose it in
+a ravine, get another one. Go down to the Nether for blaze rods, come back without your armor,
+find the stronghold and take on the Ender Dragon. Then build the Wither, in a place you do not
+care about.
 
-```
-make dist
-```
+- **Worlds** of 864×864 blocks with biomes, caves, ravines, villages, strongholds, mineshafts
+  and temples. Superflat, the **Nether** and the **End** are there too.
+- **Survival and Creative**, with hunger, experience, enchanting, brewing, anvils, trading,
+  four difficulties and game rules.
+- **Redstone** up to 1.5: comparators, hoppers, droppers, daylight sensors, weighted plates and
+  every minecart.
+- **Beacons, fireworks, written books, maps, weather** and a jukebox with all its discs.
+- The **console interface**: crafting by category, the tutorial world, 60 achievements, skin
+  packs and texture packs.
 
-Header dependencies are tracked, so editing a `.h` rebuilds everything that
-includes it — a plain `make` is enough after the first build.
+There is no multiplayer. You will have to show your house to people the old way, by handing
+them the console.
 
-## Running
+## On Android
 
-**On a PSP** — copy `MCPSP` into the memory stick's `PSP/GAME` directory
+One APK for every phone, whether it is from 2010 or from last week.
 
-and launch it from the Game menu. Worlds are saved into a `saves/` folder created
-next to the EBOOT.
+- **The old Pocket Edition arrows**, the way they were before the joystick. If you would rather
+  aim with a crosshair, turn on Split Controls.
+- **Move any button** where your thumb wants it, make it bigger or fade it out.
+- **Made for fingers:** drag items between slots, flick through lists, tap a line on a sign or a
+  page in a book and write there.
+- **Plug in a gamepad** and the touch buttons disappear. Touch the screen and they come back. The
+  buttons and touchpads of the **Xperia Play** are supported, but nobody has tried them on a real
+  one yet.
+- **Your worlds are yours.** They sit in `games/com.mcoldgen` on the phone's storage, next to your
+  skin and texture packs, and stay there if you uninstall the game.
+- No ads, no account, and it never asks for the internet.
 
-**In PPSSPP** — just open the `EBOOT.PBP`.
+## On the Nintendo 3DS
 
-Keep `EBOOT.PBP` and `data/` together; textures and sounds load from `data/`
-next to the EBOOT.
+Built for the first 3DS and the 2DS, and laid out for two screens the way Minecraft's own New 3DS
+edition was.
 
-## World border
+<div align="center"><img src=".github/assets/3ds.png" alt="Playing, crafting and writing a sign on the 3DS's two screens"></div>
 
-Worlds have a fixed size, and past their edge the port draws what Legacy Console
-Edition does: an endless landscape that fades into the fog, instead of an empty
-void. It is **only what you see** — the edge is still a wall you cannot walk
-through, and nothing past it is saved. The isometric photo (**Triangle** in the
-pause menu) draws it too.
+- **Nothing in the way of the world.** It has the whole top screen. The hotbar, your coordinates, a
+  map that fills in as you walk and the buttons for the inventory, crafting and pause are below.
+- **Look around with the stylus** by drawing it over the map, or with a second stick: a New 3DS's C-stick or a Circle Pad Pro (experimental: turn it on in Settings > Control).
+- **Big slots.** Chests, furnaces, crafting, trading and the Creative inventory fill the bottom
+  screen, and the recipe or the item you picked is shown on the top one.
+- **Signs and books** stay on the top screen while you write them with the console's own keyboard.
+- **The console menus are still here**, and all of them work with the stylus: tap, or draw a list
+  up and down.
+- **View Distance goes up to Very Far**, 8×8 chunks. Nobody knows yet how fast that is on a real one.
 
-Worlds made in the game pick their border from the world type:
+## Install
 
-| World type | Past the edge |
+Take the file for your platform from the
+[**latest release**](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest).
+Every zip has a `README.txt` with the same steps.
+
+| Platform | What to do |
 |---|---|
-| Old | endless sea: calm water over stone, like LCE |
-| Flat | endless superflat ground |
-| Sky | nothing at all |
-
-**Worlds brought in from real MCPE** (a save folder with no `level.txt`) get a
-`border.txt` next to their files the first time you enter them. Open it, put
-**one** of these words on the first line that does not start with `#`, save, and
-enter the world again:
-
-```
-ocean       endless sea (the default)
-superflat   endless grass on dirt
-void        nothing past the edge
-```
-
-Only what lies past the edge changes; the world's own sky, clouds and fog stay
-as they are.
-
-## Skins
-
-The port reads **Legacy Console Edition skin packs** — the `.pck` files the 7th-gen
-consoles (PS3/X360/Vita) shipped their DLC skins in. The whole Change Skin screen is
-LCE's: pack tabs, the carousel, the name plate and a favourites pack of ten.
-It is reached from **Skins** on the main menu, or **Options > Game > Change Skin**.
+| **PSP** | Copy the `PSP` folder onto the memory stick, then start the game from the Game menu. Needs a custom firmware. |
+| **PPSSPP** | Open `EBOOT.PBP`. |
+| **PlayStation 2** | Copy `MCOLDGEN` onto the drive, then start `mcps2.elf` from a launcher such as wLaunchELF. |
+| **PCSX2** | Turn on *Enable Host Filesystem*, then start `mcps2.elf`. |
+| **Android** | Open the `.apk` on the phone and allow the installation. Say yes when it asks for storage, that is where your worlds go. |
+| **PC (Linux)** | Install SDL2, libmpg123 and libpng, then run `play.sh`. |
+| **Wii** 🚧 | Copy the `apps` folder onto the SD card, then start the game from the Homebrew Channel. |
+| **Nintendo 3DS** 🚧 | Install the `.cia` with FBI and start the game from the HOME menu. Or copy the `3ds` folder from the zip onto the SD card and use the Homebrew Launcher. For sound, dump the DSP firmware once from Luma3DS's Rosalina menu. |
+| **GameCube** 🚧 | Start the `.iso` from Dolphin, Swiss or a drive replacement. |
 
 > [!IMPORTANT]
-> **No skin packs are shipped with this port** — they are Mojang/4J content and
-> they are not mine to distribute. You supply your own files.
+> **Worlds from v1.x and from Pocket Edition do not open in v2.** The world format is new. The
+> PSP version installs in its own folder, `MCOLDGEN`, so your old game and its worlds stay where
+> they are.
 
-**Where they go:** a `data/skinpacks/` folder next to the EBOOT, one `.pck` per pack.
+Keep the game and its `data` folder together. Worlds are saved in a `saves` folder next to the
+game. On Android that folder is in `games/com.mcoldgen`, and on the GameCube they go to an SD
+card, or to the memory card in slot A. **Back them up before you update.**
+
+## Controls
+
+Every layout is drawn in the game, under **Settings > Controls**.
+
+| Platform | Controllers |
+|---|---|
+| **PSP** | Three layouts for the built-in buttons, one for a DualShock 3 and one for the PS Vita |
+| **PlayStation 2** | DualShock 2, three layouts |
+| **Android** | Touch, a gamepad, or the Xperia Play's own buttons |
+| **PC** | Keyboard and mouse as in Java Edition, or a gamepad |
+| **Wii** | Wii Remote + Nunchuk (point to look around, click in menus and type), Classic Controller, or GameCube pad |
+| **Nintendo 3DS** | Buttons, with the stylus (or a C-stick or Circle Pad Pro) as the camera; four layouts |
+| **GameCube** | GameCube pad (hold **Z** and press **Start** for Select) |
+
+<details>
+<summary><b>Using a DualShock 3 or Sixaxis on the PSP Go</b></summary>
+
+<br>
+
+Pair the controller with the console and install
+[**VanillaDS3Remapper**](https://github.com/rereprep/VanillaDS3Remapper) by Total_Noob: put
+`DS3Remapper.prx` in `seplugins/` and add this line to `ms0:/seplugins/game.txt`:
 
 ```
-PSP/GAME/MCPSP/
-├── EBOOT.PBP
-└── data/
-    └── skinpacks/
-        ├── Skins1.pck
-        └── ...
+ms0:/seplugins/DS3Remapper.prx 1
 ```
 
-The pack's own name comes out of the `localisation.loc` inside it, so the tabs read
-the way they did on console. Nothing else has to be renamed or converted.
+Then pick **Layout 4**. Without the plugin the PSP never tells a game about L2, R2, L3, R3 or
+the right stick. The layout stays greyed out until a controller shows up.
 
-**What works**
+</details>
 
-* `.pck` version 3, the console DLC format (`DLCManager::processDLCDataFile`),
-  **little-endian or big-endian** — the PS3 wrote its packs the other way round
-  from the 360, Xbox One and Vita, and both are read as they are,
-* **64x32** skins — the classic layout every LCE pack uses,
-* **64x64** skins — the Mojang 1.8 layout with the overlay/hat layers,
-* **capes**, including the swing the LCE player renderer gives them,
-* **BOX parts** — the extra cubes that make the mob-shaped skins (villager snouts,
-  Iron Golem arms). Note that only the `_Sony` variants of the packs carry them;
-  the plain ones ship none,
-* the **ANIM bits**: arms down / out front, no leg animation, single arms or legs,
-  Statue of Liberty, no bobbing, don't render armour, the per-part
-  DisableRender flags, and OFFSET HELMET Y,
-* the eight **LCE default skins**, built in, with no pack needed.
+## Skins and texture packs
 
-**What does not**
+No packs come with the game. The eight default console skins are built in, and you can add
+your own packs. On Android the two folders below are `games/com.mcoldgen/skinpacks` and
+`games/com.mcoldgen/texturepacks`.
 
-* **Alex / the slim 3-pixel arm.** LCE has no slim model at all — every skin there
-  is the wide Steve body — so a skin drawn for Alex loads and wears, but its arms
-  are built 4 px wide, and each one samples a column of the sheet that was never
-  meant for it.
-* **Bedrock and Java skin packs.** Those are `.mcpack` / `.zip` with a JSON manifest,
-  a different thing entirely. A loose `.png` is not read either — it has to be inside a `.pck`.
-* **Sheets that are not 64x32 or 64x64.** A skin of any other size is skipped when
-  the pack is opened, rather than drawn wrong.
-* **Fan-fork extensions** — the slim/small/wide model bits, Dinnerbone, the
-  per-part RenderArmor flags and overlay BOX parts that mods like neoLegacy and
-  LegacyEvolved added to the format. This port follows console behaviour only.
-* **Animated (`HasIdle`) skins** — the bit is read and ignored; the shipped packs do not use it.
+<details>
+<summary><b>Skin packs</b></summary>
 
-**Making your own pack:** [**PCK Studio**](https://pckstudio.xyz/) opens, edits and
-builds `.pck` files — put your PNGs in, save it as a pack, drop it in
-`data/skinpacks/`.
+<br>
 
-**One skin, no pack:** `data/images/skins/skin.png` is what the player wears until
-a pack skin is picked — it ships as Steve, and replacing it with your own 64x32 or
-64x64 PNG is the whole of it. The eight LCE defaults sit in that folder too, as
-`char.png` .. `char7.png`.
+The game reads the `.pck` skin packs of the console editions. Put them in `data/skinpacks/`,
+one file per pack, and pick a skin under **Change Skin**.
 
-The skin you wear and your favourites are remembered in `options.txt`
-(`Skin=` and `SkinFavorites=`), so they survive a reboot.
+**Supported:** little- and big-endian packs, 64x32 and 64x64 skins, capes, extra boxes and
+the animation flags.
 
-## DualShock 3/Sixaxis
+**Not supported:** slim (Alex) arms, HD skins, Java and Bedrock packs, and the additions made
+by fan forks.
 
-Options > Controls > Control Scheme > **Layout 4** makes use of all the available buttons.
-* place and break on L2/R2,
-* the hotbar on L1/R1,
-* crafting and inventory on Square/Triangle,
-* sneak and third person on L3 and R3 respectively.  
->[!IMPORTANT]
->A Dualshock 3/Sixaxis controller needs to be paired to the console,  
->and the required plugin below needs to be installed:
+[PCK Studio](https://pckstudio.xyz/) can open, edit and make packs. For a single skin without a
+pack, replace `data/images/skins/skin.png` with your own 64x32 or 64x64 PNG.
 
-**[VanillaDS3Remapper](https://github.com/rereprep/VanillaDS3Remapper)** —
-Total_Noob's DS3Remapper. Not shipped with this port: download `DS3Remapper.prx`
-from there, and install it in `seplugins/` on the memory stick and enable it in
-(`ms0:/seplugins/game.txt`, with the line `ms0:/seplugins/DS3Remapper.prx 1`).
+</details>
 
-Without it the extra inputs do not exist as far as any game is concerned. Read
-through plain `sceCtrlReadBufferPositive` a DualShock is aliased onto a PSP pad:
-L1 and L2 both return `0x100`, and the second analogue stick and L3/R3 do not output a signal.  
-The extra buttons live in ctrl.prx's EXTENDED report,
-which that call never asks for; the plugin hooks the service and asks for it.
+<details>
+<summary><b>Texture packs</b></summary>
 
-The port does not require the plugin and never refuses to run without one:  
-with no Dualshock/Sixaxis in sight,  
-Layout 4 is greyed out in the Controls page, and is quietly reported as Layout 1,  
-however it is automatically enabled the moment the pad turns up.  
-A saved Layout 4 survives a boot on a plain PSP™.  
+<br>
 
-## Hardware
+A texture pack is a folder in `data/texturepacks/` with a `pack.txt` and the pictures it
+changes. Everything else comes from the game.
 
-Every PSP model can run this port, however the models with less memory[^4]
-have half of the available memory compared to other models,
-and as such the world and it's meshes still take most of the heap.
-The game measures the machine's user memory at boot — heap + what the kernel still holds,
-so a fragmented heap cannot make a 3000 look like a 1000.
-### The limitations on 32MB RAM models:
+```
+data/texturepacks/My Pack/
+├── pack.txt          name=My Pack
+│                     desc=My first texture pack
+├── icon.png          32x32, optional
+└── images/           same names and folders as data/images/
+```
 
-- **View distance** — it is limited to Tiny and Short out of the normally 4 available modes,
-  Short is acceptable in most worlds, however.
-  heavy caves and lava, run the heap to it's limit,
-  where distant sections simply stop building until you get closer.
-- **Sound** — a half-rate pack[^5] is used to free up the memory.
-  It is audibly grainier, but saves 0.8 MB of Random Access Memory.
+Keep the size of every picture and save it as a PNG without interlacing. You choose the pack
+when you create a world, or later in its World Settings.
 
-Otherwise, there are the same world sizes, same generation, same gameplay, and the same save files.
-All later models[^4] + Emulators (depending on their configuration) get the full-resolution sound pack and all four view distances.
+</details>
 
-## Compatibility
+## Building from source
 
-Worlds use the real MCPE on-disk format (`chunks.dat`, `level.dat`, `entities.dat`),  
-unchanged from 0.6.1 through 0.8.1.
+| Platform | Toolchain | Command | Result |
+|---|---|---|---|
+| PSP | [PSPDEV](https://github.com/pspdev/pspdev) | `make` | `EBOOT.PBP` |
+| PlayStation 2 | [PS2DEV](https://github.com/ps2dev/ps2dev) | `make -f Makefile.ps2` | `build/ps2/mcps2.elf` |
+| Android | [SDK](https://developer.android.com/studio) 35, NDK r10e, r16b and r27c, JDK 17 | `make -f Makefile.android` | `build/android/mcoldgen.apk` |
+| PC (Linux) | g++, SDL2, libmpg123, libpng | `make -f Makefile.pc` | `build/pc/mcpsp` |
+| Wii 🚧 | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.wii` | `build/wii/mcwii.dol` |
+| GameCube 🚧 | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.gc` | `build/gc/mcgc.dol` |
+| Nintendo 3DS 🚧 | [devkitARM](https://devkitpro.org/), 3ds-libpng | `make -f Makefile.3ds` | `build/3ds/mcoldgen.3dsx` |
 
-**Any MCPE world up to and including v0.8.1 opens on the PSP™.**
+`packaging/package.sh VERSION psp` then makes the same file as on the releases page, in `dist/`.
 
-The other way around, open a world made here in **v0.8.1** — the port now builds
-with the 0.8.1 block set, and an older Pocket Edition simply does not know those
-blocks, so anything newer than its own version will not show up.
+Android really does need three NDKs: the oldest phones, the 32-bit ones and the 64-bit ones each
+stopped being supported at a different time. The Makefile looks for them in `~/Android/Sdk/ndk`.
+The first build also makes a signing key, `~/Android/mcoldgen.keystore`. Keep it, or your next
+build will not install over this one.
 
-## Disclaimer
+The Wii and GameCube use sound packs of their own, too big for this repository. To package
+those two, unpack [`Sound-Packs-Wii-GameCube.zip`](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/sound-packs)
+into the root of the repository.
 
-This is unofficial homebrew not associated with Mojang AB, Sony Group Corporation or Microsoft Corporation.  
-Run at your own risk! It comes with **no warranty of any kind** — see the licenses below.
+<details>
+<summary><b>How a whole world fits in 32 MB</b></summary>
 
-I am not responsible for anything that happens to your console, your memory
-stick, your save files or anything else while running it. That covers a console
-that stops working, data loss, and a warranty you void by running homebrew.  
-Running unsigned software on the PlayStation®Portable is something you choose to do,  
-and any side effects that come with it are yours to deal with.
+<br>
 
-Practical version, because most of the risk here is boring and avoidable:
+- **Blocks** are stored in 16×16×16 sections, as in the console editions. A section of one
+  block, such as air or stone, costs nothing. Others use 4 bits per block and a palette of 16,
+  or a full byte when they need more.
+- **Block data** takes 4 bits per block, and only in the columns that have any.
+- **Light** is kept in 16×16 planes. Planes with a single value, which are most of them, take
+  one index entry.
 
-- **Back up your worlds.** They are plain files in the `saves/` directory next to the EBOOT.  
-  copy them off the stick before updating. This port is still being worked on and bugs may corrupt a save file.
-- **Keep a personal Archive.** Keep the current version archive you installed from in a safe location,
-  a potentially bad update can corrupt the game, having a Plan B is safer than sorry.
-- Nothing here writes outside its own folder and `ms0:/PSP/PHOTO`, and nothing touches the original firmware, **however**,  
-  that is what the code does as of the date of writing this READ ME file,  
-  any un-noted changes, and experimental builds may carry the risks of corruption.  
->[!WARNING]
->HERE BE DRAGONS!
+Only the chunks around you are in memory. The rest are on the memory stick, compressed, and
+are read as you walk. A PSP-1000 keeps an 8×8 chunk window and offers the Tiny and Short view
+distances. Every other PSP keeps 16×16 and goes up to Far.
 
-If something does go wrong, open an issue with what happened and on which PSP™ model;
-that is worth more than a warning nobody reads.
+The game itself is the same code everywhere. Each platform has its own small backend under
+`src/platform/` and `src/render/`.
 
-## Credits and Special Thanks
+</details>
 
-- Gameplay and world logic ported from the Minecraft Pocket Edition sources
-  (0.6.1 as the base, later versions for the newer features).
-- [**MCPE-0.8.1**](https://github.com/oldminecraftcommunity/MCPE-0.8.1) — the
-  0.8.1 decompilation, used as a source for the features 0.6.1 never had before.
-- [**Oreo**](https://github.com/Oreo80) — for help with the porting.
-- [**CODINGBOTSTUDIO**](https://github.com/CODINGBOTSTUDIO) — contributed the
-  code the 3D clouds are based on, and found the leak in `CompoundTag`'s put*,
-  which dropped the tag already under a key instead of freeing it. Also spotted
-  that exiting the app (HOME/START) skipped the world/player teardown that
-  quitting to the menu does, that `worldFree` never cleared
-  `preservedTileEntities`, and that world teardown terminated the chunk
-  generation worker instead of waiting for it, which can strand the allocator
-  lock.
-- [**CYEVV**](https://github.com/CYEVV) — for helpibng fix in-game buttons that were not rendering with the 4444 texture format.
-- [**SzyZET777**](https://github.com/SzyZET777) — for pointing out that the
-  player-edit fast lane in `dirty.cpp` was open-coding the same shift loop at
-  four call sites, each keeping the membership array in sync by hand. The queue
-  stayed a fixed array (it is pushed to from the light cascade, which can run
-  while the worldgen worker is inside the allocator — under `-fno-exceptions` a
-  container that has to grow there corrupts the heap silently), but the index
-  arithmetic moved into `editQueueRemoveAt` / `editQueuePushFront` /
-  `editQueueFind`. Reading it properly is also what turned up `evict()` not
-  clearing the queue: entries key on the resident *slot*, so one outliving its
-  chunk blocked the next chunk's edits from the fast lane.
-  Also contributed two optimisations to `meshSectionSink`
-  (`src/client/renderer/tile/mesh_block.cpp`): the 18³ neighbour-cache fill
-  walks `lc[]` with a plain counter instead of recomputing the two-multiply
-  index every element, and the chain of ~20 shape predicates became one
-  `switch` on the block id, which GCC turns into a jump table — so an ordinary
-  cube reaches the generic path in one indexed branch. Worth +1..3 fps while
-  chunks are being built.
-- [**Stann**](https://github.com/ThatStann) — drew the delete-world **X** button
-  (both states, in `touchgui.png`), the controller drawings the Controls page
-  labels (`data/images/gui/controls/psp.png`, `go.png`), and the button-icon
-  sheet the in-game hint row is built from (`data/images/gui/tooltips.png`) —
-  every button in a pressed and a released state, the DualShock's shoulders,
-  sticks and PlayStation® Start/Select included. Also spotted the uneven border
-  widths on the world-type pills that turned out to be a fractional nine-patch
-  corner.
-- **Total_Noob** — **DS3Remapper**, for the plugin that makes a DualShock's extra
-  buttons and its right stick reach a game at all. Not bundled here; it lives at
-  [rereprep/VanillaDS3Remapper](https://github.com/rereprep/VanillaDS3Remapper)
-  under its own GPLv3, and Layout 4 needs it (see [DualShock 3](#dualshock-3)).
+## Reporting a bug
 
-### other PSP™ projects this port has build of off
+[Open an issue](https://github.com/Pencea-Flavius/OldGenCraft/issues/new/choose) and say
+what happened and on which console or phone. For questions and help there is the
+[Discord](https://discord.gg/uQddmU7Vra).
 
-- [**DaedalusX64**](https://github.com/DaedalusX64/daedalus) — the N64 emulator
-  for PSP™, and the sharpest PSP™ renderer to date. `src/util/fast_memcpy.cpp` is
-  it's `memcpy_vfpu` (`Source/SysPSP/Utility/FastMemcpyPSP.cpp`, © 2009 Raphael,
-  modified by Corn) copied essentially verbatim; Daedalus is
-  GPL-2.0-**or-later**, so it is carried here under GPLv3. Two of its practices
-  were adopted rather than copied: composing simple model matrices by hand
-  instead of paying the `sceGum*` stack for them
-  (`Source/SysPSP/HLEGraphics/RendererPSP.cpp` uses no `sceGum*` at all), and
-  writing D-cache ranges back **without** invalidating them when the reader is
-  the GE (`NativeTexturePSP.cpp` writes back for textures and keeps
-  invalidate for the audio path, where the CPU is the one reading).
+## Credits
+
+- [**Oreo**](https://github.com/Oreo80): help with the porting.
+- [**CODINGBOTSTUDIO**](https://github.com/CODINGBOTSTUDIO): the code the 3D clouds are based
+  on, and several leaks and shutdown bugs found.
+- [**CYEVV**](https://github.com/CYEVV): the touch buttons on Android, the shape of the on-screen
+  keyboard on PS2, Wii and GameCube, and the fix for in-game buttons that did not render with the
+  4444 texture format.
+- [**SzyZET777**](https://github.com/SzyZET777): two mesher optimisations and a cleaner queue
+  for player edits, which also uncovered a bug.
+- [**Stann**](https://github.com/ThatStann): the button icons, the controller drawings and the
+  delete-world button.
+- **Total_Noob**: [DS3Remapper](https://github.com/rereprep/VanillaDS3Remapper), which makes the
+  extra DualShock buttons work on the PSP.
+- [**MCPE-0.8.1**](https://github.com/oldminecraftcommunity/MCPE-0.8.1): the 0.8.1
+  decompilation, used as a reference.
+- [**DaedalusX64**](https://github.com/DaedalusX64/daedalus): `src/util/fast_memcpy.cpp` is its
+  `memcpy_vfpu` (© 2009 Raphael, modified by Corn, GPL-2.0-or-later). Its renderer also taught
+  this one how to build matrices and flush the cache.
+- [**Alternate Current**](https://github.com/SpaceWalkerRS/alternate-current) by Space Walker:
+  the redstone dust algorithm.
+- [**minimp3**](https://github.com/lieff/minimp3) and [**libpng**](http://www.libpng.org): music
+  and pictures on Android, and the music on the 3DS.
+- Everyone on the [Discord](https://discord.gg/uQddmU7Vra) who tried a broken build and told us
+  exactly how it broke.
 
 ## License
 
-The original engine code written for this port — the world storage, the PSP™
-renderer and mesher, the GU/graphics layer, and everything else authored here
-for the PSP™ — is released under the **GNU General Public License v3.0**
-(see [LICENSE](LICENSE)). In short: use it, study it, fork it — but if you
-distribute a modified version or a binary built from it, you have to release
-its complete source under the same license. This covers **every version of the
-project, including the earlier ones** — there is no MIT branch of it still on
-offer. (Copies someone already received under the old MIT terms keep those
-rights; that part is not up to anyone.)
+The engine code written for this port (world storage, renderers, meshers and platform
+backends) is released under the **GNU General Public License v3.0**, see [LICENSE](LICENSE). If
+you distribute a modified version, you have to publish its source under the same license. This
+covers every version of the project. Copies received earlier under the MIT license keep those
+terms.
 
-**What the GPL does not cover:**  
-the gameplay and world logic in this project are based on the
-Minecraft Pocket Edition 0.6.1 source code, and Minecraft is the
-intellectual property of Mojang AB / Microsoft Corporation.  
-That copyright, and the "Minecraft" trademark, are theirs.  
-The GPL grant applies only to the original PSP™ engine work,  
-not to anything derived from Mojang's code.
+Code taken from other projects is listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-This is a non-commercial, educational project and is not affiliated with,
-endorsed by, or associated with Mojang AB or Microsoft Corporation.  
-The game assets bundled under `data/`[^6] are the property of  
-Mojang AB / Microsoft Corporation and are not covered by the GPL above;  
-they are included only to make this educational port runnable.
-If you are a rights holder and want anything removed, open an issue.
+**The GPL does not cover** the gameplay and world logic, which are based on Minecraft: Pocket
+Edition and the Legacy Console Edition, or the game assets in `data/`. Those belong to Mojang AB
+and Microsoft Corporation and are included only to make this educational port run.
 
-[^1]: If your phones still hoists the same .APK/.IPA from circa 2013 :P
-[^2]: https://minecraft.wiki/w/Pocket_Edition_v0.7.0_alpha
-[^3]: [Each world is 256x128x256 blocks deep, tall and wide.](https://minecraft.wiki/w/World_boundary#Bedrock_Edition_2)
-[^4]: https://consolemods.org/wiki/PSP:Model_Differences
-[^5]: 11 kHz instead of the usual 22 kHz
-[^6]: textures such as `terrain.png`, sounds, the font, mob and GUI art
+## Disclaimer
+
+This is a non-commercial fan project. It is **not affiliated with or endorsed by** Mojang AB,
+Microsoft, Sony or Nintendo, and all trademarks belong to their owners. If you hold rights to
+something here and want it removed, open an issue.
+
+It comes with **no warranty of any kind**. Running homebrew on your console is your own choice
+and your own risk.

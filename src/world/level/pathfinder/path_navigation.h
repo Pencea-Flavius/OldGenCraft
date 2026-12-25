@@ -17,7 +17,12 @@ public:
     void tick();
 
     bool moveTo(Mob* target, float speed);
+    bool moveTo(const Path& route, float speed);
     bool moveTo(float x, float y, float z, float speed);
+
+    bool createPathEndingAt(Path* out, float x, float y, float z);
+
+    bool createPath(Path* out, Mob* target);
 
     void setSpeed(float s) { speedMultiplier = s; }
     void setAvoidSun(bool v) { avoidSun = v; }

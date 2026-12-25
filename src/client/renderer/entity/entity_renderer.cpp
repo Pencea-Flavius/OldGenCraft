@@ -1,4 +1,5 @@
 
+#include "render/render_manager.h"
 #include "client/renderer/entity/entity_renderer.h"
 #include "client/renderer/particle.h"
 #include "client/renderer/render.h"
@@ -10,12 +11,8 @@
 #include "client/player/player_state.h"
 #include "platform/path.h"
 #include "gpu/texture.h"
-#include "gpu/gu.h"
 #include "util/mth.h"
 #include <math.h>
-#include <pspgu.h>
-#include <pspgum.h>
-#include <pspkernel.h>
 
 extern World g_world;
 
@@ -25,8 +22,9 @@ static bool    s_shadowOk    = false;
 
 static void buildShadowTexture() {
     s_shadowReady = true;
-    s_shadowOk = textureLoad(assetPath("data/images/misc/shadow.png"), &s_shadowTex)
-              || textureLoad("data/images/misc/shadow.png", &s_shadowTex);
+
+    s_shadowOk = textureLoad16(assetPath("data/images/misc/shadow.png"), &s_shadowTex, TEX_FMT_4444)
+              || textureLoad16("data/images/misc/shadow.png", &s_shadowTex, TEX_FMT_4444);
 }
 
 static ChunkVertex s_verts[64 * 6];
@@ -35,7 +33,7 @@ static int         s_vcount = 0;
 static bool shadowBuried(int xt, int yt, int zt) {
     unsigned char here = worldBlock(&g_world, xt, yt, zt);
     if (here == BLOCK_AIR || !isSolidPhys(here)) return false;
-    BlockAABB b[3];
+    BlockAABB b[TILE_MAX_BOXES];
     const int nb = Tile::tiles[here]->getAABB(&g_world, xt, yt, zt, b);
     for (int i = 0; i < nb; i++)
         if (b[i].y1 > (float)yt + 1.0f / 64.0f) return true;
@@ -101,56 +99,52 @@ void renderEntityShadow(float x, float y, float z, float off, float radius, floa
             }
     if (s_vcount == 0) return;
 
-    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
-    sceGuDepthMask(GU_TRUE);
-    sceGuDisable(GU_CULL_FACE);
+    g_renderer.StateSetTextureWrap(true);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetFaceCull(false);
 
-    sceGuDepthOffset(80);
+    g_renderer.StateSetDepthBias(Renderer::OVERLAY_DEPTH_BIAS);
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    { ScePspFVector3 b = { -g_relBaseX, -g_relBaseY, -g_relBaseZ }; sceGumTranslate(&b); }
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    { RenderVec3 b = { -g_relBaseX, -g_relBaseY, -g_relBaseZ }; g_renderer.MatrixTranslateV(&b); }
     textureBindNoMip(&s_shadowTex);
-    void* v = guFrameCopy(s_verts, s_vcount * sizeof(ChunkVertex));
-    if (v) sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    s_vcount, 0, v);
-    sceGumPopMatrix();
-    sceGuDepthOffset(0);
+    void* v = g_renderer.FrameCopy(s_verts, s_vcount * sizeof(ChunkVertex));
+    if (v) g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, s_vcount, v, Renderer::VERTEX_TYPE_PCT);
+    g_renderer.MatrixPop();
+    g_renderer.StateSetDepthBias(0);
 
-    sceGuEnable(GU_CULL_FACE);
-    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.StateSetTextureWrap(true);
 
-    sceGuDepthMask(GU_FALSE);
+    g_renderer.StateSetDepthWrite(true);
 }
 
 static void drawFlameMesh(void* verts, int n, float x, float y, float z, float s, float h) {
     extern Texture g_terrain;
 
-    sceGuDisable(GU_CULL_FACE);
-    sceGuEnable(GU_ALPHA_TEST);
-    sceGuAlphaFunc(GU_GREATER, 0, 0xff);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetAlphaTestEnable(true);
+    g_renderer.StateSetAlphaFunc(Renderer::CMP_GREATER, 0, 0xff);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
 
-    sceGumMatrixMode(GU_MODEL);
-    sceGumPushMatrix();
-    sceGumLoadIdentity();
-    { ScePspFVector3 b = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ }; sceGumTranslate(&b); }
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    { RenderVec3 b = { x - g_relBaseX, y - g_relBaseY, z - g_relBaseZ }; g_renderer.MatrixTranslateV(&b); }
 
-    sceGumRotateY(-g_camYawNow * (3.14159265f / 180.0f));
-    { ScePspFVector3 sc = { s, s, s }; sceGumScale(&sc); }
+    g_renderer.MatrixRotateY(-g_camYawNow * (3.14159265f / 180.0f));
+    { RenderVec3 sc = { s, s, s }; g_renderer.MatrixScaleV(&sc); }
 
-    { ScePspFVector3 t = { 0.0f, 0.0f, -0.3f + (float)((int)(h / s)) * 0.02f }; sceGumTranslate(&t); }
+    { RenderVec3 t = { 0.0f, 0.0f, -0.3f + (float)((int)(h / s)) * 0.02f }; g_renderer.MatrixTranslateV(&t); }
 
     textureBindNoMip(&g_terrain);
-    sceGumDrawArray(GU_TRIANGLES,
-                    GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D,
-                    n, 0, verts);
-    sceGumPopMatrix();
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, verts, Renderer::VERTEX_TYPE_PCT);
+    g_renderer.MatrixPop();
 
-    sceGuEnable(GU_CULL_FACE);
+    g_renderer.StateSetFaceCull(true);
 }
 
 void renderEntityFlame(float x, float y, float z, float bbY0, float w, float h) {
@@ -172,7 +166,7 @@ void renderEntityFlame(float x, float y, float z, float bbY0, float w, float h) 
     struct FlameCache { float s, h, yo; void* verts; int count; unsigned int frame; };
     static FlameCache cache[4];
     static int cacheN = 0;
-    if (cache[0].frame != guFrameId()) { cacheN = 0; for (int i = 0; i < 4; i++) cache[i].frame = guFrameId(); }
+    if (cache[0].frame != g_renderer.FrameId()) { cacheN = 0; for (int i = 0; i < 4; i++) cache[i].frame = g_renderer.FrameId(); }
     for (int i = 0; i < cacheN; i++)
         if (cache[i].s == s && cache[i].h == h && cache[i].yo == yo) {
             if (!cache[i].verts) return;
@@ -201,7 +195,7 @@ void renderEntityFlame(float x, float y, float z, float bbY0, float w, float h) 
         hh -= 0.45f; yo -= 0.45f; r *= 0.9f; zo += 0.03f; ss++;
     }
 
-    void* v = s_vcount ? guFrameCopy(s_verts, s_vcount * sizeof(ChunkVertex)) : 0;
+    void* v = s_vcount ? g_renderer.FrameCopy(s_verts, s_vcount * sizeof(ChunkVertex)) : 0;
     if (cacheN < 4) {
         cache[cacheN].s = s; cache[cacheN].h = h; cache[cacheN].yo = yo0;
         cache[cacheN].verts = v; cache[cacheN].count = s_vcount;
@@ -211,18 +205,26 @@ void renderEntityFlame(float x, float y, float z, float bbY0, float w, float h) 
     drawFlameMesh(v, s_vcount, x, y, z, s, h);
 }
 
+void EntityRenderer::renderFlame(Entity* entity, float x, float y, float z, float ) {
+    renderEntityFlame(x, y, z, entity->bb.y0, entity->bbWidth, entity->bbHeight);
+    particlesEntityFlame(entity->entityId, x, y - entity->heightOffset, z,
+                         entity->bbWidth, entity->bbHeight, entity->xd, entity->zd);
+}
+
 void EntityRenderer::postRender(Entity* entity, float x, float y, float z, float a) {
 
-    if (entity->isOnFire()) {
-        renderEntityFlame(x, y, z, entity->bb.y0, entity->bbWidth, entity->bbHeight);
-        particlesEntityFlame(entity->entityId, x, y - entity->heightOffset, z,
-                             entity->bbWidth, entity->bbHeight, entity->xd, entity->zd);
-    }
+    if (entity->isOnFire()) renderFlame(entity, x, y, z, a);
 
-    if (shadowRadius <= 0.0f || !g_level.player) return;
+    if (shadowRadius <= 0.0f || !g_level.player || entity->invisible) return;
     float dx = entity->x - g_level.player->x, dy = entity->y - g_level.player->y, dz = entity->z - g_level.player->z;
     float dist = dx * dx + dy * dy + dz * dz;
     float pow = (1.0f - dist / (16.0f * 16.0f)) * shadowStrength;
     float r = entity->isBaby() ? shadowRadius * 0.5f : shadowRadius;
     if (pow > 0.0f) renderEntityShadow(x, y, z, entity->getShadowHeightOffs(), r, pow);
+}
+
+void billboardFaceCamera() {
+    g_renderer.MatrixRotateY((180.0f - g_camYawNow) * (3.14159265f / 180.0f));
+
+    g_renderer.MatrixRotateX(g_camPitchNow * (3.14159265f / 180.0f));
 }

@@ -987,6 +987,10 @@ void hintsCompletionSet(const char* hex) {
 #ifndef HINTS_HOST_TEST
 #include "client/gui/hud.h"
 #include "client/gui/screens/screen.h"
+#if defined(PLATFORM_ANDROID)
+#include "platform/android/android.h"
+#include "client/gui/screens/abstract_container_screen.h"
+#endif
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/lce/lce_theme.h"
@@ -1255,6 +1259,10 @@ int hintsButtons(const char* src, char* text, char* measure, int cap, ButtonIcon
 }
 
 void hintsDraw(MenuState& s) {
+#if defined(PLATFORM_ANDROID)
+    const float panelW = g_openPanelW;
+    g_openPanelW = 0.0f;
+#endif
 
     Screen* o = overlayScreen();
     if (o) {
@@ -1311,7 +1319,8 @@ void hintsDraw(MenuState& s) {
     const char* title = s_shown.titleTile >= 0 ? getBlockName(s_shown.titleTile, s_shown.titleAux)
                                                : getString(s_shown.titleId);
 
-    const float X = HINT_POPUP_X, W = 188.0f, PAD = 9.0f, ICON = 32.0f;
+    float X = HINT_POPUP_X;
+    const float W = HINT_POPUP_W, PAD = 9.0f, ICON = 32.0f;
     float Y = hudPocket() ? 58.0f + floorf(g_hudBossShift) : 23.0f;
 
     struct UiTopRight {
@@ -1321,8 +1330,12 @@ void hintsDraw(MenuState& s) {
             g_renderer.UiShift(sx / 2, sy > 16 ? -(sy - 16) : 0);
         }
         ~UiTopRight() { g_renderer.UiShift(0, 0); }
-    } uiTopRight(o == 0 || s_state == HINT_STATE_CRAFTING || s_state == HINT_STATE_CRAFTING_3X3 ||
-                 s_state == HINT_STATE_CREATIVE_INV);
+    } uiTopRight(
+#if defined(PLATFORM_ANDROID)
+                 panelW <= 0.0f &&
+#endif
+                 (o == 0 || s_state == HINT_STATE_CRAFTING || s_state == HINT_STATE_CRAFTING_3X3 ||
+                 s_state == HINT_STATE_CREATIVE_INV));
     const float textW = W - 2.0f * PAD;
     LceTextLine wrapped[32];
     const int lines = lceWrapLines(measure, textW, wrapped, 32);
@@ -1344,6 +1357,17 @@ void hintsDraw(MenuState& s) {
                     (popIcon >= 0 ? ICON + 4.0f : 0.0f) + PAD;
 
     if (Y + h > UI_HINTS_Y - 2.0f) Y = fmaxf(4.0f, UI_HINTS_Y - 2.0f - h);
+#if defined(PLATFORM_ANDROID)
+
+    if (panelW > 0.0f && !guiPanelMakesRoom(panelW)) {
+        int sw, sh; float l, t, r, b;
+        androidScreen(&sw, &sh);
+        glesToCanvas(0, 0, &l, &t); glesToCanvas((float)sw, (float)sh, &r, &b);
+        const float beside = 240.0f + floorf(panelW / 2.0f) + 8.0f;
+        X = floorf(fminf(beside, r - 4.0f - W));
+        if (X < beside) Y = ceilf(t) + 4.0f;
+    }
+#endif
 
     g_renderer.StateSetDepthTestEnable(false);
     const unsigned int left = DISPLAY_MS - age;

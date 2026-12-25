@@ -62,6 +62,7 @@ bool hintsPopupUp();
 #else
 #define HINT_POPUP_X 255.0f
 #endif
+#define HINT_POPUP_W 188.0f
 
 #include "gpu/button_icons.h"
 struct MenuState;

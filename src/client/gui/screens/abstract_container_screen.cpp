@@ -26,8 +26,17 @@
 #include "platform/android/android.h"
 int g_panelSize = 0;
 
+float g_openPanelW = 0.0f;
 void guiPanelFocus(float y, float w, float h) {
-    if (g_panelSize && inputTouchActive() && !hintsPopupUp()) glesUiFocus(w, y + h / 2.0f, h);
+    g_openPanelW = w;
+    if (g_panelSize && inputTouchActive()) glesUiFocus(w, y + h / 2.0f, h);
+}
+
+bool guiPanelMakesRoom(float w) {
+    int sw, sh; float l, t, r, b;
+    androidScreen(&sw, &sh);
+    glesToCanvas(0, 0, &l, &t); glesToCanvas((float)sw, (float)sh, &r, &b);
+    return HINT_POPUP_X - 8.0f - w >= fmaxf(l, 0.0f) + 4.0f && HINT_POPUP_X + HINT_POPUP_W <= r - 4.0f;
 }
 static bool bigPanels() { return 22 * glesUiPlainScale() < 0.12f * androidDpi(); }
 #endif
@@ -666,8 +675,8 @@ void LceContainerScreen::renderContent(MenuState& s) {
 #if defined(PLATFORM_ANDROID)
 
     const float TALL = 245.0f;
-    if (g_panelSize) guiPanelFocus(py0, panelW, panelH);
-    else if (inputTouchActive() && !hintsPopupUp() && bigPanels())
+    guiPanelFocus(py0, panelW, panelH);
+    if (!g_panelSize && inputTouchActive() && bigPanels())
         glesUiFocus(panelW, py0 + floorf(panelH / 2.0f), panelH == TALL ? 240.0f : panelH);
 #endif
 
@@ -675,7 +684,12 @@ void LceContainerScreen::renderContent(MenuState& s) {
     {
         const float centre = floorf((480.0f - panelW) / 2.0f);
         const float left   = floorf(HINT_POPUP_X - 8.0f - panelW);
-        const float target = (hintsPopupUp() && left >= 4.0f) ? left : centre;
+#if defined(PLATFORM_ANDROID)
+        const bool room = guiPanelMakesRoom(panelW);
+#else
+        const bool room = left >= 4.0f;
+#endif
+        const float target = (hintsPopupUp() && room) ? left : centre;
         const float d = target - px0;
         const float step = d > 24.0f ? 24.0f : d < -24.0f ? -24.0f : d;
         px0 += step;

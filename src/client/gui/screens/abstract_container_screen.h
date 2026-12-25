@@ -9,6 +9,8 @@ static const float LCE_K = 22.0f / 26.0f;
 
 enum { LCE_ALIGN_LEFT, LCE_ALIGN_RIGHT, LCE_ALIGN_CENTRE };
 #if defined(PLATFORM_ANDROID)
+extern float g_openPanelW;
+bool guiPanelMakesRoom(float w);
 void guiPanelFocus(float y, float w, float h);
 #endif
 void lceDrawLabel(MenuState& s, float x, float y, float w, float h, const char* text, int align);

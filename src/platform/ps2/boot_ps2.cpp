@@ -120,7 +120,9 @@ void platformSetupCallbacks(void (*)(), void (*)(), void (*)()) {}
 void platformDetect(int*, int*) {}
 void platformKeepAwake() {}
 bool platformStorageReady(const char*) { return true; }
+void ps2InputStop();
 void platformExit() {
+    ps2InputStop();
     if (g_ps2Pfs) { fileXioSync("pfs0:", FXIO_WAIT); fileXioUmount("pfs0:"); }
     exit(0);
 }

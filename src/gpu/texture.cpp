@@ -137,6 +137,8 @@ static PreFile* s_pre = 0;
 static int s_preN = 0, s_preCap = 0;
 
 static PreFile* preFind(const char* path) {
+
+    if (const char* rel = strstr(path, "data/images/")) path = rel;
     for (int i = 0; i < s_preN; i++) if (strcmp(s_pre[i].path, path) == 0) return &s_pre[i];
     return 0;
 }

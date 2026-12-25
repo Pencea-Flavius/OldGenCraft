@@ -34,8 +34,49 @@ int g_fineAim = 1;
 float g_sensitivity = 1.0f;
 
 float g_analogDeadzone = 0.20f;
+
+#if defined(PLATFORM_PS2)
+bool g_looseSticks = true;
+#else
+bool g_looseSticks = false;
+#endif
+static float stickAxis(float v, float full) {
+    const float dz = g_analogDeadzone, a = fabsf(v);
+    if (a < dz) return 0.0f;
+    if (!g_looseSticks) return v;
+    if (full < dz + 0.3f) full = dz + 0.3f;
+    const float o = (a - dz) / (full - dz);
+    return o >= 1.0f ? (v < 0 ? -1.0f : 1.0f) : v < 0 ? -o : o;
+}
 int   g_southpaw = 0;
 int   g_invertY = 0;
+
+static float stickLook(float v) {
+#if defined(PLATFORM_PC)
+    return v;
+#else
+    if (g_sensitivity <= 0.0f) return 0.0f;
+    const float t = v * g_sensitivity;
+    return t * fabsf(t) / g_sensitivity;
+#endif
+}
+
+static const float WALK_FULL = 20000.0f / 32767.0f, LOOK_FULL = 0.85f;
+
+void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char rx, unsigned char ry, float ticks) {
+    if (!g_looseSticks) return;
+    const bool swapped = g_southpaw && southpawApplies();
+    const unsigned char h = swapped ? lx : rx, v = swapped ? ly : ry, walk = swapped ? ry : ly;
+    if (stickAxis((128 - (int)walk) / 127.0f, WALK_FULL) == 0.0f) stickLetGo = true;
+    if (sleeping || (!h && !v)) return;
+    if (ticks > 2.0f) ticks = 2.0f;
+    const float turn = 7.5f * g_sensitivity * ticks;
+    const float dy = turn * stickLook(stickAxis(((int)h - 128) / 127.0f, LOOK_FULL));
+    float x = xRot + (g_invertY ? -turn : turn) * stickLook(stickAxis((128 - (int)v) / 127.0f, LOOK_FULL));
+    x = x > 89.0f ? 89.0f : x < -89.0f ? -89.0f : x;
+    yRot += dy; yRotO += dy;
+    xRotO += x - xRot; xRot = x;
+}
 
 LocalPlayer::LocalPlayer(Level* level) : Player(level) {
     setSize(PLAYER_W, PLAYER_H);
@@ -177,10 +218,9 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
         }
     }
 
-    const float dz = g_analogDeadzone;
-    float aH = ((int)lx - 128) / 127.0f, aV = (128 - (int)ly) / 127.0f;
-    if (aH > -dz && aH < dz) aH = 0.0f;
-    if (aV > -dz && aV < dz) aV = 0.0f;
+    const bool swapped = g_southpaw && southpawApplies();
+    const float aFull = swapped ? LOOK_FULL : WALK_FULL, bFull = swapped ? WALK_FULL : LOOK_FULL;
+    const float aH = stickAxis(((int)lx - 128) / 127.0f, aFull), aV = stickAxis((128 - (int)ly) / 127.0f, aFull);
 
     static const float LOOK_TAP_FRAC   = 0.30f;
     static const int   LOOK_RAMP_TICKS = 6;
@@ -206,30 +246,19 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
 
     float bStkH = 0.0f, bStkV = 0.0f;
     if (rx || ry) {
-        bStkH = ((int)rx - 128) / 127.0f;
-        bStkV = (128 - (int)ry) / 127.0f;
-        if (bStkH > -dz && bStkH < dz) bStkH = 0.0f;
-        if (bStkV > -dz && bStkV < dz) bStkV = 0.0f;
+        bStkH = stickAxis(((int)rx - 128) / 127.0f, bFull);
+        bStkV = stickAxis((128 - (int)ry) / 127.0f, bFull);
     }
 
-    auto stickLook = [](float v) {
-#if defined(PLATFORM_PC)
-        return v;
-#else
-        if (g_sensitivity <= 0.0f) return 0.0f;
-        const float t = v * g_sensitivity;
-        return t * fabsf(t) / g_sensitivity;
-#endif
-    };
     float lookH, lookV, moveH, moveV;
-    if (g_southpaw && southpawApplies()) {
-        lookH = stickLook(aH);
-        lookV = stickLook(aV);
+    if (swapped) {
+        lookH = g_looseSticks ? 0.0f : stickLook(aH);
+        lookV = g_looseSticks ? 0.0f : stickLook(aV);
         moveH = bBtnH + bStkH;
         moveV = bBtnV + bStkV;
     } else {
-        lookH = bBtnH * lookRamp[0] + stickLook(bStkH);
-        lookV = bBtnV * lookRamp[1] + stickLook(bStkV);
+        lookH = bBtnH * lookRamp[0] + (g_looseSticks ? 0.0f : stickLook(bStkH));
+        lookV = bBtnV * lookRamp[1] + (g_looseSticks ? 0.0f : stickLook(bStkV));
         moveH = aH;
         moveV = aV;
     }
@@ -307,7 +336,10 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     {
         const float runTreshold = 0.8f;
         const float inputYa = yf / 0.98f;
-        const bool wasRunning = lastInputYa >= runTreshold;
+
+        if (stickLetGo && sprintTriggerTime > 0) sprintTriggerRegisteredReturn = true;
+        const bool wasRunning = lastInputYa >= runTreshold && !stickLetGo;
+        stickLetGo = false;
         lastInputYa = inputYa;
 
         bool enoughFoodToSprint = foodData.getFoodLevel() > FoodConstants::MAX_FOOD * FoodConstants::FOOD_SATURATION_LOW;

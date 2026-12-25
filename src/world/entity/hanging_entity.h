@@ -33,6 +33,7 @@ public:
 
 private:
     float offs(int w);
+    bool wallIsThere() const;
 
 public:
     int dir;

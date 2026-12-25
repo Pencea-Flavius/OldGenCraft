@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <zlib.h>
 
 extern Level g_level;
 
@@ -44,6 +45,9 @@ static bool readAt(int off, void* to, int n) {
     return s_file && fseek(s_file, off, SEEK_SET) == 0 && (int)fread(to, 1, n, s_file) == n;
 }
 #endif
+
+static unsigned char* s_all = 0;
+static int s_allLen = 0;
 static long long s_seed;
 static int s_spawn[3], s_minY;
 static int s_nBox, s_nFeat, s_actLen;
@@ -61,7 +65,8 @@ static void closeAll() {
     s_file = 0;
     if (s_fd >= 0) close(s_fd);
     s_fd = -1;
-    free(s_box); free(s_feat); free(s_act);
+    free(s_box); free(s_feat); free(s_act); free(s_all);
+    s_all = 0; s_allLen = 0;
     s_box = 0; s_feat = 0; s_act = 0;
     s_on = false;
 }
@@ -86,7 +91,7 @@ void open(const char* worldDir) {
     if (!s_file) s_file = fopen(DATA, "rb");
     if (!s_file) return;
     unsigned char h[28];
-    if (fread(h, 1, 28, s_file) != 28 || memcmp(h, "TUT1", 4)) { closeAll(); return; }
+    if (fread(h, 1, 28, s_file) != 28 || memcmp(h, "TUT2", 4)) { closeAll(); return; }
     s_seed = (long long)(unsigned)rd32(h + 4) | (long long)rd32(h + 8) << 32;
     s_spawn[0] = rd32(h + 12); s_spawn[1] = rd32(h + 16); s_spawn[2] = rd32(h + 20);
     s_minY = rd32(h + 24);
@@ -133,6 +138,11 @@ void open(const char* worldDir) {
     fseek(s_file, actAt + p, SEEK_SET);
     for (int i = 0; i < 2 * HALF * 2 * HALF; i++)
         if (!readInt(&s_index[i])) { closeAll(); return; }
+#if defined(PLATFORM_PS2)
+    s_all = (unsigned char*)malloc(end);
+    if (s_all && fseek(s_file, 0, SEEK_SET) == 0 && (long)fread(s_all, 1, end, s_file) == end) s_allLen = (int)end;
+    else { free(s_all); s_all = 0; }
+#endif
 
     fclose(s_file);
     s_file = 0;
@@ -222,16 +232,21 @@ void applyChunk(World* w, int cx, int cz) {
 
     int off = s_index[(cz + HALF) * 2 * HALF + cx + HALF];
 
-    unsigned char* rec = 0;
-    int len = 0;
+    unsigned char* z = 0;
+    unsigned char lb[8];
+    int zlen = 0, len = 0;
+    if (off && s_all && off + 8 <= s_allLen) {
+        memcpy(lb, s_all + off, 8);
+        zlen = rd32(lb);
+        if (zlen > 0 && zlen <= s_allLen - off - 8) z = s_all + off + 8;
+    }
 #if defined(PLATFORM_ANDROID)
-    unsigned char lb[4];
-    if (off && readAt(off, lb, 4) && (len = rd32(lb)) > 8 && (rec = (unsigned char*)malloc(len)) && !readAt(off + 4, rec, len)) {
-        free(rec);
-        rec = 0;
+    if (off && readAt(off, lb, 8) && (zlen = rd32(lb)) > 0 && (z = (unsigned char*)malloc(zlen)) && !readAt(off + 8, z, zlen)) {
+        free(z);
+        z = 0;
     }
 #else
-    for (int attempt = 0; off && attempt < 2 && !rec; attempt++) {
+    for (int attempt = 0; off && attempt < 2 && !z; attempt++) {
         if (attempt && s_fd >= 0) { close(s_fd); s_fd = -1; }
         profBegin(PROF_XTOPEN);
         if (s_fd < 0) s_fd = ::open(assetPath(DATA), O_RDONLY);
@@ -239,12 +254,17 @@ void applyChunk(World* w, int cx, int cz) {
         profEnd(PROF_XTOPEN);
         if (s_fd < 0) break;
         ProfScope prof(PROF_XTREAD);
-        unsigned char lb[4];
-        if (lseek(s_fd, off, SEEK_SET) != off || read(s_fd, lb, 4) != 4 || (len = rd32(lb)) <= 8) continue;
-        rec = (unsigned char*)malloc(len);
-        if (rec && (int)read(s_fd, rec, len) != len) { free(rec); rec = 0; }
+        if (lseek(s_fd, off, SEEK_SET) != off || read(s_fd, lb, 8) != 8 || (zlen = rd32(lb)) <= 0) continue;
+        z = (unsigned char*)malloc(zlen);
+        if (z && (int)read(s_fd, z, zlen) != zlen) { free(z); z = 0; }
     }
 #endif
+    unsigned char* rec = 0;
+    if (z && (len = rd32(lb + 4)) > 8 && (rec = (unsigned char*)malloc(len)) != 0) {
+        uLongf got = (uLongf)len;
+        if (uncompress(rec, &got, z, (uLong)zlen) != Z_OK || got != (uLongf)len) { free(rec); rec = 0; }
+    }
+    if (!s_all) free(z);
     if (off) s_lastReadUs = sysTimeUs();
     if (rec) {
         {

@@ -1580,7 +1580,7 @@ bool gameSettleOverlay(MenuState& s) {
         profLoadMark("settled");
     }
 
-    g_renderer.Clear(Renderer::CLEAR_DEPTH);
+    g_renderer.Clear(Renderer::CLEAR_COLOUR | Renderer::CLEAR_DEPTH);
     drawGeneratingScreen(s, 100, "Generating spawn area", s_settleTitle);
     return true;
 }
@@ -1894,6 +1894,11 @@ void gameRender(MenuState& s) {
                         s_mobFilesRead = true;
                         texturePreloadDir("data/images/mob");
                         texturePreloadDir("data/images/armor");
+#if defined(PLATFORM_PS2)
+                        texturePreloadDir("data/images/item");
+                        texturePreloadDir("data/images/item/chest");
+                        texturePreloadDir("data/images/mob/villager");
+#endif
                         profLoadMark("mob textures read");
                     }
                 }

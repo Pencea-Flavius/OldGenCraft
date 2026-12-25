@@ -75,6 +75,17 @@ extern unsigned int g_meshFallbacks;
 extern unsigned int g_meshFallbackLayer[4];
 
 static FILE* s_fp = 0;
+
+static void profSync(FILE** fp, const char* name) {
+#if defined(PLATFORM_PS2)
+    if (!*fp) return;
+    fclose(*fp);
+    *fp = fopen(savePath(name), "r+");
+    if (*fp) fseek(*fp, 0, SEEK_END);
+#else
+    (void)fp; (void)name;
+#endif
+}
 int g_profLines = -1;
 
 static unsigned int s_cnt[PROFC_N];
@@ -173,6 +184,7 @@ void profLoadMark(const char* stage) {
         }
         fprintf(fp, "\n");
         fflush(fp);
+        profSync(&fp, "prof_load.txt");
     }
     for (int i = 0; i < PROF_N; i++) s_acc[i] = 0;
     t0 = sysTimeUs();
@@ -401,6 +413,7 @@ void profFrameEnd(void) {
         }
         s_nSpikes = 0; s_lostSpikes = 0;
     }
+    if (g_profLines % 10 == 9) { profSync(&s_fp, "prof.txt"); profSync(&s_spikeFp, "prof_spikes.txt"); }
 
     for (int i = 0; i < PROF_N; i++) s_acc[i] = 0;
     for (int i = 0; i < PROFC_N; i++) s_cnt[i] = 0;

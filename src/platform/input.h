@@ -30,6 +30,11 @@ struct InputPad {
 void inputInit();
 void inputRead(InputPad* pad);
 void inputPeek(InputPad* pad);
+#if defined(PLATFORM_PS2)
+void inputSticks(InputPad* pad);
+#else
+static inline void inputSticks(InputPad* pad) { inputPeek(pad); }
+#endif
 
 bool inputStripSystem(InputPad* pad);
 

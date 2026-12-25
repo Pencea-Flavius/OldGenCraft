@@ -1337,8 +1337,14 @@ void hintsDraw(MenuState& s) {
                  (o == 0 || s_state == HINT_STATE_CRAFTING || s_state == HINT_STATE_CRAFTING_3X3 ||
                  s_state == HINT_STATE_CREATIVE_INV));
     const float textW = W - 2.0f * PAD;
-    LceTextLine wrapped[32];
-    const int lines = lceWrapLines(measure, textW, wrapped, 32);
+
+    static LceTextLine wrapped[32];
+    static char wrappedText[sizeof(measure)];
+    static int lines = -1;
+    if (lines < 0 || strcmp(wrappedText, measure) != 0) {
+        strcpy(wrappedText, measure);
+        lines = lceWrapLines(measure, textW, wrapped, 32);
+    }
 
     float lineH[32], textH = 0.0f;
     for (int i = 0, ic = 0; i < lines; i++) {

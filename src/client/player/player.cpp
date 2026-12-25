@@ -298,9 +298,14 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
     if (g_level.player) soundSetListener(g_level.player->x, g_level.player->y, g_level.player->z);
     g_timerPassed += passed * TICKS_PER_SECOND;
+    if (g_level.player) g_level.player->stickFrame(lx, ly, rx, ry, passed * TICKS_PER_SECOND);
     int ticks = (int)g_timerPassed;
     g_timerPassed -= ticks;
     if (ticks > MAX_TICKS_PER_UPDATE) ticks = MAX_TICKS_PER_UPDATE;
+
+    static unsigned int s_owedBtn = 0;
+    btn |= s_owedBtn;
+    s_owedBtn = ticks ? 0 : btn;
     g_timerAlpha = g_timerPassed;
 
     profBegin(PROF_TICK);

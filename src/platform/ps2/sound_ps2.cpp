@@ -8,6 +8,7 @@
 #include "world/level/dimension.h"
 #include <audsrv.h>
 #include <kernel.h>
+#include <delaythread.h>
 #include <loadfile.h>
 #include <sbv_patches.h>
 #include <mad.h>
@@ -66,7 +67,9 @@ Voice s_voices[MAX_VOICES];
 bool s_ok = false;
 float s_master = 1.0f, s_catVol[SND_CAT_COUNT];
 int s_lock = -1, s_thread = -1;
+int s_io = -1, s_wakeReader = -1;
 volatile bool s_run = false;
+volatile int s_alive = 0;
 
 struct mad_stream s_ms;
 struct mad_frame s_mf;
@@ -77,7 +80,11 @@ unsigned int s_inLen = 0;
 short s_pcm[1152];
 int s_pcmAt = 0, s_pcmLen = 0;
 int s_musFd = -1;
-unsigned int s_musLeft = 0;
+volatile unsigned int s_musLeft = 0;
+
+unsigned char s_next[14 * 1024];
+volatile unsigned int s_nextLen = 0;
+bool s_musWait = false;
 bool s_musEof = false;
 bool s_musPlaying = false, s_musOpen = false;
 std::vector<bool> s_heard;
@@ -90,8 +97,9 @@ unsigned long long s_mixUs = 0, s_mp3Us = 0, s_diagT0 = 0;
 unsigned int nowMs() { return (unsigned int)(sysTimeUs64() / 1000ull); }
 
 struct Lock {
-    Lock() { if (s_lock >= 0) WaitSema(s_lock); }
-    ~Lock() { if (s_lock >= 0) SignalSema(s_lock); }
+    const int sema;
+    Lock(int s = s_lock) : sema(s) { if (sema >= 0) WaitSema(sema); }
+    ~Lock() { if (sema >= 0) SignalSema(sema); }
 };
 
 bool readHeader(const char* path, unsigned int magic, Pack& p) {
@@ -119,33 +127,38 @@ bool inUse(const signed char* pcm) {
     return false;
 }
 
-const signed char* getPcm(const Pack& p, int e) {
+const signed char* cachedPcm(const Pack& p, int e) {
     for (Cached& c : s_cache)
         if (c.pack == &p && c.entry == e) { c.stamp = ++s_stamp; return c.pcm; }
+    return 0;
+}
+
+struct Wanted { const Pack* pack; int entry, cat; float volume, pitch; bool loop; };
+Wanted s_wanted[16];
+int s_wantedN = 0;
+
+void loadPcm(Pack& p, int e) {
     const unsigned int bytes = p.index[e].frames;
-    if (bytes > CACHE_BYTES) return 0;
-    Pack& mp = const_cast<Pack&>(p);
+    if (bytes > CACHE_BYTES) return;
     signed char* pcm = (signed char*)malloc(bytes);
-    if (!pcm) return 0;
-    if (s_lock >= 0) SignalSema(s_lock);
-    if (!mp.f) mp.f = fopen(mp.path, "rb");
-    const bool ok = mp.f && fseek(mp.f, (long)(p.pcmBase + p.index[e].offset), SEEK_SET) == 0 &&
-                    fread(pcm, 1, bytes, mp.f) == bytes;
-    if (s_lock >= 0) WaitSema(s_lock);
-    if (!ok) { free(pcm); return 0; }
-    while (s_cacheBytes + bytes > CACHE_BYTES) {
+    if (!pcm) return;
+    if (!p.f) p.f = fopen(p.path, "rb");
+    const bool ok = p.f && fseek(p.f, (long)(p.pcmBase + p.index[e].offset), SEEK_SET) == 0 &&
+                    fread(pcm, 1, bytes, p.f) == bytes;
+    Lock lock;
+    while (ok && s_cacheBytes + bytes > CACHE_BYTES) {
         int old = -1;
         for (int i = 0; i < (int)s_cache.size(); i++)
             if (!inUse(s_cache[i].pcm) && (old < 0 || s_cache[i].stamp < s_cache[old].stamp)) old = i;
-        if (old < 0) { free(pcm); return 0; }
+        if (old < 0) { free(pcm); return; }
         free(s_cache[old].pcm);
         s_cacheBytes -= s_cache[old].bytes;
         s_cache.erase(s_cache.begin() + old);
     }
+    if (!ok) { free(pcm); return; }
     s_reads++;
     s_cache.push_back({ &p, e, pcm, bytes, ++s_stamp });
     s_cacheBytes += bytes;
-    return pcm;
 }
 
 enum { MUS_OVERWORLD, MUS_NETHER, MUS_END };
@@ -177,6 +190,9 @@ int pickTrack() {
 }
 
 void musicClose() {
+    Lock io(s_io);
+    Lock lock;
+    s_nextLen = 0;
     s_musPlaying = false;
     s_musOpen = false;
     if (s_madOpen) { mad_synth_finish(&s_my); mad_frame_finish(&s_mf); mad_stream_finish(&s_ms); s_madOpen = false; }
@@ -226,6 +242,8 @@ static inline short madToS16(mad_fixed_t v) {
 }
 
 bool musicFill() {
+    s_musWait = !s_musEof && s_musLeft && !s_nextLen;
+    if (s_musWait) { SignalSema(s_wakeReader); return false; }
     unsigned int keep = 0;
     if (s_ms.next_frame) {
         keep = (unsigned int)(s_ms.bufend - s_ms.next_frame);
@@ -239,12 +257,13 @@ bool musicFill() {
         s_musEof = true;
         return true;
     }
-    unsigned int room = 16 * 1024 - keep;
-    if (room > s_musLeft) room = s_musLeft;
-    const int got = (int)read(s_musFd, s_in + keep, room);
-    if (got <= 0) { s_musLeft = 0; return musicFill(); }
-    s_musLeft -= (unsigned int)got;
-    s_inLen = keep + (unsigned int)got;
+    const unsigned int got = s_nextLen;
+    if (keep + got > 16 * 1024) keep = 0;
+    memcpy(s_in + keep, s_next, got);
+    s_musLeft = s_musLeft - got;
+    s_inLen = keep + got;
+    s_nextLen = 0;
+    SignalSema(s_wakeReader);
     mad_stream_buffer(&s_ms, s_in, s_inLen);
     return true;
 }
@@ -298,7 +317,7 @@ void mixBlock(short* out) {
         s_mp3Us += sysTimeUs64() - t0;
         const int vol = (int)(s_catVol[SND_CAT_MUSIC] * (s_cdPlaying >= 0 ? s_cdGain : 1.0f) * 256.0f);
         for (int i = 0; i < got; i++) mix[i] += (mus[i] * vol) >> 8;
-        if (got < BLOCK) s_musPlaying = false;
+        if (got < BLOCK && !s_musWait) s_musPlaying = false;
     }
     const int master = (int)(s_master * 256.0f);
     for (int i = 0; i < BLOCK; i++) {
@@ -318,9 +337,8 @@ void mixerThread(void*) {
         const unsigned long long t1 = sysTimeUs64();
         s_mixUs += t1 - t0;
         audsrv_play_audio((const char*)buf, sizeof buf);
-
         static int tick = 0;
-        if (++tick >= 10) { tick = 0; soundMusicUpdate(); }
+        if (++tick >= 10) { tick = 0; SignalSema(s_wakeReader); }
         if (PS2_SOUND_DIAG && t1 - s_diagT0 >= 10000000ull) {
             const double s = (t1 - s_diagT0) / 1000000.0;
             printf("[PS2S] mix %.2f ms/s (of which mp3 %.2f) | sfx cache %u KB, %u reads\n",
@@ -328,14 +346,50 @@ void mixerThread(void*) {
             s_mixUs = s_mp3Us = 0; s_reads = 0; s_diagT0 = t1;
         }
     }
+    s_alive = s_alive - 1;
     ExitThread();
 }
 
-void startVoice(const Pack& p, int e, int cat, float volume, float pitch, bool loop = false) {
+void startVoice(const Pack& p, int e, int cat, float volume, float pitch, bool loop = false);
+void loadWanted() {
+    for (;;) {
+        Wanted w;
+        { Lock lock; if (!s_wantedN) return; w = s_wanted[0]; }
+        loadPcm(const_cast<Pack&>(*w.pack), w.entry);
+        Lock lock;
+        if (!s_wantedN || s_wanted[0].pack != w.pack || s_wanted[0].entry != w.entry) continue;
+        for (int i = 1; i < s_wantedN; i++) s_wanted[i - 1] = s_wanted[i];
+        s_wantedN--;
+        if (cachedPcm(*w.pack, w.entry)) startVoice(*w.pack, w.entry, w.cat, w.volume, w.pitch, w.loop);
+    }
+}
+
+void readerThread(void*) {
+    for (;;) {
+        WaitSema(s_wakeReader);
+        if (!s_run) break;
+        loadWanted();
+        soundMusicUpdate();
+        Lock io(s_io);
+        if (s_musFd < 0 || s_nextLen || !s_musLeft) continue;
+        const int got = (int)read(s_musFd, s_next, s_musLeft < sizeof s_next ? s_musLeft : sizeof s_next);
+        if (got > 0) s_nextLen = (unsigned int)got;
+        else s_musLeft = 0;
+    }
+    s_alive = s_alive - 1;
+    ExitThread();
+}
+
+void startVoice(const Pack& p, int e, int cat, float volume, float pitch, bool loop) {
     for (Voice& v : s_voices) {
         if (v.playing) continue;
-        const signed char* pcm = getPcm(p, e);
-        if (!pcm) return;
+        const signed char* pcm = cachedPcm(p, e);
+        if (!pcm) {
+            for (int i = 0; i < s_wantedN; i++) if (s_wanted[i].pack == &p && s_wanted[i].entry == e) return;
+            if (s_wantedN < 16) s_wanted[s_wantedN++] = { &p, e, cat, volume, pitch, loop };
+            SignalSema(s_wakeReader);
+            return;
+        }
         v.frames = pcm;
         v.count = p.index[e].frames;
         v.pos = 0;
@@ -424,10 +478,22 @@ void soundInit(void) {
     td.stack_size = sizeof stack;
     td.gp_reg = &_gp;
     td.initial_priority = 0x18;
+    s_io = CreateSema(&sema);
+    sema.init_count = 0;
+    s_wakeReader = CreateSema(&sema);
+    static unsigned char readerStack[0x4000] __attribute__((aligned(16)));
+    ee_thread_t rd = td;
+    rd.func = (void*)readerThread;
+    rd.stack = readerStack;
+    rd.stack_size = sizeof readerStack;
+    rd.initial_priority = 0x19;
     s_run = true;
+    s_alive = 2;
     s_diagT0 = sysTimeUs64();
     s_thread = CreateThread(&td);
-    if (s_lock < 0 || s_thread < 0 || StartThread(s_thread, 0) < 0) {
+    const int reader = CreateThread(&rd);
+    if (s_lock < 0 || s_io < 0 || s_wakeReader < 0 || s_thread < 0 || reader < 0 ||
+        StartThread(reader, 0) < 0 || StartThread(s_thread, 0) < 0) {
         s_run = false;
         printf("[PS2S] mixer thread failed -- silent\n");
         return;
@@ -440,8 +506,12 @@ void soundInit(void) {
 void soundShutdown(void) {
     if (!s_ok) return;
     s_run = false;
+    SignalSema(s_wakeReader);
+
+    for (int i = 0; s_alive > 0 && i < 200; i++) DelayThread(10 * 1000);
     audsrv_stop_audio();
-    { Lock lock; musicClose(); for (Voice& v : s_voices) v.playing = false; }
+    musicClose();
+    for (Voice& v : s_voices) v.playing = false;
     s_ok = false;
 }
 
@@ -497,26 +567,31 @@ void uiSound(int sfx) {
     soundPlay(kNames[sfx], 1.0f, pitch);
 }
 
-void soundStopAll(void) { Lock lock; for (Voice& v : s_voices) v.playing = false; }
-void soundStopWorld(void) { Lock lock; for (Voice& v : s_voices) if (v.cat != SND_CAT_UI) v.playing = false; }
+void soundStopAll(void) { Lock lock; s_wantedN = 0; for (Voice& v : s_voices) v.playing = false; }
+void soundStopWorld(void) {
+    Lock lock;
+    int n = 0;
+    for (int i = 0; i < s_wantedN; i++) if (s_wanted[i].cat == SND_CAT_UI) s_wanted[n++] = s_wanted[i];
+    s_wantedN = n;
+    for (Voice& v : s_voices) if (v.cat != SND_CAT_UI) v.playing = false;
+}
 void soundSetVolume(float v) { s_master = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 void soundSetCategoryVolume(int cat, float v) {
     if (cat < 0 || cat >= SND_CAT_COUNT) return;
     s_catVol[cat] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-    if (cat == SND_CAT_MUSIC && s_catVol[cat] <= 0.0f) { Lock lock; musicClose(); }
+    if (cat == SND_CAT_MUSIC && s_catVol[cat] <= 0.0f) musicClose();
 }
 
 void soundMusicUpdate(void) {
     if (!s_ok || (s_music.empty() && s_cdPending < 0) || s_catVol[SND_CAT_MUSIC] <= 0.0f) return;
     if (s_musPlaying && s_cdPlaying < 0 && s_musLast >= 0 && trackDomain(s_musLast) != wantedDomain()) {
-        Lock lock;
         musicClose();
         s_musNextAt = 0;
         return;
     }
     if (s_musPlaying) return;
     if (s_musOpen) {
-        { Lock lock; musicClose(); }
+        musicClose();
         s_cdPlaying = -1;
         armGap();
         return;
@@ -527,7 +602,7 @@ void soundMusicUpdate(void) {
 }
 
 void soundMusicStop(void) {
-    { Lock lock; musicClose(); }
+    musicClose();
     s_cdPending = s_cdPlaying = -1;
     armGap();
 }
@@ -536,7 +611,7 @@ void soundPowerResume(void) {}
 
 void soundPlayRecord(int disc, float x, float y, float z) {
     if (disc < 0 && s_cdPending < 0 && s_cdPlaying < 0 && s_musPlaying) return;
-    { Lock lock; musicClose(); }
+    musicClose();
     s_cdPlaying = -1;
     if (disc >= 0) {
         s_cdX = x; s_cdY = y; s_cdZ = z;

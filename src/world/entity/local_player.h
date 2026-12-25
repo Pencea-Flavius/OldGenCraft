@@ -36,6 +36,9 @@ public:
 
     int   sprintTriggerTime = 0;
     bool  sprintTriggerRegisteredReturn = false;
+    bool  stickLetGo = false;
+
+    void stickFrame(unsigned char lx, unsigned char ly, unsigned char rx, unsigned char ry, float ticks);
     float lastInputYa = 0.0f;
 
     static const int SPRINT_DURATION = 20 * 30;

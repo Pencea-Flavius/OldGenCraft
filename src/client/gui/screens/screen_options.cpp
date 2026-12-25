@@ -81,7 +81,11 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
         { "Input", "Sensitivity",  {0, 0, 0, 0}, 21, 10, true, 0, 10 },
 
+#if defined(PLATFORM_PS2)
+        { 0,       "Dead Zone",     {0, 0, 0, 0}, 11, 6, true, 0, 5 },
+#else
         { 0,       "Dead Zone",     {0, 0, 0, 0}, 11, 4, true, 0, 5 },
+#endif
         { 0,       "Auto Jump",     {"Off", "On", 0, 0}, 2, 1 },
 
         { 0,       "Japanese Layout", {"Off", "On", 0, 0}, 2, 0 },

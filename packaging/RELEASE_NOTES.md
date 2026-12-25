@@ -35,7 +35,7 @@ Each zip has a `README.txt` with the install steps.
 - **Rain, snow and thunderstorms.**
 - **The console interface:** new menus, crafting by category, the tutorial world and 60 achievements.
 - **A new on-screen keyboard** and a player name on PS2, Wii and GameCube.
-- **On Android:** the old Pocket Edition arrows or a crosshair, buttons you can move, inventories as tall as the screen (GUI Size), gamepads, and worlds that stay on the phone if you uninstall the game.
+- **On Android:** the old Pocket Edition arrows or a crosshair, buttons you can move, sliders for the size of the interface (GUI Size makes the inventory as tall as your screen, on any phone shape), gamepads, and worlds that stay on the phone if you uninstall the game.
 - **On the Wii:** point the remote to look around, to press the menus' buttons and to type.
 - **On the 3DS:** the world on the top screen, a map, the hotbar and big inventory screens on the bottom one, and the stylus for everything.
 - **Skin packs and texture packs:** none come with the game, but you can add your own.

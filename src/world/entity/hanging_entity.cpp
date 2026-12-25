@@ -2,6 +2,7 @@
 #include "world/entity/hanging_entity.h"
 #include "world/direction.h"
 #include "world/level/level.h"
+#include "world/level/world.h"
 #include "nbt/compound_tag.h"
 #include "util/mth.h"
 #include "client/gamemode/gamemode.h"
@@ -74,10 +75,19 @@ float HangingEntity::offs(int w) {
     return 0;
 }
 
+bool HangingEntity::wallIsThere() const {
+    const int bx = Mth::floor(x), bz = Mth::floor(z), r = 32;
+    if (!level->hasChunksAt(bx - r, 0, bz - r, bx + r, 0, bz + r)) return false;
+    for (int cz = (bz - 4) >> 4; cz <= (bz + 4) >> 4; cz++)
+        for (int cx = (bx - 4) >> 4; cx <= (bx + 4) >> 4; cx++)
+            if (worldChunkInBounds(cx, cz) && !worldSlot(level->w, cx, cz)->terrainPopulated) return false;
+    return true;
+}
+
 void HangingEntity::tick() {
     if (checkInterval++ == 20 * 5 && !level->isClientSide) {
         checkInterval = 0;
-        if (!removed && !survives()) {
+        if (!removed && wallIsThere() && !survives()) {
             remove();
             dropItem();
         }

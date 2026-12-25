@@ -322,6 +322,8 @@ int texPages(int psm, int tbw, int h) {
 int s_lumAlpha = 0;
 bool s_glintTint = false;
 int lumMode() {
+    if (s_blend && s_blendSrc == Renderer::BLEND_FIX && (s_fixSrc & 0xFFFFFF) == 0 &&
+        s_blendDst == Renderer::BLEND_ONE_MINUS_OTHER_COLOUR) return 3;
     if (!s_blend || s_blendSrc != Renderer::BLEND_OTHER_COLOUR || s_blendDst != Renderer::BLEND_FIX) return 0;
     if ((s_fixDst & 0xFFFFFF) == 0xFFFFFF) return 1;
     if ((s_fixDst & 0xFFFFFF) == 0) return 2;
@@ -375,7 +377,8 @@ void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
             for (int x = 0; x < p.w; x++) {
                 const unsigned int c = in[x];
                 const unsigned int l = ((c & 255) + ((c >> 8) & 255) + ((c >> 16) & 255)) / 3;
-                if (t->lumAlpha == 2)
+                if (t->lumAlpha == 3) d[x] = (c & 0xFFFFFFu) | (l * 128 / 255) << 24;
+                else if (t->lumAlpha == 2)
                     d[x] = (c & 0xFFFFFFu) | ((c >> 24) < 128 ? 128u : l * 128 / 255) << 24;
                 else
                     d[x] = (c & 0xFFFFFFu) | (l * 80 / 255) << 24;
@@ -675,6 +678,7 @@ u64 alphaReg() {
         if (s_blendSrc == Renderer::BLEND_SRC_ALPHA) return GS_SET_ALPHA(0, 2, 0, 1, 0);
     }
     if (srcFix && dstFix && fs == 0xFFFFFF && fd == 0) return GS_SET_ALPHA(0, 2, 2, 2, 0x80);
+    if (s_lumAlpha == 3) return GS_SET_ALPHA(2, 1, 0, 1, 0);
     if (s_lumAlpha == 2) return GS_SET_ALPHA(1, 2, 0, 2, 0);
     if (s_lumAlpha) return GS_SET_ALPHA(1, 2, 0, 1, 0);
     return GS_SET_ALPHA(0, 1, 0, 1, 0);

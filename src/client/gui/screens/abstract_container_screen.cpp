@@ -367,7 +367,7 @@ void LceContainerScreen::stowCarried() {
 #endif
 
 void LceContainerScreen::pointerTick() {
-    InputPad pad; inputPeek(&pad);
+    InputPad pad; inputSticks(&pad);
     float ix = stickAxis(((int)pad.lx - 128) / 128.0f);
     float iy = -stickAxis(((int)pad.ly - 128) / 128.0f);
     bool stickInput = false;

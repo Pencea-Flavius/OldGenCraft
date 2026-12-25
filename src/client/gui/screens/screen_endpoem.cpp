@@ -3,6 +3,9 @@
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/end_poem_text.h"
+#if defined(PLATFORM_ANDROID)
+#include "platform/android/android.h"
+#endif
 #if defined(PLATFORM_3DS)
 #include "client/gui/screens/abstract_container_screen.h"
 #include "render/c3d/ctr_screens.h"
@@ -47,6 +50,11 @@ bool s_speedup = false;
 Texture s_bg, s_vignette;
 bool s_haveBg = false, s_haveVignette = false;
 
+#if defined(PLATFORM_PS2)
+const int VIGNETTE_FMT = TEX_FMT_8888;
+#else
+const int VIGNETTE_FMT = TEX_FMT_5650;
+#endif
 const float LINE_H = 12.0f;
 const float WRAP_W = 274.0f;
 const float SCROLL_PER_TICK = 0.5f;
@@ -117,13 +125,30 @@ void drawRuns(float x, float y, const LceTextLine& line, unsigned int* col) {
     }
 }
 
+void spare(int* x, int* y) {
+#if defined(PLATFORM_3DS)
+    *x = *y = 0;
+#elif defined(PLATFORM_ANDROID)
+
+    int w, h;
+    androidScreen(&w, &h);
+    *x = (int)ceilf(fmaxf(0.0f, (w / glesUiScale() - LCE_SCREEN_W) / 2));
+    *y = (int)ceilf(fmaxf(0.0f, (h / glesUiScale() - LCE_SCREEN_H) / 2));
+#else
+    g_renderer.UiSpare(x, y);
+#endif
+}
+
 struct EndPoemScreen : Screen {
     void renderBackground(MenuState&) {
         g_renderer.StateSetDepthTestEnable(false);
-        drawRect(0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, 0xFF000000u);
+        int sx, sy;
+        spare(&sx, &sy);
+        const float x0 = (float)-sx, y0 = (float)-sy, w = LCE_SCREEN_W + 2 * sx, h = LCE_SCREEN_H + 2 * sy;
+        drawRect(x0, y0, w, h, 0xFF000000u);
         if (s_haveBg) {
             textureBind(&s_bg);
-            spriteDrawTiled(&s_bg, 0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, 80.0f, 0xFFFFFFFFu,
+            spriteDrawTiled(&s_bg, x0, y0, w, h, 80.0f, 0xFFFFFFFFu,
                             floorf(nowSeconds() * 1000.0f / 280.0f));
         }
 
@@ -131,7 +156,7 @@ struct EndPoemScreen : Screen {
             g_renderer.StateSetBlendEnable(true);
             g_renderer.StateSetBlendFunc(Renderer::BLEND_FIX, Renderer::BLEND_ONE_MINUS_OTHER_COLOUR);
             textureBind(&s_vignette);
-            spriteDraw(&s_vignette, 0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, 0.0f, 0.0f,
+            spriteDraw(&s_vignette, x0, y0, w, h, 0.0f, 0.0f,
                        (float)s_vignette.realW, (float)s_vignette.realH, 0xFFFFFFFFu);
             g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
         }
@@ -145,7 +170,9 @@ struct EndPoemScreen : Screen {
         s_scroll += dt * 20.0f * SCROLL_PER_TICK * (s_speedup ? SPEEDUP : 1.0f);
         if (s_scroll < 0) s_scroll = 0;
 
-        if (s_scroll > s_lineCount * LINE_H + 2 * LCE_SCREEN_H + 24) {
+        int sx, sy;
+        spare(&sx, &sy);
+        if (s_scroll > s_lineCount * LINE_H + 2 * LCE_SCREEN_H + sy + 24) {
             closePoem();
             g_renderer.StateSetDepthTestEnable(true);
             return;
@@ -153,7 +180,7 @@ struct EndPoemScreen : Screen {
 
         const float H = LCE_SCREEN_H;
 
-        float top = floorf(H - s_scroll);
+        float top = floorf(H + sy - s_scroll);
         const float lastY = top + (s_lineCount - 1) * LINE_H;
         if (lastY < H / 2 - 6) top += (H / 2 - 6) - lastY;
 
@@ -172,7 +199,7 @@ struct EndPoemScreen : Screen {
         unsigned int col = kMarkCol[M_C3];
         for (int i = 0; i < s_lineCount; i++) {
             const float y = top + i * LINE_H;
-            if (y + LINE_H < 0 || y >= H) {
+            if (y + LINE_H < -sy || y >= H + sy) {
 
                 for (int k = 0; k < s_lines[i].n; k++) {
                     const unsigned char c = (unsigned char)s_lines[i].p[k];
@@ -226,6 +253,6 @@ void guiOpenEndPoem() {
     s_speedup = false;
 
     s_haveBg = loadTex(&s_bg, "data/images/gui/end_poem_background.png", TEX_FMT_5650);
-    s_haveVignette = loadTex(&s_vignette, "data/images/misc/vignette.png", TEX_FMT_5650);
+    s_haveVignette = loadTex(&s_vignette, "data/images/misc/vignette.png", VIGNETTE_FMT);
     g_endPoemOpen = true;
 }

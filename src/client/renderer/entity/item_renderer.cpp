@@ -147,7 +147,19 @@ void ItemRenderer::render(Entity* entity, float x, float y, float z, float , flo
             ItemModelRenderer::drawMesh(q, 6, 0xFFFFFFFFu, tex, true);
             if (egg) ItemModelRenderer::drawMesh(q2, 6, 0xFFFFFFFFu, tex, true);
 
+#if defined(PLATFORM_PS2)
+            extern void ps2AlphaMask(int mode);
+            if (foil) {
+                ps2AlphaMask(1);
+                ItemModelRenderer::drawMesh(q, 6, 0xFFFFFFFFu, tex, true);
+                if (egg) { ps2AlphaMask(4); ItemModelRenderer::drawMesh(q2, 6, 0xFFFFFFFFu, tex, true); }
+                ps2AlphaMask(2);
+            }
+#endif
             if (foil) glintDraw3D((const ChunkVertex*)g_renderer.FrameCopy(q, 6 * sizeof(ChunkVertex)), 6, 0.5f, 0.25f);
+#if defined(PLATFORM_PS2)
+            if (foil) ps2AlphaMask(0);
+#endif
             g_renderer.MatrixPop();
         }
         g_renderer.MatrixPop();

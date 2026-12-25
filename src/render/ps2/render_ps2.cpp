@@ -693,8 +693,8 @@ void applyState(GsTex* tex, bool through) {
     sendIfChanged(GS_REG_TEST, &s_sent.test,
                   GS_SET_TEST(s_alphaTest && s_alphaMask != 1 ? 1 : 0, kAtst[s_alphaFunc & 7], s_to128[ref], 0,
                               s_alphaMask == 2 ? 1 : 0, 1, 1, zt));
-    sendIfChanged(GS_REG_ZBUF, &s_sent.zbuf, zbufReg(s_depthTest && s_depthWrite));
-    sendIfChanged(GS_REG_FRAME, &s_sent.frame, frameReg(s_alphaMask == 1 ? 0x7FFFFFFFu : s_alphaMask == 3 ? 0xFFFFFF00u : 0));
+    sendIfChanged(GS_REG_ZBUF, &s_sent.zbuf, zbufReg(s_depthTest && s_depthWrite && s_alphaMask != 1 && s_alphaMask != 4));
+    sendIfChanged(GS_REG_FRAME, &s_sent.frame, frameReg((s_alphaMask == 1 || s_alphaMask == 4) ? 0x7FFFFFFFu : s_alphaMask == 3 ? 0xFFFFFF00u : 0));
     sendIfChanged(GS_REG_SCISSOR, &s_sent.scissor, scissorReg());
     if (s_blend) sendIfChanged(GS_REG_ALPHA, &s_sent.alpha, alphaReg());
     if (s_fog && !through)
@@ -702,7 +702,7 @@ void applyState(GsTex* tex, bool through) {
     sendIfChanged(GS_REG_DTHE, &s_sent.dthe, GS_SET_DTHE(0));
     if (tex) {
 
-        const bool decal = s_lumAlpha || s_alphaMask == 1 || s_texFunc == Renderer::TEXFUNC_REPLACE;
+        const bool decal = s_lumAlpha || s_alphaMask == 1 || s_alphaMask == 4 || s_texFunc == Renderer::TEXFUNC_REPLACE;
         const int tcc = (s_lumAlpha || s_texAlpha) ? 1 : 0;
         const bool clut = tex->psm == GS_PSM_8 || tex->psm == GS_PSM_4;
         sendIfChanged(GS_REG_TEX0, &s_sent.tex0,

@@ -421,12 +421,16 @@ void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
 
     unsigned int skinCol = brCol;
     const bool darkHurt = darkSkinHurt && (mob->hurtTime > 0 || mob->deathTime > 0);
+#if defined(PLATFORM_PS2)
+
+#else
     if (darkHurt) {
         const unsigned int br = lightCol & 0xFFu;
         g_renderer.StateSetTextureEnvColour(brCol & 0x00FFFFFFu);
         g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_BLEND, true);
         skinCol = 0xFF000000u | ((br * 102u) / 255u);
     }
+#endif
     g_renderer.StateSetColour(skinCol);
     stamp(PMR_SETUP);
 
@@ -494,7 +498,13 @@ void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
 
     stamp(PMR_HELD);
 
-    if (overlayWhite > 0.01f) {
+#if defined(PLATFORM_PS2)
+    extern void ps2AlphaMask(int mode);
+    const bool redPass = darkHurt && !mob->invisible;
+#else
+    const bool redPass = false;
+#endif
+    if (overlayWhite > 0.01f || redPass) {
         unsigned int wa = (unsigned int)(overlayWhite * 255.0f); if (wa > 255) wa = 255;
         const unsigned int WHITE = (wa << 24) | 0x00FFFFFFu;
 
@@ -505,6 +515,13 @@ void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
         g_renderer.StateSetFaceCull(true);
         g_renderer.StateSetFrontFaceCCW(true);
         g_renderer.StateSetColour(WHITE);
+#if defined(PLATFORM_PS2)
+        if (redPass) {
+            ps2AlphaMask(3);
+            g_renderer.StateSetBlendFunc(Renderer::BLEND_FIX, Renderer::BLEND_FIX, 0xFFFFFFFF, 0xFFFFFFFF);
+            g_renderer.StateSetColour((((lightCol & 0xFFu) * 204u) / 255u) << 24);
+        } else g_renderer.StateSetTextureEnable(false);
+#endif
         for (int i = 0; i < count; i++) {
             g_renderer.MatrixPush();
             MOB_BABY_XFORM(i);
@@ -521,6 +538,10 @@ void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
             }
             g_renderer.MatrixPop();
         }
+#if defined(PLATFORM_PS2)
+        ps2AlphaMask(0);
+        g_renderer.StateSetTextureEnable(true);
+#endif
         g_renderer.StateSetFaceCull(false);
         g_renderer.StateSetDepthWrite(true);
         g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);

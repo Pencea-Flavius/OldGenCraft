@@ -208,7 +208,9 @@ void glintDrawModel(const void* verts, int n, float time) {
         m.m[0] = c * k;  m.m[1] = s * k;  m.m[2] = 0; m.m[3] = 0;
         m.m[4] = -s * k; m.m[5] = c * k;  m.m[6] = 0; m.m[7] = 0;
         m.m[8] = 0;      m.m[9] = 0;      m.m[10] = 0; m.m[11] = 0;
-        m.m[12] = -s * uo * k; m.m[13] = c * uo * k; m.m[14] = 1; m.m[15] = 1;
+        const float mu = -s * uo * k, mv = c * uo * k;
+        m.m[12] = mu - floorf(mu); m.m[13] = mv - floorf(mv);
+        m.m[14] = 1; m.m[15] = 1;
         g_renderer.StateSetTextureMatrix(m.m);
         g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n, verts, MOB_FMT);
     }

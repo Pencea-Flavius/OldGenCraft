@@ -87,6 +87,7 @@ void panoramaSetLoaded(bool want) {
 }
 
 void panoramaLoadAll(void) {
+    s_failed = false;
     for (int i = 0; i < TILES && !s_loaded && !s_failed; i++) panoramaSetLoaded(true);
 }
 

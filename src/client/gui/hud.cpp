@@ -1310,6 +1310,11 @@ void hotbarDraw(MenuState& s) {
             const float bx = floorf(240.0f - 169.0f * bk * 0.5f);
 
             const float by = pocket ? floorf(HUD_Y0 + 12.0f - (HUD_POCKET_BOSS_SHIFT - g_hudBossShift)) : 12.0f;
+            {
+                int sx, sy;
+                g_renderer.UiSpare(&sx, &sy);
+                g_renderer.UiShift(0, sy > 16 ? -(sy - 16) : 0);
+            }
             const unsigned int ba = 255u;
             const unsigned int btint = (ba << 24) | 0x00FFFFFFu;
             if (s_bossTex > 0) {
@@ -1332,6 +1337,7 @@ void hotbarDraw(MenuState& s) {
                     fontDrawTextShadow(&s.font, tx, by - 10.0f, label, btint, 1.0f);
                 }
             }
+            uiBottom.apply();
         }
     }
 

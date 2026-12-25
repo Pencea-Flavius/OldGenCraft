@@ -25,9 +25,16 @@ void drawGeneratingScreen(MenuState& s, int percent, const char* status, const c
     g_renderer.SetupOrtho2D();
     g_renderer.StateSetDepthTestEnable(false);
 
+#if defined(PLATFORM_PSP)
     extern int g_lowMemPsp;
-    if (!g_lowMemPsp) panoramaLoadAllIfWanted();
-    if (!panoramaRender() && s.haveBg) drawDirtBackground(s);
+    if (!g_lowMemPsp)
+#endif
+    { panoramaSetLoaded(true); panoramaLoadAllIfWanted(); }
+    if (!panoramaRender()) {
+        g_renderer.UiFill(true);
+        lceFill(0.0f, 0.0f, 480.0f, 272.0f, 0xFF000000u);
+        g_renderer.UiFill(false);
+    }
     lceLogo();
 #if defined(PLATFORM_3DS)
     ctrMenuBottom(s);

@@ -694,7 +694,7 @@ void applyState(GsTex* tex, bool through) {
                   GS_SET_TEST(s_alphaTest && s_alphaMask != 1 ? 1 : 0, kAtst[s_alphaFunc & 7], s_to128[ref], 0,
                               s_alphaMask == 2 ? 1 : 0, 1, 1, zt));
     sendIfChanged(GS_REG_ZBUF, &s_sent.zbuf, zbufReg(s_depthTest && s_depthWrite));
-    sendIfChanged(GS_REG_FRAME, &s_sent.frame, frameReg(s_alphaMask == 1 ? 0x7FFFFFFFu : 0));
+    sendIfChanged(GS_REG_FRAME, &s_sent.frame, frameReg(s_alphaMask == 1 ? 0x7FFFFFFFu : s_alphaMask == 3 ? 0xFFFFFF00u : 0));
     sendIfChanged(GS_REG_SCISSOR, &s_sent.scissor, scissorReg());
     if (s_blend) sendIfChanged(GS_REG_ALPHA, &s_sent.alpha, alphaReg());
     if (s_fog && !through)
@@ -706,7 +706,7 @@ void applyState(GsTex* tex, bool through) {
         const int tcc = (s_lumAlpha || s_texAlpha) ? 1 : 0;
         const bool clut = tex->psm == GS_PSM_8 || tex->psm == GS_PSM_4;
         sendIfChanged(GS_REG_TEX0, &s_sent.tex0,
-                      GS_SET_TEX0(tex->tbp, tex->tbw, tex->psm, tex->tw, tex->th, tcc, decal ? 1 : 0,
+                      GS_SET_TEX0(tex->tbp, tex->tbw, tex->psm, tex->tw, tex->th, tcc, s_alphaMask == 3 ? 3 : decal ? 1 : 0,
                                   clut ? tex->cbp : 0, 0, 0, 0, clut ? 1 : 0));
         const int f = s_linear ? 1 : 0;
         if (tex->mipN && s_tex.levels > 0) {
@@ -1484,7 +1484,7 @@ bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer
     s_dm.tex = tex != 0;
     s_dm.through = false;
     s_dm.fog = s_fog;
-    s_dm.decal = s_texFunc == Renderer::TEXFUNC_REPLACE;
+    s_dm.decal = s_texFunc == Renderer::TEXFUNC_REPLACE || s_alphaMask == 3;
     s_dm.texAlpha = s_texAlpha;
     s_dm.sScale = tex ? (float)s_tex.w / (float)(1 << tex->tw) : 1;
     s_dm.tScale = tex ? (float)s_tex.h / (float)(1 << tex->th) : 1;
@@ -1889,7 +1889,7 @@ bool vuDrawGen(Renderer::ePrimitiveType prim, int count, const void* data, Rende
     s_dm.tex = tex != 0;
     s_dm.through = false;
     s_dm.fog = s_fog;
-    s_dm.decal = s_texFunc == Renderer::TEXFUNC_REPLACE;
+    s_dm.decal = s_texFunc == Renderer::TEXFUNC_REPLACE || s_alphaMask == 3;
     s_dm.texAlpha = s_texAlpha;
     s_dm.sScale = tex ? (float)s_tex.w / (float)(1 << tex->tw) : 1;
     s_dm.tScale = tex ? (float)s_tex.h / (float)(1 << tex->th) : 1;
@@ -2052,7 +2052,7 @@ void drawImpl(Renderer::ePrimitiveType prim, int count, const void* data, Render
     if (tex) s_diag.texDraws++;
     s_dm.through = through;
     s_dm.fog = s_fog && !through;
-    s_dm.decal = s_texFunc == Renderer::TEXFUNC_REPLACE;
+    s_dm.decal = s_texFunc == Renderer::TEXFUNC_REPLACE || s_alphaMask == 3;
     s_dm.texAlpha = s_texAlpha;
 
     s_dm.sScale = tex ? (float)s_tex.w / (float)(1 << tex->tw) : 1;

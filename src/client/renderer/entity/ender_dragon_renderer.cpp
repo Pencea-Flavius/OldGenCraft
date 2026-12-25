@@ -248,6 +248,23 @@ void deathRays(EnderDragon* mob, float a) {
         g_renderer.MatrixRotateZ((random.nextFloat() * 360 + tt * 90) * RAD);
         const float dist = random.nextFloat() * 20 + 5 + overDrive * 10;
         const float w = random.nextFloat() * 2 + 1 + overDrive * 2;
+#if defined(PLATFORM_PS2)
+
+        const int CUTS = 8;
+        ColVertex* f = (ColVertex*)g_renderer.FrameAlloc(3 * 2 * (CUTS + 1) * sizeof(ColVertex));
+        if (!f) break;
+        const float ends[4][2] = { { -0.866f * w, -0.5f * w }, { 0.866f * w, -0.5f * w }, { 0, w }, { -0.866f * w, -0.5f * w } };
+        for (int side = 0; side < 3; side++) {
+            ColVertex* v = f + side * 2 * (CUTS + 1);
+            for (int c = 0; c <= CUTS; c++) {
+                const float k = (float)c / CUTS, fade = 1 - k;
+                const unsigned int col = ((unsigned int)((centre >> 24) * fade) << 24) | 0xFF00FF | ((unsigned int)(255 * fade) << 8);
+                v[c * 2]     = { col, ends[side + 1][0] * k, dist * k, ends[side + 1][1] * k };
+                v[c * 2 + 1] = { col, ends[side][0] * k, dist * k, ends[side][1] * k };
+            }
+            g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_STRIP, 2 * (CUTS + 1), v, Renderer::VERTEX_TYPE_PC);
+        }
+#else
         ColVertex* f = (ColVertex*)g_renderer.FrameAlloc(5 * sizeof(ColVertex));
         if (!f) break;
         f[0] = { centre, 0, 0, 0 };
@@ -256,6 +273,7 @@ void deathRays(EnderDragon* mob, float a) {
         f[3] = { rim, 0, dist, 1 * w };
         f[4] = { rim, -0.866f * w, dist, -0.5f * w };
         g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_FAN, 5, f, Renderer::VERTEX_TYPE_PC);
+#endif
     }
     g_renderer.MatrixPop();
     g_renderer.StateSetDepthWrite(true);
@@ -294,8 +312,9 @@ void healingBeam(EnderDragon* mob, EnderCrystal* crystal, float x, float y, floa
     textureBind(&s_beam);
     g_renderer.StateSetTextureWrap(false);
     g_renderer.StateSetColour(0xFFFFFFFFu);
-    const float v0 = 0 - (mob->tickCount + a) * 0.005f;
-    const float v1 = dd / 32.0f - (mob->tickCount + a) * 0.005f;
+
+    const float v0 = 0 - (mob->tickCount % 200 + a) * 0.005f;
+    const float v1 = dd / 32.0f + v0;
     const int steps = 8;
     UvVertex* s = (UvVertex*)g_renderer.FrameAlloc((steps + 1) * 2 * sizeof(UvVertex));
     if (s) {
@@ -317,8 +336,28 @@ void healingBeam(EnderDragon* mob, EnderCrystal* crystal, float x, float y, floa
 
 EnderDragonRenderer::EnderDragonRenderer() { shadowRadius = 0.5f; shadowStrength = 1.0f; }
 
+#if defined(PLATFORM_PS2)
+
+static int s_dissolved = 0;
+static void dissolveSkin(int deathTime) {
+    if (deathTime < s_dissolved) { textureFree(&s_ender); s_enderState = 0; s_dissolved = 0; return; }
+    if (deathTime == s_dissolved ||
+        !load(&s_shuffle, &s_shuffleState, "data/images/mob/enderdragon/shuffle.png", TEX_FMT_8888)) return;
+    s_dissolved = deathTime;
+    const unsigned int gone = (unsigned int)(deathTime / 200.0f * 255);
+    unsigned short* skin = (unsigned short*)s_ender.data;
+    const unsigned int* mask = (const unsigned int*)s_shuffle.data;
+    const int n = s_ender.texW * s_ender.texH;
+    for (int i = 0; i < n; i++) if ((mask[i] >> 24) <= gone) skin[i] &= 0x7FFF;
+    dcacheFlush(skin, n * 2);
+}
+#endif
+
 void EnderDragonRenderer::render(Entity* e, float x, float y, float z, float, float a) {
     EnderDragon* mob = (EnderDragon*)e;
+#if defined(PLATFORM_PS2)
+    if (s_enderState > 0) dissolveSkin(mob->dragonDeathTime);
+#endif
     if (!load(&s_ender, &s_enderState, "data/images/mob/enderdragon/ender.png", TEX_FMT_5551)) return;
     build();
 
@@ -356,6 +395,7 @@ void EnderDragonRenderer::render(Entity* e, float x, float y, float z, float, fl
     g_renderer.StateSetAlphaTestEnable(true);
 
     bool equal = false;
+#if !defined(PLATFORM_PS2)
     if (mob->dragonDeathTime > 0 &&
         load(&s_shuffle, &s_shuffleState, "data/images/mob/enderdragon/shuffle.png", TEX_FMT_8888)) {
         const float tt = mob->dragonDeathTime / 200.0f;
@@ -367,6 +407,7 @@ void EnderDragonRenderer::render(Entity* e, float x, float y, float z, float, fl
         g_renderer.StateSetDepthFunc(Renderer::CMP_EQUAL);
         equal = true;
     }
+#endif
     textureBind(&s_ender);
     s_flat = false; s_col = col;
     modelRender(mob, a);
@@ -423,6 +464,9 @@ void EnderDragonRenderer::render(Entity* e, float x, float y, float z, float, fl
 
 void enderDragonRendererFree() {
     textureFree(&s_ender);   s_enderState = 0;
+#if defined(PLATFORM_PS2)
+    s_dissolved = 0;
+#endif
     textureFree(&s_eyes);    s_eyesState = 0;
     textureFree(&s_shuffle); s_shuffleState = 0;
     textureFree(&s_beam);    s_beamState = 0;

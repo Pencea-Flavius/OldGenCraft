@@ -251,7 +251,7 @@ static float drawFaultCounters(MenuState& s, float ty) {
     extern unsigned int g_deferStalls;
     static FaultAge aDefer;
     if (faultFresh(aDefer, g_deferStalls)) {
-        std::snprintf(buf, sizeof(buf), "GU-DEFER STALL %u", g_deferStalls);
+        std::snprintf(buf, sizeof(buf), "GU-DEFER LOST %u", g_deferStalls);
         fontDrawTextShadow(&s.font, 10, ty, buf, 0xFF50FFFFu, 1.0f);
         ty += 12.0f;
     }

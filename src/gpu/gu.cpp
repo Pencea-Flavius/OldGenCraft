@@ -37,29 +37,25 @@ unsigned int g_callCanaryBroken = 0;
 static void* g_callListUncached = 0;
 
 void chunkMeshFree(void* p);
-#define GU_DEFER_MAX 1024
-static void* g_deferBuf[2][GU_DEFER_MAX];
-static int   g_deferN[2] = { 0, 0 };
-static int   g_deferCur  = 0;
-unsigned int g_deferStalls = 0;
+#ifndef GU_DEFER_FIRST
+#define GU_DEFER_FIRST 1024
+#endif
+static void** g_deferBuf[2] = { 0, 0 };
+static int    g_deferN[2] = { 0, 0 }, g_deferCap[2] = { 0, 0 };
+static int    g_deferCur  = 0;
+unsigned int  g_deferStalls = 0;
 
 void guDeferFree(void* p) {
     if (!p) return;
-    if (g_deferN[g_deferCur] < GU_DEFER_MAX) {
-        g_deferBuf[g_deferCur][g_deferN[g_deferCur]++] = p;
-        return;
+    const int c = g_deferCur;
+    if (g_deferN[c] == g_deferCap[c]) {
+        const int cap = g_deferCap[c] ? g_deferCap[c] * 2 : GU_DEFER_FIRST;
+        void** b = (void**)realloc(g_deferBuf[c], cap * sizeof(void*));
+        if (!b) { g_deferStalls++; return; }
+        g_deferBuf[c] = b;
+        g_deferCap[c] = cap;
     }
-
-    const int other = g_deferCur ^ 1;
-    if (g_deferN[other] < GU_DEFER_MAX) {
-        g_deferBuf[other][g_deferN[other]++] = p;
-        g_deferStalls++;
-        return;
-    }
-
-    sceGuSync(0, 0);
-    free(p);
-    g_deferStalls++;
+    g_deferBuf[c][g_deferN[c]++] = p;
 }
 
 static void guFlushDeferredFrees(void) {

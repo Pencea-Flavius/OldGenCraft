@@ -27,17 +27,14 @@ for p; do
          game=$top/MCOLDGEN; mkdir -p "$game"
          cp build/ps2/mcps2.elf "$game/"; out=PS2 ;;
     wii) need build/wii/mcwii.dol "run make -f Makefile.wii"
-         need data/images/terrain.png "run tools/get_minecraft_files.pyw"
-         need data-wii/sound/sounds.bin "unpack the Wii and GameCube sound packs"
          game=$top/apps/mcwii; mkdir -p "$game"
          cp build/wii/mcwii.dol "$game/boot.dol"
          cp packaging/wii/icon.png "$game/"
          sed "s/@VERSION@/$VERSION/" packaging/wii/meta.xml > "$game/meta.xml"; out=Wii-WIP ;;
     gc)  need build/gc/mcgc.dol "run make -f Makefile.gc"
-         need data/images/terrain.png "run tools/get_minecraft_files.pyw"
-         need data-gc/sound/sounds.bin "unpack the Wii and GameCube sound packs"
-         mkdir -p "$top"; game=
-         python3 tools/mkdisc_gc.py "$top/Minecraft-Old-Gen-Edition.iso"; out=GameCube-WIP ;;
+         game=$top; mkdir -p "$game/disc"
+         cp build/gc/mcgc.dol "$game/disc/"; cp tools/mkdisc_gc.py "$game/"
+         python3 tools/mkdisc_gc.py --apploader "$game/disc/apploader.bin"; out=GameCube-WIP ;;
     3ds) need build/3ds/mcoldgen.3dsx "run make -f Makefile.3ds"
          game=$top/3ds/mcoldgen; mkdir -p "$game"
          cp build/3ds/mcoldgen.3dsx "$game/"; out=3DS-WIP ;;
@@ -50,9 +47,8 @@ for p; do
     esac
     if [ -n "$game" ]; then
         cp -r data "$game/data"
-        [ $p != wii ] || cp -r data-wii/. "$game/data/"
         rm -rf "$game/data/sound/extra"
-        [ $p = wii ] || cp tools/get_minecraft_files.pyw "$top/"
+        cp tools/get_minecraft_files.pyw "$top/"
     fi
     if [ "$p" = 3ds ]; then
         if command -v "${MAKEROM:-makerom}" >/dev/null; then
@@ -65,7 +61,7 @@ for p; do
     fi
     {
         cat "packaging/readme/$p.txt"
-        [ -z "$game" ] || cat packaging/readme/folder.txt
+        if [ $p = gc ]; then echo; else cat packaging/readme/folder.txt; fi
         [ -e data/images/terrain.png ] || cat packaging/readme/files.txt
         cat packaging/readme/common.txt
         printf '\nVersion %s, built %s' "$VERSION" "$(date -u +%Y-%m-%d)"

@@ -153,14 +153,18 @@ account or a password; it only checks that Minecraft is installed on your comput
 
 1. Install **Minecraft: Java Edition** from its launcher and start it once. Any version will do, and
    Prism Launcher works too.
-2. Get this repository: **Code > Download ZIP**, then unpack it.
-3. Open **`tools/get_minecraft_files.pyw`**.
-   - **Windows:** install [Python](https://www.python.org/downloads/), put `ffmpeg.exe` from
-     [ffmpeg](https://ffmpeg.org/download.html) next to the program, then double-click it.
+2. Unpack the game (or this repository: **Code > Download ZIP**).
+3. Open the program:
+   - **Windows:** `get_minecraft_files.exe`, on the download page of every version after v2.0.0. Put it
+     in the game's folder and double-click it; there is nothing else to install. Windows may warn that
+     it does not know the program: **More info > Run anyway**.
    - **Linux:** install `python3`, `tkinter` and `ffmpeg` from your distribution, then run
-     `python3 tools/get_minecraft_files.pyw`.
+     `python3 get_minecraft_files.pyw` (in this repository it is in `tools/`; that one works on Windows
+     too, with [Python](https://www.python.org/downloads/) and [ffmpeg](https://ffmpeg.org/download.html)).
 4. It finds Minecraft and the `data` folder by itself; if it does not, choose them with **Browse...**.
-   Press **Get textures, sounds and music**. It downloads about 105 MB and takes a minute or more.
+   Choose what you play on, then press **Get textures, sounds and music**. It downloads about 105 MB and
+   takes a minute or more. The Wii and the GameCube have sound formats of their own, so a `data` folder
+   made for them is only for them.
 5. Copy the whole `data` folder to where your game is:
 
 | Platform | Where `data` goes |
@@ -170,7 +174,11 @@ account or a password; it only checks that Minecraft is installed on your comput
 | **Android** | `games/com.mcoldgen/` on the phone's storage |
 | **PC (Linux)** | Next to the game |
 | **Nintendo 3DS** | `3ds/mcoldgen/` on the SD card, for the `.cia` as well |
-| **Wii, GameCube** 🚧 | Not ready yet: these two have a sound format of their own. Use v2.0.0 |
+| **Wii** 🚧 | `apps/mcwii/` on the SD card, next to `boot.dol` |
+| **GameCube** 🚧 | Nowhere: the program makes `Minecraft-Old-Gen-Edition.iso`, which has everything in it |
+
+If you build the GameCube version yourself, choose GameCube in the program and then run
+`python3 tools/mkdisc_gc.py`: the disc is `build/gc/mcgc.iso`.
 
 Without these files the game opens on a screen that says they are missing. If you already have a `data`
 folder there, your `saves` are next to it and are not touched.
@@ -276,10 +284,6 @@ Android really does need three NDKs: the oldest phones, the 32-bit ones and the 
 stopped being supported at a different time. The Makefile looks for them in `~/Android/Sdk/ndk`.
 The first build also makes a signing key, `~/Android/mcoldgen.keystore`. Keep it, or your next
 build will not install over this one.
-
-The Wii and GameCube use sound packs of their own, too big for this repository. To package
-those two, unpack [`Sound-Packs-Wii-GameCube.zip`](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/sound-packs)
-into the root of the repository.
 
 <details>
 <summary><b>How a whole world fits in 32 MB</b></summary>

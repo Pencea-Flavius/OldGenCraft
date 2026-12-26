@@ -38,7 +38,11 @@ public:
                   "They come from your own copy of Minecraft: Java Edition.") + 7.0f;
         static const char* const kSteps[] = {
             "Install Minecraft: Java Edition on a computer. Any version will do.",
+#if defined(PLATFORM_WII)
+            "On that computer, open get_minecraft_files, choose Wii and press the button.",
+#else
             "On that computer, open get_minecraft_files and press its button.",
+#endif
 #if defined(PLATFORM_ANDROID)
             "Copy the data folder to this folder on the phone, then start the game again:",
 #elif defined(PLATFORM_PC)
@@ -73,7 +77,7 @@ private:
 }
 
 bool minecraftFilesMissing() {
-#if defined(PLATFORM_WII) || defined(PLATFORM_GC)
+#if defined(PLATFORM_GC)
     return false;
 #else
     FILE* f = fopen(assetPath("data/images/terrain.png"), "rb");

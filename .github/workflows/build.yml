@@ -39,12 +39,6 @@ jobs:
       - name: Build
         run: packaging/build.sh "$P"
 
-      - name: Get the Wii and GameCube sound packs
-        if: matrix.platform == 'wii' || matrix.platform == 'gc'
-        run: |
-          curl -fsSLo sounds.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/sound-packs/Sound-Packs-Wii-GameCube.zip"
-          unzip -q sounds.zip && rm sounds.zip
-
       - name: Get makerom, which makes the installable .cia
         if: matrix.platform == '3ds'
         run: |
@@ -55,11 +49,6 @@ jobs:
 
       - name: Package
         run: |
-          case "$P" in wii|gc)
-            if [ ! -e data/images/terrain.png ]; then
-              echo "::warning::$P is built but not packaged: its package needs Minecraft's files."; exit 0
-            fi ;;
-          esac
           case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
           packaging/package.sh "$v" "$P"
 
@@ -129,9 +118,33 @@ jobs:
           path: dist/*.apk
           compression-level: 0
 
+  windows-tool:
+    name: get_minecraft_files.exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: |
+          pip install pyinstaller==6.16.0 imageio-ffmpeg==0.6.0
+          pyinstaller --onefile --windowed --name get_minecraft_files --paths tools --hidden-import mkdisc_gc --collect-all imageio_ffmpeg tools/get_minecraft_files.pyw
+      - name: Try it as a player would
+        run: python packaging/try_exe.py dist/get_minecraft_files.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-tool
+          path: dist/get_minecraft_files.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-tool-pictures
+          path: try-*.png
+
   latest:
     name: Latest build
-    needs: [ build, android ]
+    needs: [ build, android, windows-tool ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -153,11 +166,12 @@ jobs:
             dist/*.zip
             dist/*.cia
             dist/*.apk
+            dist/*.exe
           body: Built from the newest commit. For everyday play use the [latest release](https://github.com/${{ github.repository }}/releases/latest).
 
   release:
     name: Release draft
-    needs: [ build, android ]
+    needs: [ build, android, windows-tool ]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -177,4 +191,5 @@ jobs:
             dist/*.zip
             dist/*.cia
             dist/*.apk
+            dist/*.exe
           body_path: packaging/RELEASE_NOTES.md

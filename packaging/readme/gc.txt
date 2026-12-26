@@ -2,7 +2,10 @@ MINECRAFT: OLD-GEN EDITION - GAMECUBE   *** WORK IN PROGRESS ***
 
 So far this build has only been tested in the Dolphin emulator.
 
-Minecraft-Old-Gen-Edition.iso starts like any other disc, from Dolphin, Swiss or
+The disc has to be made first, on a computer: see MINECRAFT'S FILES below and choose
+GameCube. It appears in this folder as Minecraft-Old-Gen-Edition.iso.
+
+The .iso starts like any other disc, from Dolphin, Swiss or
 a drive replacement.
 
 Worlds are saved on an SD card (mcgc folder) if one is found, otherwise on the

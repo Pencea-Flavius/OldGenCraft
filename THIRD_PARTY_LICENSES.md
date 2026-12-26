@@ -46,3 +46,9 @@ Android version only, under the PNG Reference Library License v2. The text is in
 
 `android/third_party/minimp3.h` is [minimp3](https://github.com/lieff/minimp3) by lieff, in the
 public domain (CC0 1.0), used by the Android and 3DS versions.
+
+## FFmpeg
+
+`get_minecraft_files.exe` carries an unmodified copy of [FFmpeg](https://ffmpeg.org/), the build that
+[imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 0.6.0 ships for Windows, under the GNU
+General Public License v3.0. The source code is on [ffmpeg.org](https://ffmpeg.org/download.html).

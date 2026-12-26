@@ -463,6 +463,9 @@ static void drawCardBusy() {
 }
 #endif
 
+bool minecraftFilesMissing();
+Screen& missingFilesScreen(MenuState& s);
+
 int main(int argc, char* argv[]) {
     Item::initItems();
     Tile::staticCtor();
@@ -569,6 +572,18 @@ int main(int argc, char* argv[]) {
     }
     return true;
     };
+
+    if (minecraftFilesMissing()) {
+        bootLoad(0); bootLoad(1); bootLoad(4);
+        Screen& missing = missingFilesScreen(s);
+        while (!g_exitRequested) {
+            platformKeepAwake();
+            if (!g_renderer.StartFrame(0xFF202020u)) continue;
+            g_renderer.SetupOrtho2D();
+            missing.render(s);
+            g_renderer.EndFrame();
+        }
+    }
 
     static const float INTRO_WHITE    = 0.9f;
     static const float INTRO_FADE_IN  = 0.7f;
@@ -687,8 +702,8 @@ int main(int argc, char* argv[]) {
             chunkStorageDropOpenFiles();
             sleepTrace("wake: region files dropped");
 
-            extern bool g_worldBuilt, g_paused;
-            if (g_worldBuilt) g_paused = true;
+            extern bool g_worldBuilt, g_paused, g_optionsOpen;
+            if (g_worldBuilt && !g_optionsOpen) g_paused = true;
             soundPowerResume();
             sleepTrace("wake: sound resumed");
             g_powerStickWait = 1;

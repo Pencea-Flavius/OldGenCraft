@@ -12,9 +12,23 @@ const int COLS = 16;
 const int LINE_HEIGHT = 10;
 }
 
+static void measure(Font* out);
+
 bool fontLoad(const char* path, Font* out) {
     if (!textureLoad(path, &out->tex))
         return false;
+    measure(out);
+    return true;
+}
+
+bool fontLoadMem(const unsigned char* png, unsigned int size, Font* out) {
+    if (!textureLoad16Mem("font", png, 0, size, &out->tex, TEX_FMT_8888))
+        return false;
+    measure(out);
+    return true;
+}
+
+static void measure(Font* out) {
     out->lineHeight = LINE_HEIGHT;
 
     const unsigned char* px = (const unsigned char*)out->tex.data;
@@ -55,7 +69,6 @@ bool fontLoad(const char* path, Font* out) {
         }
         out->charBottom[i] = (unsigned char)(b + 1);
     }
-    return true;
 }
 
 int fontTextInkRows(const Font* f, const char* text) {

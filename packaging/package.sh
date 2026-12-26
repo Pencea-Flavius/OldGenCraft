@@ -27,12 +27,14 @@ for p; do
          game=$top/MCOLDGEN; mkdir -p "$game"
          cp build/ps2/mcps2.elf "$game/"; out=PS2 ;;
     wii) need build/wii/mcwii.dol "run make -f Makefile.wii"
+         need data/images/terrain.png "run tools/get_minecraft_files.pyw"
          need data-wii/sound/sounds.bin "unpack the Wii and GameCube sound packs"
          game=$top/apps/mcwii; mkdir -p "$game"
          cp build/wii/mcwii.dol "$game/boot.dol"
          cp packaging/wii/icon.png "$game/"
          sed "s/@VERSION@/$VERSION/" packaging/wii/meta.xml > "$game/meta.xml"; out=Wii-WIP ;;
     gc)  need build/gc/mcgc.dol "run make -f Makefile.gc"
+         need data/images/terrain.png "run tools/get_minecraft_files.pyw"
          need data-gc/sound/sounds.bin "unpack the Wii and GameCube sound packs"
          mkdir -p "$top"; game=
          python3 tools/mkdisc_gc.py "$top/Minecraft-Old-Gen-Edition.iso"; out=GameCube-WIP ;;
@@ -50,6 +52,7 @@ for p; do
         cp -r data "$game/data"
         [ $p != wii ] || cp -r data-wii/. "$game/data/"
         rm -rf "$game/data/sound/extra"
+        [ $p = wii ] || cp tools/get_minecraft_files.pyw "$top/"
     fi
     if [ "$p" = 3ds ]; then
         if command -v "${MAKEROM:-makerom}" >/dev/null; then
@@ -63,6 +66,7 @@ for p; do
     {
         cat "packaging/readme/$p.txt"
         [ -z "$game" ] || cat packaging/readme/folder.txt
+        [ -e data/images/terrain.png ] || cat packaging/readme/files.txt
         cat packaging/readme/common.txt
         printf '\nVersion %s, built %s' "$VERSION" "$(date -u +%Y-%m-%d)"
         if git diff --quiet HEAD 2>/dev/null; then printf ', commit %s' "$(git rev-parse --short HEAD)"; fi

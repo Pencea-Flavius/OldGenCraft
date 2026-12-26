@@ -36,6 +36,7 @@ GAME_SRCS = \
 	src/client/gui/screens/screen_controls.cpp \
 	src/client/gui/screens/screen_pause.cpp \
 	src/client/gui/screens/screen_dead.cpp \
+	src/client/gui/screens/screen_missing_files.cpp \
 	src/client/gui/screens/screen_endpoem.cpp \
 	src/client/gui/screens/screen_inbed.cpp \
 	src/world/entity/tripod_camera.cpp \

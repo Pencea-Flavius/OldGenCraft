@@ -32,7 +32,7 @@
 #include <thread>
 
 int gameMain(int argc, char* argv[]);
-extern bool g_paused, g_worldBuilt;
+extern bool g_paused, g_optionsOpen, g_worldBuilt;
 extern char g_userBase[256];
 
 static JavaVM* s_vm = 0;
@@ -68,7 +68,7 @@ static jboolean nBackground(JNIEnv*, jclass) {
         }
     }
     if (g_worldBuilt && g_saveRequested) return JNI_TRUE;
-    if (g_worldBuilt) g_paused = true;
+    if (g_worldBuilt && !g_optionsOpen) g_paused = true;
     return JNI_FALSE;
 }
 static void nForeground(JNIEnv*, jclass) { s_saveAsked = false; }
@@ -207,7 +207,10 @@ FILE* androidOpen(const char* path, const char* mode) {
     if (strncmp(rel, "data/", 5)) return fopen(path, mode);
     const std::map<std::string, Packed>::const_iterator it = s_files.find(rel);
     unsigned char h[30];
-    if (mode[0] != 'r' || it == s_files.end() || apkRead(h, 30, it->second.at) != 30) { errno = ENOENT; return 0; }
+    if (mode[0] != 'r') { errno = ENOENT; return 0; }
+
+    if (it == s_files.end()) return fopen((std::string(g_userBase) + rel).c_str(), mode);
+    if (apkRead(h, 30, it->second.at) != 30) { errno = EIO; return 0; }
     const Packed& f = it->second;
     const off_t start = (off_t)f.at + 30 + le(h + 26, 2) + le(h + 28, 2);
     if (!f.deflated) {

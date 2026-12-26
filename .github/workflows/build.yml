@@ -55,6 +55,11 @@ jobs:
 
       - name: Package
         run: |
+          case "$P" in wii|gc)
+            if [ ! -e data/images/terrain.png ]; then
+              echo "::warning::$P is built but not packaged: its package needs Minecraft's files."; exit 0
+            fi ;;
+          esac
           case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
           packaging/package.sh "$v" "$P"
 

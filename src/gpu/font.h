@@ -15,6 +15,7 @@ struct Font {
 int fontTextInkRows(const Font* f, const char* text);
 
 bool fontLoad(const char* path, Font* out);
+bool fontLoadMem(const unsigned char* png, unsigned int size, Font* out);
 
 void fontFree(Font* f);
 

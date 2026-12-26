@@ -12,6 +12,7 @@
 
 [**Download**](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest) ·
 [Install](#install) ·
+[Minecraft's files](#minecrafts-files) ·
 [Controls](#controls) ·
 [Skins and textures](#skins-and-texture-packs) ·
 [Build](#building-from-source) ·
@@ -139,6 +140,44 @@ Keep the game and its `data` folder together. Worlds are saved in a `saves` fold
 game. On Android that folder is in `games/com.mcoldgen`, and on the GameCube they go to an SD
 card, or to the memory card in slot A. **Back them up before you update.**
 
+## Minecraft's files
+
+**You need your own copy of Minecraft: Java Edition.** Most of the textures and nearly all the sounds
+and music belong to Mojang, so this repository does not have them. A small program gets them for
+you, straight from Mojang's own servers, and turns them into what the game reads. It never asks for an
+account or a password; it only checks that Minecraft is installed on your computer.
+
+> [!NOTE]
+> The **v2.0.0** downloads were made before this and already work as they are. You need these steps if
+> you build the game yourself, and for the versions that come after v2.0.0.
+
+1. Install **Minecraft: Java Edition** from its launcher and start it once. Any version will do, and
+   Prism Launcher works too.
+2. Get this repository: **Code > Download ZIP**, then unpack it.
+3. Open **`tools/get_minecraft_files.pyw`**.
+   - **Windows:** install [Python](https://www.python.org/downloads/), put `ffmpeg.exe` from
+     [ffmpeg](https://ffmpeg.org/download.html) next to the program, then double-click it.
+   - **Linux:** install `python3`, `tkinter` and `ffmpeg` from your distribution, then run
+     `python3 tools/get_minecraft_files.pyw`.
+4. It finds Minecraft and the `data` folder by itself; if it does not, choose them with **Browse...**.
+   Press **Get textures, sounds and music**. It downloads about 105 MB and takes a minute or more.
+5. Copy the whole `data` folder to where your game is:
+
+| Platform | Where `data` goes |
+|---|---|
+| **PSP** | `PSP/GAME/MCOLDGEN/` on the memory stick, next to `EBOOT.PBP` |
+| **PlayStation 2** | `MCOLDGEN/`, next to `mcps2.elf` |
+| **Android** | `games/com.mcoldgen/` on the phone's storage |
+| **PC (Linux)** | Next to the game |
+| **Nintendo 3DS** | `3ds/mcoldgen/` on the SD card, for the `.cia` as well |
+| **Wii, GameCube** 🚧 | Not ready yet: these two have a sound format of their own. Use v2.0.0 |
+
+Without these files the game opens on a screen that says they are missing. If you already have a `data`
+folder there, your `saves` are next to it and are not touched.
+
+Some things exist only in the old console editions, such as the menus and the tutorial world, and still
+come with the game.
+
 ## Controls
 
 Every layout is drawn in the game, under **Settings > Controls**.
@@ -217,6 +256,9 @@ when you create a world, or later in its World Settings.
 </details>
 
 ## Building from source
+
+The `data` folder here is not complete: [get Minecraft's files](#minecrafts-files) first, or the game
+you build will ask for them.
 
 | Platform | Toolchain | Command | Result |
 |---|---|---|---|
@@ -305,7 +347,8 @@ Code taken from other projects is listed in [THIRD_PARTY_LICENSES.md](THIRD_PART
 
 **The GPL does not cover** the gameplay and world logic, which are based on Minecraft: Pocket
 Edition and the Legacy Console Edition, or the game assets in `data/`. Those belong to Mojang AB
-and Microsoft Corporation and are included only to make this educational port run.
+and Microsoft Corporation. The ones Java Edition has are not in this repository, see
+[Minecraft's files](#minecrafts-files); the rest are included only to make this educational port run.
 
 ## Disclaimer
 

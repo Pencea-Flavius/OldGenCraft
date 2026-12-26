@@ -100,6 +100,10 @@ const char* assetPath(const char* rel) {
     }
 #endif
     snprintf(buf, sizeof(buf), "%s%s", g_base, rel);
+#if defined(PLATFORM_3DS)
+
+    if (s_installed && access(buf, F_OK) != 0) snprintf(buf, sizeof(buf), CTR_SD "%s", rel);
+#endif
     return buf;
 }
 

@@ -1,0 +1,9 @@
+MINECRAFT'S FILES: you need your own Minecraft: Java Edition. Its textures, sounds
+and music are not in here, and the game asks for them when they are missing:
+1. Install Minecraft: Java Edition on a computer, any version, and start it once.
+2. There, open get_minecraft_files.pyw (it needs Python and ffmpeg), choose the
+   data folder of this game and press the button. It downloads them from Mojang.
+3. Copy the data folder next to the game. For the 3DS's .cia: 3ds/mcoldgen on the
+   SD card.
+More: https://github.com/Pencea-Flavius/OldGenCraft#minecrafts-files
+

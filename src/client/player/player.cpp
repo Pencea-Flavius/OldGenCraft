@@ -239,6 +239,8 @@ void quitToMenuNoSave(MenuState& s) {
     signStopEdit();
     g_deadScreen = false;
     g_paused = false;
+
+    g_optionsOpen = g_gameInfoOpen = g_endPoemOpen = g_quitConfirm = false;
     g_terrainProgress = 0;
     extern MiningState g_mining;
     g_mining.active = false; g_mining.progress = 0.0f;

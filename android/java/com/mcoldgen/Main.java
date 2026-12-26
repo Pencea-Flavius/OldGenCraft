@@ -197,7 +197,7 @@ public final class Main extends Activity implements SurfaceHolder.Callback, Runn
     public void run() {
         try {
             File dir = appFolder(), user = userFolder(dir);
-            delete(new File(dir, "data"));
+            if (!user.equals(dir)) delete(new File(dir, "data"));
             android.util.DisplayMetrics m = getResources().getDisplayMetrics();
             float dpi = m.densityDpi;
             if (m.xdpi > dpi * 0.6f && m.xdpi < dpi * 1.7f) dpi = m.xdpi;
@@ -236,7 +236,7 @@ public final class Main extends Activity implements SurfaceHolder.Callback, Runn
         if (Build.VERSION.SDK_INT >= 23 && !Api23.askWrite(this)) return dir;
         File user = new File(Environment.getExternalStorageDirectory(), "games/" + getPackageName());
         try {
-            for (String d : new String[] { "saves", "texturepacks", "skinpacks", "photos" }) {
+            for (String d : new String[] { "saves", "texturepacks", "skinpacks", "photos", "data" }) {
                 File f = new File(user, d);
                 f.mkdirs();
                 new FileOutputStream(new File(f, ".nomedia")).close();
@@ -246,7 +246,8 @@ public final class Main extends Activity implements SurfaceHolder.Callback, Runn
                 FileOutputStream o = new FileOutputStream(read);
                 o.write(("Minecraft Old-Gen Edition\r\n\r\nsaves         your worlds, one folder each\r\n"
                     + "texturepacks  texture packs, one folder each, with its pack.txt\r\n"
-                    + "skinpacks     skin packs, .pck files\r\n\r\n"
+                    + "skinpacks     skin packs, .pck files\r\n"
+                    + "data          Minecraft's own textures, sounds and music, if the game asks for them\r\n\r\n"
                     + "Copy new ones in, then start the game again. Copy this folder to keep it safe.\r\n").getBytes("UTF-8"));
                 o.close();
                 if (Build.VERSION.SDK_INT >= 8) Api8.scan(this, read);

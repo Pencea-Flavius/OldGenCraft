@@ -270,7 +270,8 @@ what happened and on which console or phone. For questions and help there is the
 
 - [**Oreo**](https://github.com/Oreo80): help with the porting.
 - [**CODINGBOTSTUDIO**](https://github.com/CODINGBOTSTUDIO): the code the 3D clouds are based
-  on, and several leaks and shutdown bugs found.
+  on, and several leaks and shutdown bugs found, the redstone meshes kept after leaving a world
+  among them.
 - [**CYEVV**](https://github.com/CYEVV): the touch buttons on Android, the shape of the on-screen
   keyboard on PS2, Wii and GameCube, and the fix for in-game buttons that did not render with the
   4444 texture format.

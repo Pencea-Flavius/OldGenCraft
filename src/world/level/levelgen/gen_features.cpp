@@ -81,6 +81,8 @@ static bool bushMayPlaceOn(int tile, int data, int below) {
     return below == GRASS || below == DIRT || below == FARMLAND;
 }
 
+void dropPendingPlants() { std::vector<Pending>().swap(s_pending); }
+
 void placePendingPlants(World* w) {
     for (size_t i = 0; i < s_pending.size(); i++) {
         const Pending& p = s_pending[i];

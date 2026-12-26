@@ -137,6 +137,10 @@ static Minimap* frameMinimap(short id) {
     return s_maps[victim];
 }
 
+void itemFrameRendererFree() {
+    for (Minimap*& m : s_maps) { delete m; m = 0; }
+}
+
 static void drawMap(ItemFrame* f, unsigned int col) {
     g_renderer.MatrixRotateY(180 * DEG);
     g_renderer.MatrixRotateZ(180 * DEG);

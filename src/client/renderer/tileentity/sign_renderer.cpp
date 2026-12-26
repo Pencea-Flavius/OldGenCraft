@@ -144,6 +144,11 @@ SignTextEntry* textCacheAdd(const char lines[][TEXT_LINE], const void* font, con
 }
 }
 
+void signRendererFree() {
+    while (s_textCacheN) g_renderer.DeferFree(s_textCache[--s_textCacheN].verts);
+    s_textCacheBytes = 0;
+}
+
 void renderSign(SignTileEntity* sign, float a) {
     ensureAssets();
     if (!s_signOk) return;

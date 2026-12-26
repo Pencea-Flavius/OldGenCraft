@@ -23,7 +23,7 @@
 #include "world/level/levelgen/biome_colours.h"
 #include <new>
 
-namespace gen { void placePendingPlants(World* w); }
+namespace gen { void placePendingPlants(World* w); void dropPendingPlants(); }
 
 static const int XZ_SIZE = WORLD_SIZE_CHUNKS ? WORLD_SIZE_CHUNKS : 54;
 
@@ -108,6 +108,7 @@ void worldGenInit(long long seed) {
 }
 
 void worldGenFree() {
+    gen::dropPendingPlants();
     structuresFree();
     delete g_src;
     g_src = 0;

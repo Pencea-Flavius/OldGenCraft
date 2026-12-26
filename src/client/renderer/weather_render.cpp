@@ -116,6 +116,11 @@ void draw(const RainVertex* v, int n, const Texture* tex, float uOff, float vOff
 }
 }
 
+void weatherRenderFree() {
+    for (Built& b : s_buf) { if (b.v) g_renderer.DeferFree(b.v); b.v = 0; }
+    s_cur = -1;
+}
+
 void renderSnowAndRain(float a, float px, float py, float pz, const Texture* rainTex, const Texture* snowTex) {
     World* w = &g_world;
     float rainLevel = weatherRainLevel(w, a);

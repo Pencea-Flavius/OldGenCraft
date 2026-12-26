@@ -15,6 +15,10 @@ struct PVert { float u, v; float x, y, z; };
 static PVert*        s_mesh[MOTIVE_COUNT];
 static unsigned short s_meshLen[MOTIVE_COUNT];
 
+void paintingRendererFree() {
+    for (PVert*& m : s_mesh) { if (m) g_renderer.DeferFree(m); m = 0; }
+}
+
 static Texture s_art;
 static bool s_artLoaded = false;
 static bool s_artOk = false;

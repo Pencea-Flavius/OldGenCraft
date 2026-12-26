@@ -4,6 +4,8 @@
 #include "world/level/game_options.h"
 #include "client/renderer/entity/ender_dragon_renderer.h"
 #include "client/renderer/entity/ender_crystal_renderer.h"
+#include "client/renderer/entity/item_frame_renderer.h"
+#include "client/renderer/entity/painting_renderer.h"
 #include "client/gui/screens/abstract_container_screen.h"
 #include "client/gui/screens/lce/lce_screen.h"
 #include "client/renderer/tileentity/tile_entity_renderer.h"
@@ -29,7 +31,9 @@
 #endif
 #include "client/renderer/item_hand.h"
 #include "client/renderer/level/near_patch.h"
+#include "client/renderer/level/redstone_dynamic.h"
 #include "client/renderer/particle.h"
+#include "client/renderer/weather_render.h"
 #include "world/level/tile/redstone_ore.h"
 #include "world/item/crafting/recipe.h"
 #include "client/gui/hud.h"
@@ -98,6 +102,7 @@ void dimensionHopTeardown() {
     p->onFire = 0;
     soundStopAll();
     nearPatchFree();
+    redstoneDynamicFree();
     worldFree(&g_world);
     g_level.removeAllEntities();
     mobSpawnerRendererFree();
@@ -195,6 +200,11 @@ void releaseWorldAndPlayer() {
     skyFreeStars();
     cloudFreeMesh();
     nearPatchFree();
+    redstoneDynamicFree();
+    signRendererFree();
+    paintingRendererFree();
+    itemFrameRendererFree();
+    weatherRenderFree();
     worldFree(&g_world);
     g_level.removeAllEntities();
     mobSpawnerRendererFree();

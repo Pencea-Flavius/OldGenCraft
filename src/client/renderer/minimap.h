@@ -27,6 +27,9 @@ inline unsigned int minimapLutEntry(int i) {
 class Minimap {
 public:
     explicit Minimap(bool optimised = true);
+    ~Minimap();
+    Minimap(const Minimap&) = delete;
+    Minimap& operator=(const Minimap&) = delete;
 
     static void reloadColours();
 

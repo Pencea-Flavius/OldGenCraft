@@ -159,6 +159,7 @@ VillagePieces::VillagePiece *VillagePieces::generatePieceFromSmallDoor(StartPiec
 					if (!piece->isValid())
 					{
 						startPiece->pieceSet->remove(piece);
+						delete piece;
 					}
 					return villagePiece;
 				}

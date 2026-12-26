@@ -5,5 +5,6 @@
 struct Texture;
 
 void renderSnowAndRain(float a, float px, float py, float pz, const Texture* rainTex, const Texture* snowTex);
+void weatherRenderFree();
 
 #endif

@@ -6,4 +6,6 @@ struct ChunkMesh;
 
 void redstoneDynamicDraw(World* w, const ChunkMesh* const* vis, int nVis);
 
+void redstoneDynamicFree();
+
 #endif

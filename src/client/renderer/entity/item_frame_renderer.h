@@ -9,4 +9,6 @@ public:
     virtual void render(Entity* entity, float x, float y, float z, float rot, float a);
 };
 
+void itemFrameRendererFree();
+
 #endif

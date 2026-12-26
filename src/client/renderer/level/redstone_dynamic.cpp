@@ -141,3 +141,11 @@ void redstoneDynamicDraw(World* w, const ChunkMesh* const* vis, int nVis) {
         }
     }
 }
+
+void redstoneDynamicFree() {
+    for (RedSlot& r : s_slot) {
+        if (r.d) { dropMesh(r.d); delete r.d; r.d = 0; }
+        r.checked = false;
+    }
+    std::vector<ChunkVertex>().swap(s_scratch);
+}

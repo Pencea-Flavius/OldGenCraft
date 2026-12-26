@@ -24,6 +24,7 @@ void renderPistonPiece(PistonPieceEntity* e, float a);
 class SignTileEntity;
 
 void renderSign(SignTileEntity* sign, float a);
+void signRendererFree();
 class EnchantmentTableEntity;
 
 void renderEnchantTable(EnchantmentTableEntity* table, float a);

@@ -185,7 +185,9 @@ StructurePiece *NetherBridgePieces::NetherBridgePiece::generateAndAddPiece(Start
 {
 	if (abs(footX - startPiece->getBoundingBox()->x0) > 7 * 16 || abs(footZ - startPiece->getBoundingBox()->z0) > 7 * 16)
 	{
-		return BridgeEndFiller::createPiece(pieces, random, footX, footY, footZ, direction, depth);
+
+		delete BridgeEndFiller::createPiece(pieces, random, footX, footY, footZ, direction, depth);
+		return NULL;
 	}
 	std::list<PieceWeight *> *availablePieces = &startPiece->availableBridgePieces;
 	if (isCastle)

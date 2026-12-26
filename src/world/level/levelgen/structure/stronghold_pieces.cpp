@@ -173,6 +173,7 @@ StrongholdPieces::StrongholdPiece *StrongholdPieces::generatePieceFromSmallDoor(
                     if (!piece->isValid())
 					{
                         currentPieces.remove(piece);
+                        delete piece;
                     }
                     return strongholdPiece;
                 }
@@ -220,11 +221,14 @@ StructurePiece *StrongholdPieces::generateAndAddPiece(StartPiece *startPiece, st
 					if (!piece->isValid())
 					{
 						currentPieces.remove(piece);
+						delete piece;
 					}
 #ifndef _CONTENT_PACKAGE
 					printf("Success\n");
 #endif
-					return strongholdPiece;
+
+					delete strongholdPiece;
+					return NULL;
 				}
 			}
 		}
@@ -421,6 +425,7 @@ BoundingBox *StrongholdPieces::FillerCorridor::findPieceBox(std::list<StructureP
 			delete box;
         }
     }
+	else delete box;
 
     return NULL;
 }

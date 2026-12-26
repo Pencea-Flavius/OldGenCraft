@@ -79,6 +79,12 @@ Minimap::Minimap(bool optimised) : renderCount(0), m_optimised(optimised) {
     if (pixels) memset(pixels, 0, MapItem::IMAGE_WIDTH * MapItem::IMAGE_HEIGHT);
 }
 
+Minimap::~Minimap() {
+    if (!pixels) return;
+    g_renderer.TextureForget(pixels);
+    g_renderer.DeferFree(pixels);
+}
+
 void Minimap::render(Player* player, MapItemSavedData* data, int entityId, unsigned int color) {
     const int w = MapItem::IMAGE_WIDTH;
     const int h = MapItem::IMAGE_HEIGHT;

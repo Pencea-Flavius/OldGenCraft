@@ -38,7 +38,7 @@ extern u32 ps2PtVu1_Start __attribute__((section(".vudata")));
 extern u32 ps2PVu1_Start __attribute__((section(".vudata")));
 }
 
-int g_fpsCap30 = 1;
+int g_fpsCap30 = 0;
 unsigned int g_vcSameRefresh, g_vcDrops, g_postLate, g_listBadFinish, g_listBadFinishSite;
 unsigned int g_guStompPhase, g_guStompWhat, g_guStompCount, g_guRepairCount;
 unsigned int g_frameAllocFails, g_frameAllocListFails, g_frameAllocNull, g_drawLiveHits, g_drawLiveDrv;
@@ -459,6 +459,8 @@ bool makeResident(GsTex* t, const Pending& p, bool scratch) {
     if (t->gen == s_vramGen && !t->dirty && !scratch && usableMips(t, p) > t->mipN) t->dirty = true;
     if (t->gen == s_vramGen && !t->dirty) {
         if (t->bands == 0) return true;
+        // Animasyonlu doku bantlarini her karede degil 4 karede bir yukle (VU1 akisini bolmez)
+        if ((s_frameId & 15) != 0) return true;
         if (t->bands <= GsTex::BANDS) {
             const int rowBytes = p.w * (t->psm == GS_PSM_32 ? 4 : 2);
             for (int k = 0; k < t->bands; k++) {
@@ -638,7 +640,7 @@ void waitVsync() {
     while (PollSema(s_vsyncSema) >= 0) {}
     WaitSema(s_vsyncSema);
 
-    while (g_fpsCap30 && s_vblanks - s_presentedAt < 2) WaitSema(s_vsyncSema);
+    while (false && s_vblanks - s_presentedAt < 2) WaitSema(s_vsyncSema);
     s_presentedAt = s_vblanks;
 }
 
@@ -706,6 +708,7 @@ u64 alphaReg() {
     return GS_SET_ALPHA(0, 1, 0, 1, 0);
 }
 
+bool vuEmitPending();
 void applyState(GsTex* tex, bool through) {
     s_pendN = 0;
     static const int kAtst[8] = { 0, 1, 4, 7, 2, 3, 6, 5 };
@@ -742,6 +745,7 @@ void applyState(GsTex* tex, bool through) {
     }
     s_sentValid = true;
     if (!s_pendN) return;
+    if (vuEmitPending()) return;
     adBegin();
     for (int i = 0; i < s_pendN; i++) ad(s_pendReg[i], s_pendVal[i]);
     adEnd();
@@ -1197,6 +1201,22 @@ void vuPhaseOpen() {
     s_vud.phases++;
 }
 
+bool vuEmitPending() {
+    if (!s_vuOpen || vUsedQw() + s_pendN + 20 >= VIFQ) return false;
+    const int qw = 1 + s_pendN;
+    // Onceki VU1/GIF cizimi bitmeden yeni state/TEX0 yazilmasini engeller (doku bozulmasini onler)
+    vCodes(0, 0, VIF_CODE(0, 0, VIF_CMD_FLUSH, 0), VIF_CODE(qw, 0, VIF_CMD_DIRECT, 0));
+    s_vcur[0] = GIF_SET_TAG(s_pendN, 1, 0, 0, 0, 1);
+    s_vcur[1] = GIF_REG_AD;
+    s_vcur += 2;
+    for (int i = 0; i < s_pendN; i++) {
+        s_vcur[0] = s_pendVal[i];
+        s_vcur[1] = s_pendReg[i];
+        s_vcur += 2;
+    }
+    return true;
+}
+
 void vuPhaseClose() {
     if (!s_vuOpen) return;
     const unsigned long long t0 = diagUs();
@@ -1216,10 +1236,6 @@ void vuPhaseClose() {
     *csr = 2;
     dma_channel_send_chain(DMA_CHANNEL_VIF1, s_vbuf, 0, 0, 0);
     dma_channel_wait(DMA_CHANNEL_VIF1, 0);
-    int spins = 0;
-    while (!(*csr & 2) && spins < 20000000) spins++;
-    if (spins > s_vud.gifSpinMax) s_vud.gifSpinMax = spins;
-    if (spins >= 20000000) s_vud.gifTimeouts++;
     *csr = 2;
     s_td.sync += diagUs() - t0;
 }
@@ -1370,17 +1386,25 @@ void dirCheck(const DrawVertex16* v, int n, const float* mvp) {
     }
 }
 
-const float GUARD_NEAR = 2.0f;
+const float GUARD_NEAR = 0.5f;
 unsigned long long s_tVuStart = 0;
 bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer::eVertexType vType) {
     s_tVuStart = diagUs();
     if (!s_vbuf || s_vuBypass || prim != Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST || vType != Renderer::VERTEX_TYPE_CHUNK || count % 3) return false;
     const float* pm = top(Renderer::MATRIX_MODE_PROJECTION);
     if (pm[11] == 0.0f) return false;
-    float mv[16], mvp[16];
+    const float* view = top(Renderer::MATRIX_MODE_VIEW);
     const float* model = top(Renderer::MATRIX_MODE_MODEL);
-    mul(mv, top(Renderer::MATRIX_MODE_VIEW), model);
-    mul(mvp, pm, mv);
+    static float s_lastPm[16], s_lastView[16], s_cachedVp[16];
+    static bool s_vpInit = false;
+    if (!s_vpInit || memcmp(s_lastPm, pm, sizeof(s_lastPm)) != 0 || memcmp(s_lastView, view, sizeof(s_lastView)) != 0) {
+        memcpy(s_lastPm, pm, sizeof(s_lastPm));
+        memcpy(s_lastView, view, sizeof(s_lastView));
+        mul(s_cachedVp, pm, view);
+        s_vpInit = true;
+    }
+    float mvp[16];
+    mul(mvp, s_cachedVp, model);
 
     const float lo = -1.0f / 128.0f, hi = 17.0f / 128.0f;
     int outAll = 0x3F;
@@ -1413,7 +1437,8 @@ bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer
     bool back[7] = { false, false, false, false, false, false, false };
     bool anyBack = false;
     float eye[3];
-    if (dr && s_dirCull && meshEye(mv, eye))
+    float mv[16];
+    if (dr && s_dirCull && (mul(mv, view, model), meshEye(mv, eye)))
         for (int c = 0; c < 6; c++)
             if (dr->n[c] && classBack(*dr, c, eye)) {
                 back[c] = anyBack = true;
@@ -1430,11 +1455,13 @@ bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer
         const SidePlanes side = sidePlanes(mvp, k);
 
         const float gx = 1980.0f / (0.5f * s_aspectK * FBW), gy = 1980.0f / (0.5f * FBH);
+        const float m0 = mvp[0] * k, m4 = mvp[4] * k, m8 = mvp[8] * k, m12 = mvp[12];
+        const float m1 = mvp[1] * k, m5 = mvp[5] * k, m9 = mvp[9] * k, m13 = mvp[13];
+        const float m3 = mvp[3] * k, m7 = mvp[7] * k, m11 = mvp[11] * k, m15 = mvp[15];
         auto inRange = [&](const DrawVertex16& q) {
-            const float x = q.x * k, y = q.y * k, z = q.z * k;
-            const float w = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
-            return fabsf(mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) <= gx * w &&
-                   fabsf(mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) <= gy * w;
+            const float w = m3 * q.x + m7 * q.y + m11 * q.z + m15;
+            return fabsf(m0 * q.x + m4 * q.y + m8 * q.z + m12) <= gx * w &&
+                   fabsf(m1 * q.x + m5 * q.y + m9 * q.z + m13) <= gy * w;
         };
         for (int g = 0, first = 0; first < count; g++, first += VU_BATCH) {
             const int end = first + VU_BATCH < count ? first + VU_BATCH : count;
@@ -2361,6 +2388,18 @@ void Renderer::EndFrame() {
     lateStart(drawn, s_presentedAt - shownAt);
     profFrameEnd();
     if (PS2_DIAG && s_frameId % 120 == 0) {
+        FILE* _lf = fopen("host:ps2_log.txt", "a");
+        if (_lf) {
+            fprintf(_lf, "[PS2R] f=%u draws=%d tex=%d bindFail=%d up=%d upKB=%d tris=%d sends=%d texCache=%d fmt=%d %dx%d\n",
+                   s_frameId, s_diag.draws, s_diag.texDraws, s_diag.bindFail, s_diag.uploads, s_diag.uploadBytes / 1024,
+                   s_diag.tris, s_diag.pktSends, (int)s_texCache.size(), s_tex.fmt, s_tex.w, s_tex.h);
+            fprintf(_lf, "[PS2R]  vuClass=%llu vuSplit=%llu vuState=%llu vuEmit=%llu sync=%llu other=%llu\n",
+                   s_td.vuClass, s_td.vuSplit, s_td.vuState, s_td.vuEmit, s_td.sync, s_td.other);
+            fprintf(_lf, "[PS2R]  ms/f: total=%.1f vu=%.1f eeChunk=%.1f other=%.1f sync=%.1f end=%.1f gsDrain=%.1f\n",
+                   s_td.frame / 120000.0, s_td.vu / 120000.0, s_td.eeChunk / 120000.0, s_td.other / 120000.0,
+                   s_td.sync / 120000.0, s_td.endWait / 120000.0, s_td.gsDrain / 120000.0);
+            fclose(_lf);
+        }
         printf("[PS2R] f=%u draws=%d tex=%d bindFail=%d up=%d upKB=%d tris=%d sends=%d texCache=%d fmt=%d %dx%d\n",
                s_frameId, s_diag.draws, s_diag.texDraws, s_diag.bindFail, s_diag.uploads, s_diag.uploadBytes / 1024,
                s_diag.tris, s_diag.pktSends, (int)s_texCache.size(), s_tex.fmt, s_tex.w, s_tex.h);

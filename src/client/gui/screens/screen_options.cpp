@@ -139,7 +139,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
         { "Graphics", "View Distance",   {"Tiny", "Short", "Normal", "Far"}, 4, 1 },
 #else
-        { "Graphics", "View Distance",   {"Tiny", "Short", "Normal"}, 3, 1 },
+        { "Graphics", "View Distance",   {"Tiny", "Short", "Normal", "Far"}, 4, 1 },
 #endif
 
         { 0,          "Clouds",          {"Off", "Fast", "Fancy"}, 3, 1 },
@@ -179,7 +179,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 #endif
 #if defined(PLATFORM_PS2)
 
-        { 0,              "Progressive Scan", {"Off", "On", 0, 0}, 2, 0 },
+        { 0,              "Progressive Scan", {"Off", "On", 0, 0}, 2, 1 },
 #endif
 
     },
@@ -304,9 +304,9 @@ static const float kRenderDist[4] = { 12.0f, 16.0f, 24.0f, 40.0f };
 static const int   kSquareChunks[4] = { 2, 3, 4, 6 };
 #define RENDER_DIST_RUNGS 4
 #else
-static const float kRenderDist[3] = { 12.0f, 16.0f, 24.0f };
-static const int   kSquareChunks[3] = { 2, 3, 4 };
-#define RENDER_DIST_RUNGS 3
+static const float kRenderDist[4] = { 12.0f, 16.0f, 24.0f, 40.0f };
+static const int   kSquareChunks[4] = { 2, 3, 4, 6 };
+#define RENDER_DIST_RUNGS 4
 #endif
 int g_squareChunks = 3;
 extern int g_lowMemPsp;
@@ -314,7 +314,7 @@ extern int g_lowMemPsp;
 #if defined(PLATFORM_GC)
 static int renderDistChoices() { return RENDER_DIST_RUNGS; }
 #else
-static int renderDistChoices() { return g_lowMemPsp ? 2 : RENDER_DIST_RUNGS; }
+static int renderDistChoices() { return RENDER_DIST_RUNGS; }
 #endif
 
 unsigned chunkMeshPoolBytes();
@@ -590,7 +590,7 @@ void optionsSave() {
         for (int r = 0; r < g_optionRowCount[c]; r++) {
 #if defined(PLATFORM_PS2)
 
-            if (c == CAT_GRAPHICS && r == ROW_PROGRESSIVE) continue;
+            // Progressive Scan artik kaydediliyor
 #endif
 #if defined(PLATFORM_3DS)
 

@@ -25,6 +25,8 @@ static const LceHowToTopic kLceHowTo[] = {
       "\n"
       "- In split screen, blocks broken far from the other player disappear at once, and the chat says who joined and who left.\n"
       "\n"
+      "- With Vertical Split Screen, the button prompts at the bottom are no longer cut off.\n"
+      "\n"
       "- On the PlayStation 2, View Distance goes up to Normal. On Android, keep a finger on the screen to throw snowballs, eggs and ender pearls.\n"
       "\n"
       "\010Old-Gen Edition 2.2.0\013\n"

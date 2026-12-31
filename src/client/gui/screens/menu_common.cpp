@@ -478,6 +478,29 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
 
     int spareX, spareY;
     g_renderer.UiSpare(&spareX, &spareY);
+    float gap = 10.0f;
+#if MAX_LOCAL_PLAYERS > 1
+
+    if (spareX < 0) {
+        const float right = 480.0f + spareX + g_renderer.UiEdge(spareX, 10);
+        float w = 6.0f, words = 0.0f;
+        for (int i = 0; i < n; i++) {
+            w += (buttonIconRect(hints[i].icon, false).w + 3.0f) * scale;
+            if (hints[i].label[0]) { w += (fontTextWidth(&s.font, hints[i].label) + 10.0f) * scale; words++; }
+        }
+        w -= 10.0f * scale;
+        if (w > right) { gap = 5.0f; w -= 5.0f * scale * (words - 1.0f); }
+        if (w > right) {
+            int cut = 0, k = 0;
+            while (cut < n && k < 3) if (hints[cut++].label[0]) k++;
+            if (cut < n) {
+                buttonHintsDraw(s, hints, cut, y - 18.0f * scale, scale);
+                buttonHintsDraw(s, hints + cut, n - cut, y, scale);
+                return;
+            }
+        }
+    }
+#endif
     g_renderer.UiShift(-g_renderer.UiEdge(spareX, 10), g_renderer.UiEdge(spareY, 8));
     float x = 6.0f;
     for (int i = 0; i < n; i++) {
@@ -496,7 +519,7 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
         if (hints[i].label[0]) {
             fontDrawTextShadow(&s.font, x, y + TEXT_TOP * scale,
                                hints[i].label, 0xFFE0E0E0u, scale);
-            x += fontTextWidth(&s.font, hints[i].label) * scale + 10.0f * scale;
+            x += fontTextWidth(&s.font, hints[i].label) * scale + gap * scale;
         }
     }
     g_renderer.UiShift(0, 0);

@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include "render/render_manager.h"
 #include "world/level/chunk/chunk.h"
+#if defined(PLATFORM_PSP)
+#include "client/renderer/level/frustum.h"
+#endif
 #include "world/level/world.h"
 extern World g_world;
 #include "platform/dcache.h"
@@ -183,12 +186,50 @@ static size_t vboBytes(size_t b) {
     return (b + step - 1) & ~(step - 1);
 }
 
-DrawVertex* chunkPackFinish(const DrawVertex* staging, int n) {
+#if defined(PLATFORM_PSP)
+
+void chunkCopyGrouped(ChunkFacing* f, DrawVertex* d, const DrawVertex* v, int verts) {
+    enum { MAX_FACES = 8192 };
+    static unsigned char dir[MAX_FACES];
+    memset(f, 0, sizeof *f);
+    const int faces = verts / 6;
+    if (faces > MAX_FACES) { memcpy(d, v, (size_t)verts * sizeof *d); return; }
+    for (int a = 0; a < 6; a++) f->at[a] = a & 1 ? 32767 : -32768;
+    for (int i = 0; i < faces; i++) {
+        const DrawVertex* q = v + i * 6;
+        int k = 6;
+        for (int a = 0; a < 3; a++) {
+            const short p = (&q[0].x)[a];
+            if ((&q[1].x)[a] != p || (&q[2].x)[a] != p || (&q[4].x)[a] != p) continue;
+            const int b = (a + 1) % 3, c = (a + 2) % 3;
+            const int s = ((&q[1].x)[b] - (&q[0].x)[b]) * ((&q[2].x)[c] - (&q[0].x)[c]) -
+                          ((&q[1].x)[c] - (&q[0].x)[c]) * ((&q[2].x)[b] - (&q[0].x)[b]);
+            if (!s) break;
+            k = a * 2 + (s > 0);
+            if (s > 0 ? p < f->at[k] : p > f->at[k]) f->at[k] = p;
+            break;
+        }
+        dir[i] = (unsigned char)k;
+        f->n[k]++;
+    }
+    DrawVertex* to[7];
+    for (int k = 0; k < 7; k++) { to[k] = d; d += f->n[k] * 6; }
+    for (int i = 0; i < faces; i++, v += 6) { memcpy(to[dir[i]], v, 6 * sizeof *v); to[dir[i]] += 6; }
+}
+#endif
+
+DrawVertex* chunkPackFinish(const DrawVertex* staging, int n, ChunkFacing* group) {
     profBegin(PROF_MALLOC);
     DrawVertex* d = (DrawVertex*)meshAlloc(vboBytes((size_t)n * sizeof(DrawVertex)));
     profEnd(PROF_MALLOC);
     if (!d) return 0;
 
+#if defined(PLATFORM_PSP)
+    if (group) chunkCopyGrouped(group, d, staging, n);
+    else
+#else
+    (void)group;
+#endif
     memcpy_vfpu(d, staging, (size_t)n * sizeof(DrawVertex));
     dcacheFlush(d, (size_t)n * sizeof(DrawVertex));
     return d;
@@ -214,7 +255,8 @@ void chunkSectionFreeLayers(ChunkSection* s) {
     s->noMipLavaStart = s->noMipPlantStart = 0;
 }
 
-bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n) {
+bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n,
+                     ChunkFacing* group) {
 
     const bool inFlight = s->drawFrame == g_renderer.FrameId();
     const size_t have = (size_t)*cap * sizeof(DrawVertex);
@@ -226,7 +268,7 @@ bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, co
     }
 
     (void)inFlight; (void)have; (void)SHRINK_SLACK;
-    DrawVertex* d = chunkPackFinish(staging, quadVerts(n));
+    DrawVertex* d = chunkPackFinish(staging, quadVerts(n), group);
 
     if (!d) return false;
     freeLayer(buf, cap);
@@ -458,10 +500,33 @@ static void chunkDrawQuads(const DrawVertex* vb, int first, int count) {
     if (count > 0) g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, count, vb + quadVerts(first), CHUNK_VTX_FMT);
 }
 
+#if defined(PLATFORM_PSP)
+
+static bool chunkDrawFacing(const ChunkSection* s) {
+    const ChunkFacing& f = s->face[0];
+    int sum = 0;
+    for (int k = 0; k < 7; k++) sum += f.n[k];
+    if (sum * 6 != s->vertexCount || (g_chunkDrawQuarter & 3)) return false;
+    const float eye[3] = { (g_frustumEye[0] - s->ox) * POS_ENC, (g_frustumEye[1] - s->oy) * POS_ENC, (g_frustumEye[2] - s->oz) * POS_ENC };
+    const float slack = POS_ENC / 4;
+    int first = 0, run = 0, at = 0;
+    for (int k = 0; k < 7; at += f.n[k++]) {
+        const bool seen = k == 6 || (k & 1 ? eye[k >> 1] > f.at[k] - slack : eye[k >> 1] < f.at[k] + slack);
+        if (seen) { if (!run) first = at; run += f.n[k]; }
+        else if (f.n[k] && run) { chunkDrawQuads(s->mesh, first * 6, run * 6); run = 0; }
+    }
+    chunkDrawQuads(s->mesh, first * 6, run * 6);
+    return true;
+}
+#endif
+
 void chunkDrawSection(const ChunkSection* s) {
     if (s->vertexCount <= 0 || !s->mesh) return;
     s->drawFrame = g_renderer.FrameId();
     chunkSetModel(s, SEAM_OVERSCALE_OPAQUE);
+#if defined(PLATFORM_PSP)
+    if (chunkDrawFacing(s)) return;
+#endif
     FACING(&s->face[0]);
     chunkDrawQuads(s->mesh, 0, s->vertexCount);
 }

@@ -206,9 +206,8 @@ bool s_pressHit = false;
 void chase(const Widget* w, int n, bool down, bool tap, bool press) {
     if (press && !s_dragging) {
         const int t = hit(w, n, s_mx, s_my);
-        s_pressHit = t >= 0;
         if (t >= 0 && w[t].kind != PC_WIDGET_TAB) { s_tx = s_mx; s_ty = s_my; s_tries = 0; s_lastDir = 0; s_ti = t; s_tn = n; s_jumpAt = s_now; s_clickPending = false; }
-    } else if (press) s_pressHit = true;
+    }
     if (tap) {
         if (!n) { s_pulse.push_back(menuFaceSwap(BTN_CROSS)); return; }
         const int hov = hit(w, n, s_mx, s_my);
@@ -303,6 +302,8 @@ void fingerDown(Finger& f, int W, int H) {
     if (!s_gameplay) {
         f.role = R_MENU;
         s_mx = cx; s_my = cy; s_moved = true;
+        const int l = s_cur ^ 1, t = hit(s_drawn[l], s_drawnN[l], cx, cy);
+        s_pressHit = t >= 0 && s_drawn[l][t].kind != PC_WIDGET_TAB;
         if (s_slideOn && in(cx, cy, s_slideBox[0], s_slideBox[1], s_slideBox[2], s_slideBox[3])) {
             if (sliding()) {
                 f.moved = f.slide = s_slideHeld = true;

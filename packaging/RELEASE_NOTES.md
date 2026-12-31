@@ -41,4 +41,13 @@ Each zip has a `README.txt` with the install steps.
 **PlayStation 2**
 - Mobs are drawn about three times faster, so places with many animals or monsters run better. Measured in an emulator.
 
+**PSP**
+- Caves you cannot see are no longer drawn. Looking down at the ground sends the PSP much less to draw, often less than half. Counted in an emulator, so please tell us how it feels on yours.
+
+**Nintendo 3DS and Android**
+- Buttons in the menus are lit only while you touch them.
+
+**All platforms**
+- Placing torches and breaking blocks takes less time, most of all on the 3DS and the GameCube.
+
 Coming from an older version? The [2.1.4 notes](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/v2.1.4) and [2.1.3 notes](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/v2.1.3) list what else changed, and this version has it all.

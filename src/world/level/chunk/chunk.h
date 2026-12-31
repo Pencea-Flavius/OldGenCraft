@@ -638,12 +638,15 @@ static inline int quadVerts(int triVerts) { return triVerts; }
 static inline const DrawVertex& chunkTriVert(const DrawVertex* vb, int i) { return vb[i]; }
 #endif
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP)
 #include "render/gx/chunk_facing.h"
 #endif
 struct ChunkSection {
 #if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     ChunkFacing face[3];
+#elif defined(PLATFORM_PSP)
+    ChunkFacing face[1];
+    unsigned char link[6];
 #endif
     DrawVertex*  mesh;
     int          vertexCount;
@@ -765,7 +768,9 @@ unsigned chunkMeshPoolLargest();
 void chunkMeshPoolForget();
 unsigned chunkMeshPoolWant();
 
-bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n);
+struct ChunkFacing;
+bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n,
+                     ChunkFacing* group = 0);
 
 static inline unsigned int chunkSectionBytes(const ChunkSection* s) {
     return (unsigned int)(s->meshCap + s->waterCap + s->leavesCap + s->noMipCap) * (unsigned int)sizeof(DrawVertex);

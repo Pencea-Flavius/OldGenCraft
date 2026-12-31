@@ -145,6 +145,7 @@ bool worldSetBlockAndData(World* w, int x, int y, int z, unsigned char id, unsig
         lightOnBlockChanged(w, x, y, z);
 
         if (lightEmit(was) > 0 && lightEmit(id) == 0) worldRemoveBlockLight(w, x, y, z);
+        else if (lightEmit(id) > 0) worldAddBlockLight(w, x, y, z);
     } else if (g_genLitCapture &&
                (lightOpacity(was) != lightOpacity(id) || lightEmit(was) != lightEmit(id))) {
         worldGenWroteLit(w, x, y, z);
@@ -153,7 +154,17 @@ bool worldSetBlockAndData(World* w, int x, int y, int z, unsigned char id, unsig
     return true;
 }
 
-static int g_editBurst = 0;
+static EditSection g_editBurst[16];
+static int g_editBurstN = 0;
+static void editBurstAdd(int ci, int si) {
+    int k = 0;
+    while (k < g_editBurstN && !(g_editBurst[k].ci == ci && g_editBurst[k].si == si)) k++;
+    if (k < g_editBurstN) {
+        for (g_editBurstN--; k < g_editBurstN; k++) g_editBurst[k] = g_editBurst[k + 1];
+    }
+    if (g_editBurstN == 16) return;
+    g_editBurst[g_editBurstN].ci = (short)ci; g_editBurst[g_editBurstN++].si = (short)si;
+}
 bool g_playerEditFrame = false;
 
 static bool editQueuePromote(int ci, int si) {
@@ -181,26 +192,19 @@ void worldRebuildRegionNow(World* w, int x0, int y0, int z0, int x1, int y1, int
         if (++y1 > WORLD_H - 1) y1 = WORLD_H - 1;
         x0--; z0--; x1++; z1++;
     }
-    int burst[8][2], nb = 0;
     for (int cx = x0 >> 4; cx <= (x1 >> 4); cx++)
     for (int cz = z0 >> 4; cz <= (z1 >> 4); cz++) {
         if (!worldChunkSettled(w, cx, cz)) continue;
         int ci = worldSlotIndex(w, cx, cz);
         for (int si = y0 / SECTION_SY; si <= y1 / SECTION_SY; si++) {
             editQueueForceHead(ci, si);
-            bool seen = false;
-            for (int k = 0; k < nb; k++) if (burst[k][0] == ci && burst[k][1] == si) { seen = true; break; }
-            if (!seen && nb < 8) { burst[nb][0] = ci; burst[nb][1] = si; nb++; }
+            if (together) editBurstAdd(ci, si);
         }
     }
 
     int mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
     if (worldChunkSettled(w, mx >> 4, mz >> 4))
         editQueueForceHead(worldSlotIndex(w, mx >> 4, mz >> 4), my / SECTION_SY);
-
-    if (!together) return;
-    g_editBurst += nb;
-    if (g_editBurst > 16) g_editBurst = 16;
 }
 
 void worldRebuildAroundNow(World* w, int x, int y, int z) {
@@ -208,7 +212,6 @@ void worldRebuildAroundNow(World* w, int x, int y, int z) {
 
     if (w->simTick || !w->lightReady) return;
 
-    int burst[8][2], nb = 0;
     for (int pass = 0; pass < 2; pass++)
     for (int dz = 1; dz >= -1; dz--)
     for (int dx = 1; dx >= -1; dx--)
@@ -221,18 +224,14 @@ void worldRebuildAroundNow(World* w, int x, int y, int z) {
         if (!worldChunkSettled(w, cx, cz)) continue;
         int ci = worldSlotIndex(w, cx, cz), si = ny / SECTION_SY;
         editQueueForceHead(ci, si);
-        if (!faceOrSelf) continue;
-        bool seen = false;
-        for (int k = 0; k < nb; k++) if (burst[k][0] == ci && burst[k][1] == si) { seen = true; break; }
-        if (!seen && nb < 8) { burst[nb][0] = ci; burst[nb][1] = si; nb++; }
+        if (faceOrSelf) editBurstAdd(ci, si);
     }
 
-    if (worldChunkSettled(w, x >> 4, z >> 4))
+    if (worldChunkSettled(w, x >> 4, z >> 4)) {
         editQueueForceHead(worldSlotIndex(w, x >> 4, z >> 4), y / SECTION_SY);
-
+        editBurstAdd(worldSlotIndex(w, x >> 4, z >> 4), y / SECTION_SY);
+    }
     g_playerEditFrame = true;
-    g_editBurst += nb;
-    if (g_editBurst > 16) g_editBurst = 16;
 }
 
 int worldEditQueueDepth() { return g_editQueueN; }
@@ -279,7 +278,17 @@ void worldDrainPlayerEdits(World* w, int maxSections) {
     static const unsigned int TIME_BUDGET_US = 1000;
 
     unsigned int tStart = sysTimeUs();
-    int burst = g_editBurst; g_editBurst = 0;
+
+    int burst = 0;
+    for (int k = 0; k < g_editBurstN; k++) burst += editQueuePromote(g_editBurst[k].ci, g_editBurst[k].si);
+    g_editBurstN = 0;
+#if defined(PLATFORM_3DS)
+
+    if (chunkMeshAsyncOn()) {
+        while (g_editQueueN > burst) editQueueRemoveAt(g_editQueueN - 1);
+        maxSections = 0;
+    }
+#endif
     int n = g_editQueueN < maxSections ? g_editQueueN : maxSections;
     if (n < burst) n = g_editQueueN < burst ? g_editQueueN : burst;
     for (int i = 0; i < n; i++) {

@@ -74,6 +74,7 @@ float s_pressX = 0, s_pressY = 0, s_lastMx = 0, s_lastMy = 0;
 int s_pressOn = -1, s_grab = -1;
 bool s_byTap = false;
 bool s_stylus = true;
+bool s_lit = true;
 int s_dragRows = 0;
 float s_rowY = 0;
 bool slideMine() { return true; }
@@ -306,6 +307,7 @@ bool ctrTapped() { return s_tapped; }
 int ctrDragRows(float* x, float* y) { const int r = s_dragRows; s_dragRows = 0; *x = s_pressX; *y = s_pressY; return r; }
 void ctrDragTake() { s_long = true; }
 bool inputTouchLast() { return s_stylus; }
+bool inputTouchFocusShown() { return s_lit; }
 void inputTouchClip(float x, float y, float w, float h, float up) {
     const int by = (int)floorf(up + 0.5f);
     g_renderer.UiShift(0, -by);
@@ -341,6 +343,7 @@ unsigned int ctrTouchFrame(bool down, int px, int py, bool keys) {
     s_tapped = false;
     s_slideOn = s_slideAsked; s_slideAsked = false;
     if (!s_slideOn) { s_slideHeld = s_slideLet = false; s_slideD = s_slideV = s_slideLeft = 0; }
+    if (keys && !down) s_lit = true;
     if (edge) s_stylus = true;
     else if (keys && !down && s_stylus) { s_stylus = s_clickPending = s_byTap = false; s_slideLeft = 0; s_tx = -1; s_grab = -1; }
     if (s_playing) {
@@ -395,6 +398,13 @@ unsigned int ctrTouchFrame(bool down, int px, int py, bool keys) {
         s_lastMy = atY;
         if (up && s_slideHeld) { s_slideHeld = false; s_slideLet = true; }
         const bool tap = up && s_press && !s_dragged && s_grab < 0 && on == s_pressOn;
+        if (down) {
+            const float mx = s_mx, my = s_my;
+            if (s_grab < 0) reach(w, n);
+            const int under = hit(w, n, s_mx, s_my);
+            s_mx = mx; s_my = my;
+            s_lit = s_press && !s_dragged && (s_grab >= 0 || grab || (under >= 0 && under == s_pressOn && w[under].kind != PC_WIDGET_TAB));
+        } else if (up) s_lit = false;
         s_byTap = tap && on >= 0 && w[on].kind == PC_WIDGET_SLIDER ? true : s_byTap && !edge;
         if (grab || (tap && s_byTap)) s_grab = s_pressOn;
         if (((up && !s_byTap) || s_grab >= n) && s_grab >= 0) { s_grab = -1; s_tx = -1; }

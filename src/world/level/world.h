@@ -807,6 +807,7 @@ void worldScheduleChunkTicks(World* w, int cx, int cz);
 void worldRecalcHeightmap(World* w);
 void worldUpdateLights(World* w);
 void worldMarkAllDirty(World* w);
+void worldAddBlockLight(World* w, int x, int y, int z);
 void worldRemoveBlockLight(World* w, int x, int y, int z);
 
 void lightQueuesReserve(World* w);

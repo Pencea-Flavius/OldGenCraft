@@ -109,15 +109,15 @@ bool inputTouchActive();
 inline bool inputTouchLast() { return inputTouchActive(); }
 bool inputTouchMayBlock();
 bool inputTouchCrosshair();
-
-bool inputTouchFocusShown();
 void inputTouchHold(unsigned int btn);
 bool inputTouchPointer();
 bool inputTouchAiming();
 void inputTouchPick(float* yRot, float* xRot);
 #endif
 
-#if defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
+
+bool inputTouchFocusShown();
 inline bool menuFocusShown(bool focused) { return focused && inputTouchFocusShown(); }
 #else
 inline bool menuFocusShown(bool focused) { return focused; }

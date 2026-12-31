@@ -1,5 +1,6 @@
 #include "render/render_manager.h"
 #include "platform/sys.h"
+#include "client/renderer/level/cave_cull.h"
 #include "world/level/chunk/chunk.h"
 #include "world/level/chunk/mesh_sink.h"
 #include "client/renderer/level/frustum.h"
@@ -160,6 +161,9 @@ static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int 
 
     if (sectionCannotEmit(w, ox, oz, si)) {
         chunkSectionFreeLayers(s);
+#if defined(PLATFORM_PSP)
+        memset(s->link, CAVE_ALL_OPEN, sizeof s->link);
+#endif
         s->skyLit = false;
         s->dirty = false;
 
@@ -192,6 +196,20 @@ static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int 
     bool leavesCull   = leafCullBand(c, y0, y1, g_camX, g_camY, g_camZ, g_fancyGraphics != 0);
 
     tileAlloc();
+
+#if defined(PLATFORM_PSP)
+    {
+        unsigned short open[256];
+        for (int i = 0; i < 256; i++) {
+            unsigned char id[SECTION_SY];
+            blockSpanGet(w, ox + (i >> 4), y0, oz + (i & 15), SECTION_SY, id);
+            unsigned m = 0;
+            for (int y = 0; y < SECTION_SY; y++) m |= (unsigned)!isOpaque(id[y]) << y;
+            open[i] = (unsigned short)m;
+        }
+        caveLinks(open, s->link);
+    }
+#endif
 
     bool oom = false;
 
@@ -236,7 +254,11 @@ static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int 
             chunkFacingSort(&face[1], g_stage[2], n2);
             chunkFacingSort(&face[2], g_stage[3], nPlant);
 #endif
+#if defined(PLATFORM_PSP)
+            ok &= chunkLayerStore(s, &s->mesh,   &s->meshCap,   &s->vertexCount, g_stage[0], n0, &s->face[0]);
+#else
             ok &= chunkLayerStore(s, &s->mesh,   &s->meshCap,   &s->vertexCount, g_stage[0], n0);
+#endif
             ok &= chunkLayerStore(s, &s->water,  &s->waterCap,  &s->waterCount,  g_stage[1], n1);
             ok &= chunkLayerStore(s, &s->leaves, &s->leavesCap, &s->leavesCount, g_stage[2], n2);
             const bool noMipOk = chunkLayerStore(s, &s->noMip, &s->noMipCap, &s->noMipCount, g_stage[3], n3);
@@ -595,6 +617,10 @@ int chunkMeshAsyncCollect(const World* w) {
     s->noMip = r->noMip;   s->noMipCount = r->noMipCount;   s->noMipCap = r->noMipCap;
     s->noMipLavaStart = r->noMipLavaStart;
     s->noMipPlantStart = r->noMipPlantStart;
+#if defined(PLATFORM_PSP)
+    memcpy(s->face, r->face, sizeof s->face);
+    memcpy(s->link, r->link, sizeof s->link);
+#endif
     s->ox = r->ox; s->oy = r->oy; s->oz = r->oz;
     s->by0 = r->by0; s->by1 = r->by1;
     s->lby0 = r->lby0; s->lby1 = r->lby1;

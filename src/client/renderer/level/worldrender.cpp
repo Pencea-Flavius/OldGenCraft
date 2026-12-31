@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "client/renderer/level/frustum.h"
+#include "client/renderer/level/cave_cull.h"
 #include "client/renderer/level/redstone_dynamic.h"
 #include "client/renderer/level/near_patch.h"
 
@@ -29,7 +30,7 @@ void streamFreeSection(ChunkSection* s) {
     s->dirty = true;
 }
 
-static const ChunkMesh* g_visChunks[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
+static ChunkMesh* g_visChunks[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
 static int g_nVisChunks = 0;
 
 struct OpaqueSec { float d2; const ChunkSection* s; };
@@ -675,7 +676,12 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
         static int s_sinceBurst = 100;
         s_sinceBurst = g_playerEditFrame ? 0 : s_sinceBurst + 1;
         g_playerEditFrame = false;
-        if (chunkMeshAsyncIdle() && nc > 0 && s_sinceBurst > 8) {
+#if defined(PLATFORM_3DS)
+        const int hold = 0;
+#else
+        const int hold = 8;
+#endif
+        if (chunkMeshAsyncIdle() && nc > 0 && s_sinceBurst > hold) {
 #if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
             for (int k = 0; k < nc && chunkMeshAsyncIdle(); k++) chunkMeshAsyncDispatch(cand[k].c, w, cand[k].si);
 #else
@@ -786,6 +792,34 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
         c->allHidden = off;
         if (!off) g_visChunks[g_nVisChunks++] = c;
     }
+#if defined(PLATFORM_PSP)
+
+    {
+        static unsigned char seen[CAVE_W][CAVE_W];
+        const int ecx = (int)floorf(g_frustumEye[0]) >> 4, ecz = (int)floorf(g_frustumEye[2]) >> 4;
+        int r = 0;
+        for (int i = 0; i < g_nVisChunks; i++) {
+            const int dx = abs((g_visChunks[i]->ox >> 4) - ecx), dz = abs((g_visChunks[i]->oz >> 4) - ecz);
+            if (dx > r) r = dx;
+            if (dz > r) r = dz;
+        }
+        if (r <= CAVE_R) {
+            caveWalk(seen, r, (int)floorf(g_frustumEye[1]) >> 4, [&](int dx, int dz, int sy) -> const unsigned char* {
+                const int cx = ecx + dx, cz = ecz + dz;
+                if (!worldChunkInBounds(cx, cz)) return 0;
+                const LevelChunk* lc = worldSlot(w, cx, cz);
+                if (!lc->resident || !lc->isAt(cx, cz) || worldSlotBusy(lc)) return 0;
+                const ChunkMesh* c = worldMesh(w, cx, cz);
+                return c->sec[sy].dirty || chunkMeshAsyncBuilding(c, sy) ? 0 : c->sec[sy].link;
+            });
+            for (int i = 0; i < g_nVisChunks; i++) {
+                ChunkMesh* c = g_visChunks[i];
+                const int bits = seen[(c->ox >> 4) - ecx + CAVE_R][(c->oz >> 4) - ecz + CAVE_R];
+                for (int si = 0; si < N_SECTIONS; si++) if (!(bits >> si & 1)) c->sec[si].visible = false;
+            }
+        }
+    }
+#endif
 #if WORLD_SIZE_CHUNKS
     seaCollect(w, camX, camZ, drawCull(viewDist));
 #endif

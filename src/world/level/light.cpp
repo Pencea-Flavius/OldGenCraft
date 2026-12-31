@@ -63,7 +63,20 @@ static bool g_markRecord = false;
 static int g_recCx = 0, g_recCz = 0;
 struct LightRec { unsigned int p; unsigned char old; };
 static std::vector<LightRec> g_rec;
+
+static bool g_editMarks = false;
+static int g_markLast = -1;
+static void markEdit(World* w, int x, int y, int z) {
+    const int lx = x & 15, ly = y & 15, lz = z & 15;
+    if (lx > 0 && lx < 15 && ly > 0 && ly < 15 && lz > 0 && lz < 15) {
+        const int sec = worldSlotIndex(w, x >> 4, z >> 4) * N_SECTIONS + (y >> 4);
+        if (sec == g_markLast) return;
+        g_markLast = sec;
+    }
+    worldMarkDirty(w, x, y, z);
+}
 static inline void floodMark(World* w, int x, int y, int z, int old) {
+    if (g_editMarks) { markEdit(w, x, y, z); return; }
     if (!g_floodMarks) return;
     if (!g_markRecord) { markReaders(w, x, y, z); return; }
     if ((x >> 4) == g_recCx && (z >> 4) == g_recCz) return;
@@ -539,7 +552,8 @@ void worldRemoveBlockLight(World* w, int x, int y, int z) {
     int start = lightBlockGet(w, x, y, z);
     if (start <= 0) return;
     lightBlockSet(w, x, y, z, 0);
-    worldMarkDirty(w, x, y, z);
+    g_markLast = -1;
+    markEdit(w, x, y, z);
     rem.push_back({ x, y, z, start });
 
     size_t head = 0;
@@ -554,7 +568,7 @@ void worldRemoveBlockLight(World* w, int x, int y, int z) {
 
                 int e = lightEmit(worldBlock(w, nx, ny, nz));
                 lightBlockSet(w, nx, ny, nz, 0);
-                worldMarkDirty(w, nx, ny, nz);
+                markEdit(w, nx, ny, nz);
                 if (e > 0) { lightBlockSet(w, nx, ny, nz, e); g_lightBfs.push_back(lpack(w, nx, ny, nz)); }
                 else rem.push_back({ nx, ny, nz, nl });
             } else {
@@ -563,7 +577,23 @@ void worldRemoveBlockLight(World* w, int x, int y, int z) {
             }
         }
     }
+    const bool yield = g_lightYield;
+    g_lightYield = false;
     lightFlood(w, 1);
+    g_lightYield = yield;
+}
+
+void worldAddBlockLight(World* w, int x, int y, int z) {
+    const int e = lightEmit(worldBlock(w, x, y, z));
+    if (lightBlockGet(w, x, y, z) >= e) return;
+    const bool yield = g_lightYield;
+    g_lightYield = false; g_editMarks = true; g_markLast = -1;
+    lightBlockSet(w, x, y, z, e);
+    markEdit(w, x, y, z);
+    g_lightBfs.clear();
+    g_lightBfs.push_back(lpack(w, x, y, z));
+    lightFlood(w, 1);
+    g_lightYield = yield; g_editMarks = false;
 }
 
 void lightOnBlockChanged(World* w, int x, int y, int z) {

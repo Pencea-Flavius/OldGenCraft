@@ -65,7 +65,8 @@ struct World;
 void chunkPackInto(DrawVertex* d, const ChunkVertex* s, int n,
                    int ox, int oy, int oz, int* qlo, int* qhi);
 
-DrawVertex* chunkPackFinish(const DrawVertex* staging, int n);
+struct ChunkFacing;
+DrawVertex* chunkPackFinish(const DrawVertex* staging, int n, ChunkFacing* group = 0);
 
 float chunkPackDecodeY(int q, int oy);
 

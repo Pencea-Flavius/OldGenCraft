@@ -30,6 +30,12 @@ Each zip has a `README.txt` with the install steps.
 **Xbox**
 - Hearts, the experience bar and item numbers no longer vanish for a frame now and then.
 
+**PSP, Wii, GameCube, Xbox and 3DS**
+- Parts of the world no longer vanish while you stand in a Nether portal or have Nausea.
+
+**PSP-2000 and newer, Wii, Xbox, 3DS, Android and PC**
+- Ghasts and the Ender Dragon can be seen as far as your view distance goes, instead of 32 blocks. Ghasts out there also move and shoot.
+
 **All platforms**
 - Zombie pigmen leave you alone until you hit one of them. Before, they attacked anyone who came within 5 blocks. Once angry, they come faster.
 - **Distance Fog** can be turned off, and is thinner than before.

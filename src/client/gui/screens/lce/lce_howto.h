@@ -19,7 +19,17 @@ static const LceHowToTopic kLceHowTo[] = {
       "\n"
       "- Hearts, the experience bar and item numbers no longer vanish for a moment on the Xbox.\n"
       "\n"
+      "- Parts of the world no longer vanish while you stand in a Nether Portal or have Nausea.\n"
+      "\n"
       "- Zombie Pigmen leave you alone until you hit one of them.\n"
+#if !defined(PLATFORM_PS2) && !defined(PLATFORM_GC)
+      "\n"
+#if defined(PLATFORM_PSP)
+      "- On the PSP-2000 and newer, Ghasts and the Ender Dragon can be seen as far as the View Distance goes.\n"
+#else
+      "- Ghasts and the Ender Dragon can be seen as far as the View Distance goes.\n"
+#endif
+#endif
       "\n"
       "- Distance Fog is thinner and can be turned off. Versions with split screen also have a setting for a smaller crosshair.\n"
       "\n"

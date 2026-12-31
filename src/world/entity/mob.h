@@ -19,6 +19,8 @@ class Sensing;
 
 float mobAiRange();
 
+bool mobSeenToTheEdge(const Entity* e);
+
 struct MobGear {
     ItemInstance* item[5];
     float drop[5];

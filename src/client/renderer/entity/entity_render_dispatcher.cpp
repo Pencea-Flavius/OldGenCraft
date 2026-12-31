@@ -168,7 +168,7 @@ void EntityRenderDispatcher::renderAll(Level* level, float a) {
         if (!worldColumnDrawn(&g_world, e->x, e->z)) continue;
         if (level->player) {
             float dx = e->x - level->player->x, dy = e->y - level->player->y, dz = e->z - level->player->z;
-            if (dx * dx + dy * dy + dz * dz > entDist2) continue;
+            if (dx * dx + dy * dy + dz * dz > entDist2 && !mobSeenToTheEdge(e)) continue;
             if (!e->shouldRender(level->player->x, level->player->y, level->player->z)) continue;
         }
 

@@ -22,8 +22,7 @@ void worldSetFrustumCamera(float, float, float, float, float, float,
     g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     mat4Mul(clip.m, proj.m, view.m);
     const float* c = (const float*)&clip;
-    const float* v = (const float*)&view;
-    for (int i = 0; i < 3; i++) g_frustumEye[i] = -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]);
+    mat4Eye(view.m, g_frustumEye);
 
     g_frustum[0][0]=c[3]-c[0];  g_frustum[0][1]=c[7]-c[4];  g_frustum[0][2]=c[11]-c[8];  g_frustum[0][3]=c[15]-c[12]; normalizePlane(0);
     g_frustum[1][0]=c[3]+c[0];  g_frustum[1][1]=c[7]+c[4];  g_frustum[1][2]=c[11]+c[8];  g_frustum[1][3]=c[15]+c[12]; normalizePlane(1);

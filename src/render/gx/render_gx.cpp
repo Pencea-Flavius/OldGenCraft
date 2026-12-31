@@ -2,6 +2,7 @@
 #include "util/prof.h"
 #include "render/render_manager.h"
 #include "render/gx/chunk_facing.h"
+#include "util/mat4.h"
 #include "gpu/texture.h"
 #include <gccore.h>
 #include <png.h>
@@ -445,12 +446,12 @@ void drawChunk(const unsigned char* data, int count) {
     if (!f || !s_cull || sum * 6 != (unsigned int)count) { drawFaces(data, count / 6); return; }
 
     int start = 0, run = 0;
+    float at3[3];
+    mat4Eye(s_model, at3);
     for (int d = 0, at = 0; d < 7; at += f->n[d], d++) {
         bool seen = true;
         if (d < 6) {
-            const float* c = s_model + (d >> 1) * 4;
-            const float* t = s_model + 12;
-            const float eye = -(c[0] * t[0] + c[1] * t[1] + c[2] * t[2]) / (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) * 32768.0f;
+            const float eye = at3[d >> 1] * 32768.0f;
             const bool above = ((d & 1) != 0) == s_frontCCW;
             seen = above ? eye > f->at[d] - 1 : eye < f->at[d] + 1;
         }

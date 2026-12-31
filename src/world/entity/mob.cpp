@@ -23,6 +23,20 @@ float mobAiRange() {
     extern float g_viewDist;
     return (g_viewDist <= 16.0f) ? 32.0f : 48.0f;
 }
+
+bool mobSeenToTheEdge(const Entity* e) {
+#if defined(PLATFORM_PS2) || defined(PLATFORM_GC)
+    (void)e;
+    return false;
+#else
+#if defined(PLATFORM_PSP)
+    extern int g_lowMemPsp;
+    if (g_lowMemPsp) return false;
+#endif
+    const int id = e->getEntityTypeId();
+    return id == EntityTypes::IdGhast || id == EntityTypes::IdEnderDragon;
+#endif
+}
 #include "client/player/player_state.h"
 #include "nbt/compound_tag.h"
 #include "nbt/list_tag.h"
@@ -655,7 +669,10 @@ void Mob::aiStep() {
     bool farAway = false;
     if (const LocalPlayer* p = level->nearestPlayer(x, y, z)) {
         float ddx = x - p->x, ddy = y - p->y, ddz = z - p->z;
-        farAway = (ddx * ddx + ddy * ddy + ddz * ddz) > (mobAiRange() * mobAiRange())
+        float range = mobAiRange();
+        extern float g_viewDist;
+        if (mobSeenToTheEdge(this)) range = fmaxf(range, g_viewDist * 1.5f + 8.0f);
+        farAway = (ddx * ddx + ddy * ddy + ddz * ddz) > range * range
                   && extraWanderQuadrant() < 0;
     }
 

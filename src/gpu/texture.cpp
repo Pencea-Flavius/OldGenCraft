@@ -115,7 +115,10 @@ static inline unsigned short pack16(const unsigned char* s, int psm) {
     return (unsigned short)(((s[2] >> 3) << 11) | ((s[1] >> 2) << 5) | (s[0] >> 3));
 }
 
-#define TEX_BORROW (defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX))
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP) || \
+    (defined(PLATFORM_PS2) && !defined(ALLOC_TRACE))
+#define TEX_BORROW 1
+#endif
 #if TEX_BORROW
 void* chunkMeshBorrow(size_t n);
 void chunkMeshFree(void* p);
@@ -404,7 +407,7 @@ bool textureLoadMipLevel(Texture* tex, int level, const char* path) {
     void* data = texAlloc(tex->vram, (size_t)w * h * 4, &gotVram);
     if (!data) { pngClose(png); return false; }
 
-    if (tex->vram && !gotVram) { free(data); pngClose(png); return false; }
+    if (tex->vram && !gotVram) { texFree(false, data); pngClose(png); return false; }
 
     for (int y = 0; y < h; y++)
         if (!pngReadRow(png, (unsigned char*)data + (size_t)y * w * 4)) {
@@ -593,7 +596,7 @@ void textureGenMips(Texture* tex, int minSize) {
             tex->mip[i] = texAlloc(tex->vram, (size_t)dstW * dstH * 4, &gotVram);
             if (!tex->mip[i]) break;
 
-            if (tex->vram && !gotVram) { free(tex->mip[i]); tex->mip[i] = 0; break; }
+            if (tex->vram && !gotVram) { texFree(false, tex->mip[i]); tex->mip[i] = 0; break; }
         }
         downsample2x(src, w, h, (unsigned char*)tex->mip[i]);
         dcacheFlush(tex->mip[i], (size_t)dstW * dstH * 4);

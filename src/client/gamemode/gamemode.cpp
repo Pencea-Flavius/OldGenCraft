@@ -998,6 +998,12 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
         const bool use = (sel && (sel->id == ITEM_POTION || (sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK))) ||
                          (it && it->getUseAnimation() == 4) || (it && it->isFood() && g_level.player->canEat(false));
         if (use) return BTN_LTRIGGER;
+
+        if (sel && sel->id == ITEM_EYE_OF_ENDER && !e &&
+            !worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, playerPickAim().yRot, playerPickAim().xRot, 5.0f).hit) {
+            if (once) *once = true;
+            return BTN_LTRIGGER;
+        }
         ArmorItem* armor = !e && sel ? ArmorItem::asArmor(*sel) : 0;
         if (armor && !g_level.player->getArmor(armor->getSlot())) { if (once) *once = true; return BTN_LTRIGGER; }
         if (!e) return BTN_RTRIGGER;

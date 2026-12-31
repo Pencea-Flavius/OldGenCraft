@@ -47,6 +47,9 @@ Each zip has a `README.txt` with the install steps.
 **Nintendo 3DS and Android**
 - Buttons in the menus are lit only while you touch them.
 
+**Android**
+- Keeping a finger on the open air now throws the eye of ender. Before, only a short tap did.
+
 **All platforms**
 - Placing torches and breaking blocks takes less time, most of all on the 3DS and the GameCube.
 

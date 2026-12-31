@@ -372,6 +372,8 @@ what happened and on which console or phone. For questions and help there is the
   4444 texture format.
 - [**SzyZET777**](https://github.com/SzyZET777): two mesher optimisations and a cleaner queue
   for player edits, which also uncovered a bug.
+- [**Sawkez**](https://github.com/Sawkez): found why the controls lagged on the PlayStation 2,
+  the SD card adapter (MX4SIO) driver that kept looking for a card while you played.
 - [**Stann**](https://github.com/ThatStann): the button icons, the controller drawings and the
   delete-world button.
 - **Total_Noob**: [DS3Remapper](https://github.com/rereprep/VanillaDS3Remapper), which makes the

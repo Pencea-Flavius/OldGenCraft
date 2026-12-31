@@ -42,6 +42,10 @@ bool guiPanelMakesRoom(float w) {
 static bool bigPanels() { return 22 * glesUiPlainScale() < 0.12f * androidDpi(); }
 #endif
 
+extern int g_splitVertical;
+
+static bool sideBySide() { return g_level.playerCount > 1 && g_splitVertical; }
+
 static unsigned int rgbToAbgr(int rgb) {
     return 0xFF000000u | ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
 }
@@ -574,7 +578,7 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
 
     if (extraInput(pressed)) return;
 
-    if ((pressed & BTN_RTRIGGER) && whatsThisOn()) {
+    if ((pressed & BTN_RTRIGGER) && whatsThisOn() && !sideBySide()) {
         const int under = slotUnder(ptrX, ptrY, 0, 0, 0);
         if (under >= 0 && !menu.slots[under].isNull()) {
             hintsWhatsThis(menu.slots[under].id, menu.slots[under].data);
@@ -637,7 +641,7 @@ int LceContainerScreen::hints(ButtonHint* h) {
     if (y) h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, y };
     n += extraHints(&h[n]);
 
-    if (active && g_level.player && whatsThisOn()) {
+    if (active && g_level.player && whatsThisOn() && !sideBySide()) {
         const int under = slotUnder(ptrX, ptrY, 0, 0, 0);
         if (under >= 0 && !menu.slots[under].isNull())
             h[n++] = (ButtonHint){ menuShoulderIcon(true), BTN_RTRIGGER, "What's This?" };

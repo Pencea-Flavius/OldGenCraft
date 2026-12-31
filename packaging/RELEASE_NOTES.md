@@ -38,7 +38,7 @@ Each zip has a `README.txt` with the install steps.
 **Split screen** (PlayStation 2, Wii, GameCube, Xbox and PC)
 - Blocks broken far away from the other player disappear at once. It could take a second, most of all on the PlayStation 2.
 - The crosshair is smaller with two players. **Large Split Screen Crosshair** brings the big one back.
-- With **Vertical Split Screen**, long rows of button prompts are no longer cut off at the edge of a player's half.
+- With **Vertical Split Screen**, long rows of button prompts are no longer cut off at the edge of a player's half. **What's This?** is not offered there: its window has no room.
 - **Large Crosshair** does the same for playing alone: turn it off for a smaller one.
 - The chat says who joined and who left the game.
 

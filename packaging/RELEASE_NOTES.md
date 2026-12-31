@@ -39,6 +39,7 @@ Each zip has a `README.txt` with the install steps.
 **All platforms**
 - The same memory fixes are in every version.
 - Torches and other light blocks are brighter at night, as on the consoles. They were too dark.
+- Chests, signs, mob heads and enchanting tables no longer glow in the dark: they are as dark as the blocks around them. New in the second upload.
 - Climbing into a boat from the water while you hold jump no longer throws you out again. Press jump once more to get out.
 - A baby zombie riding a chicken now chases you and hits, and its body turns with its head.
 - The end poem is twice as big on PS2, Wii, GameCube and Xbox. Speeding it up is slower now, so you can still read it, and the text no longer runs over the buttons.

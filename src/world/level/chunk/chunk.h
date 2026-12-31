@@ -335,7 +335,6 @@ static inline float brightGammaApply(float b, float gamma) {
 void chunkInitBrightRamp(void);
 
 #define ENTITY_LIGHT_FLOOR     0.0f
-#define TILE_ENTITY_LIGHT_FLOOR 0.4f
 static inline unsigned int brightColorFloored(int raw, float floorB) {
     if (raw < 0)  raw = 0;
     if (raw > 15) raw = 15;

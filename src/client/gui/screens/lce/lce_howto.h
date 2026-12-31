@@ -21,7 +21,7 @@ static const LceHowToTopic kLceHowTo[] = {
       "\n"
       "- Dense places like jungles no longer fill up the memory on the Nintendo GameCube.\n"
       "\n"
-      "- Torches are brighter, and fewer monsters appear outside at night.\n"
+      "- Torches are brighter, chests and signs no longer glow in the dark, and fewer monsters appear outside at night.\n"
       "\n"
       "- Boats let you in from the water, and baby zombies riding chickens attack.\n"
       "\n"

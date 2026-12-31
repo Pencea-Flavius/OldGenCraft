@@ -482,7 +482,7 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
 #if MAX_LOCAL_PLAYERS > 1
 
     if (spareX < 0) {
-        const float right = 480.0f + spareX + g_renderer.UiEdge(spareX, 10);
+        const float right = 472.0f + spareX + g_renderer.UiEdge(spareX, 10);
         float w = 6.0f, words = 0.0f;
         for (int i = 0; i < n; i++) {
             w += (buttonIconRect(hints[i].icon, false).w + 3.0f) * scale;

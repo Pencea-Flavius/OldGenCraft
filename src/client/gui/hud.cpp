@@ -887,7 +887,11 @@ void hotbarDraw(MenuState& s) {
         void apply() {
             int sx, sy;
             g_renderer.UiSpare(&sx, &sy);
-            g_renderer.UiShift(0, g_renderer.UiEdge(sy, 16));
+            int up = 0;
+#if MAX_LOCAL_PLAYERS > 1
+            if (sx < 0) up = 10;
+#endif
+            g_renderer.UiShift(0, g_renderer.UiEdge(sy, 16) - up);
         }
         ~UiBottom() { g_renderer.UiShift(0, 0); }
     } uiBottom;

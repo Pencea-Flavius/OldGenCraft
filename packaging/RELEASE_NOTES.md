@@ -40,6 +40,7 @@ Each zip has a `README.txt` with the install steps.
 
 **PlayStation 2**
 - Mobs are drawn about three times faster, so places with many animals or monsters run better. Measured in an emulator.
+- **View Distance now goes up to Normal**, 4×4 chunks. It uses Smart leaves: picking Fancy leaves takes you back to Short. With two players it stays at Short. Tested in an emulator only, so please tell us how it runs on yours.
 
 **PSP**
 - Caves you cannot see are no longer drawn. Looking down at the ground sends the PSP much less to draw, often less than half. Counted in an emulator, so please tell us how it feels on yours.
@@ -49,6 +50,7 @@ Each zip has a `README.txt` with the install steps.
 
 **Android**
 - Keeping a finger on the open air now throws the eye of ender. Before, only a short tap did.
+- Snowballs, eggs, ender pearls, splash potions and Bottles o' Enchanting are thrown like in Pocket Edition: keep your finger on the screen and they keep flying until you lift it. A tap no longer throws them, it opens the chest or door you touch.
 
 **All platforms**
 - Placing torches and breaking blocks takes less time, most of all on the 3DS and the GameCube.

@@ -445,14 +445,34 @@ static void trackHit(unsigned int real, unsigned int pressed, unsigned int held)
     if (s_hitNow && (real & BTN_RTRIGGER)) s_hitPress = true;
 }
 
+#if defined(PLATFORM_ANDROID)
+
+static bool isThrown(const ItemInstance* s) {
+    return s && (s->id == ITEM_SNOWBALL || s->id == ITEM_EGG || s->id == ITEM_ENDER_PEARL || s->id == ITEM_EXP_BOTTLE ||
+                 (s->id == ITEM_POTION && PotionItem::isThrowable(s->data)));
+}
+static bool s_tapped = false;
+#endif
+
 void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
     if (!g_level.player) return;
+#if defined(PLATFORM_ANDROID)
+    const bool tapped = s_tapped && (pressed & BTN_LTRIGGER);
+    if (tapped) s_tapped = false;
+    const bool throwing = !tapped && isThrown(g_level.player->inventory->getSelected());
+#else
+    const bool tapped = false, throwing = false;
+#endif
 
     if (g_worldBuilt) {
         const unsigned int real = pressed;
         pressed |= autoRepeatClicks(pressed, held);
         trackHit(real, pressed, held);
+#if defined(PLATFORM_ANDROID)
+        if (throwing && (held & BTN_LTRIGGER))
+            pressed = g_useItemDelay ? pressed & ~BTN_LTRIGGER : pressed | BTN_LTRIGGER;
+#endif
     }
 
     if (g_worldBuilt && g_level.player->isUsingItem()) {
@@ -464,7 +484,7 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
     if (g_worldBuilt) {
         ItemInstance* sel = g_level.player->inventory->getSelected();
 
-        if (sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG || sel->id == ITEM_ENDER_PEARL ||
+        if (!tapped && sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG || sel->id == ITEM_ENDER_PEARL ||
                     sel->id == ITEM_EXP_BOTTLE)) {
 
             const bool canThrow = !(sel->id == ITEM_ENDER_PEARL && g_level.player->riding);
@@ -599,7 +619,7 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
                 ItemInstance* usedSel = g_level.player->inventory->getSelected();
                 const int usedId = usedSel && !usedSel->isNull() ? usedSel->id : 0;
                 hintsUseItemOn(worldBlock(&g_world, hit.x, hit.y, hit.z));
-                bool consumed = g_gameMode->useItemOn(g_level.player->inventory->getSelected(),
+                bool consumed = !throwing && g_gameMode->useItemOn(g_level.player->inventory->getSelected(),
                                                       hit, &placedBlock);
                 if (placedBlock && usedId) hintsUseItem(usedId);
 
@@ -614,7 +634,8 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
         if (pressed & BTN_LTRIGGER) {
             ItemInstance* sel = g_level.player->inventory->getSelected();
 #if defined(PLATFORM_ANDROID)
-            if (gameModeTouchBlocks() && !inputTouchMayBlock()) return;
+            if (tapped || (gameModeTouchBlocks() && !inputTouchMayBlock())) return;
+            if (throwing) g_useItemDelay = USE_ITEM_DELAY_TICKS;
 #endif
             if (sel && !sel->isNull() && sel->getItem()) {
 
@@ -980,7 +1001,7 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
     s_hitPress = false;
     ItemInstance* sel = g_level.player->inventory->getSelected();
     Item* it = sel ? sel->getItem() : 0;
-    const bool splash = sel && sel->id == ITEM_POTION && PotionItem::isThrowable(sel->data);
+    const bool thrown = isThrown(sel);
 
     Entity* e = pickEntityOnViewRay(5.0f, blockDistOnViewRay(5.0f), false);
     if (e && e->getEntityTypeId() == EntityTypes::IdItemFrame) {
@@ -993,9 +1014,7 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
         return BTN_LTRIGGER;
     }
     if (hold) {
-
-        if (once) *once = splash;
-        const bool use = (sel && (sel->id == ITEM_POTION || (sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK))) ||
+        const bool use = thrown || (sel && (sel->id == ITEM_POTION || (sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK))) ||
                          (it && it->getUseAnimation() == 4) || (it && it->isFood() && g_level.player->canEat(false));
         if (use) return BTN_LTRIGGER;
 
@@ -1012,7 +1031,8 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
         return BTN_LTRIGGER;
     }
     if (e) { s_hitPress = true; return BTN_RTRIGGER; }
-    return splash ? 0 : BTN_LTRIGGER;
+    s_tapped = thrown;
+    return BTN_LTRIGGER;
 }
 int gameModeTouchRide() {
     Entity* e = g_worldBuilt && g_level.player ? g_level.player->riding : 0;

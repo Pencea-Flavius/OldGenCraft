@@ -321,7 +321,7 @@ static const int   kSquareChunks[3] = { 2, 3, 4 };
 int g_squareChunks = 3;
 extern int g_lowMemPsp;
 
-#if defined(PLATFORM_GC)
+#if defined(PLATFORM_GC) || defined(PLATFORM_PS2)
 static int renderDistChoices() { return RENDER_DIST_RUNGS; }
 #else
 static int renderDistChoices() { return g_lowMemPsp ? 2 : RENDER_DIST_RUNGS; }
@@ -334,7 +334,9 @@ static bool fancyLeavesFit() { return true; }
 static bool fancyLeavesFit() { return !g_lowMemPsp || chunkMeshPoolBytes() >= (6u << 20); }
 #endif
 
-#if (defined(PLATFORM_TV) && !defined(PLATFORM_GC)) || defined(PLATFORM_PC)
+#if defined(PLATFORM_PS2)
+static bool fancyFits(int rd) { return rd < 2; }
+#elif (defined(PLATFORM_TV) && !defined(PLATFORM_GC)) || defined(PLATFORM_PC)
 static bool fancyFits(int) { return true; }
 #else
 static bool fancyFits(int rd) { return !g_lowMemPsp || rd == 0; }

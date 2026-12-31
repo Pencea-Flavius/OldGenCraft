@@ -39,7 +39,7 @@ struct OptionRowDef {
 };
 
 #define OPT_CATEGORIES 4
-#define OPT_MAX_ROWS   18
+#define OPT_MAX_ROWS   20
 
 static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
     {
@@ -82,6 +82,9 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,           "GUI Size",              {"Normal", "Large", 0, 0}, 2, 1 },
 #endif
 #if MAX_LOCAL_PLAYERS > 1
+
+        { 0,           "Large Crosshair",       {"Off", "On", 0, 0}, 2, 1 },
+        { 0,           "Large Split Crosshair", {"Off", "On", 0, 0}, 2, 0 },
         { 0,           "Vertical Split Screen", {"Off", "On", 0, 0}, 2, 0 },
 #endif
     },
@@ -175,7 +178,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
         { 0,              "Bedrock Fog", {"Off", "On", 0, 0}, 2, 0 },
 
-        { 0,              "Fog",         {0, 0, 0, 0}, 11, 0, true, 0, 10 },
+        { 0,              "Distance Fog", {0, 0, 0, 0}, 12, 1, true, -10, 10 },
 #if defined(PLATFORM_TV)
 
         { 0,              "Widescreen",  {"Off", "On", 0, 0}, 2, 0 },
@@ -205,13 +208,13 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 };
 
 #if defined(PLATFORM_PS2)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 6, 14, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 19, 6, 14, 9 };
 #elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15 + MAX_LOCAL_PLAYERS, 6, 15, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 19, 6, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 12, 12, 9 };
 #elif MAX_LOCAL_PLAYERS > 1
-static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 12, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 18, 6, 12, 9 };
 #else
 static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 12, 9 };
 #endif
@@ -245,6 +248,7 @@ extern int   g_hideGui;
 extern float g_hudOpacity;
 extern int   g_particles;
 extern int   g_gameTooltips;
+int g_largeCrosshair[2] = { 1, 0 };
 int g_splitVertical = 0;
 extern int   g_displayHand;
 extern int   g_skinAnim;
@@ -472,7 +476,10 @@ static void optionsApply() {
     g_guiLarge = g_optionValueIdx[CAT_GAME][15] != 0;
 #endif
 #if MAX_LOCAL_PLAYERS > 1
-    g_splitVertical = g_optionValueIdx[CAT_GAME][g_optionRowCount[CAT_GAME] - 1];
+    const int* last = &g_optionValueIdx[CAT_GAME][g_optionRowCount[CAT_GAME] - 1];
+    g_splitVertical = last[0];
+    g_largeCrosshair[1] = last[-1];
+    g_largeCrosshair[0] = last[-2];
 #endif
 #if defined(PLATFORM_ANDROID)
     extern int g_pocketHud;
@@ -505,7 +512,7 @@ static void optionsApply() {
     g_fpsCap30     = !g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30];
     g_bedrockFog   = g_optionValueIdx[CAT_GRAPHICS][ROW_BEDROCKFOG] != 0;
     extern float g_fogAmount;
-    g_fogAmount    = g_optionValueIdx[CAT_GRAPHICS][ROW_FOG] / 10.0f;
+    g_fogAmount    = (g_optionValueIdx[CAT_GRAPHICS][ROW_FOG] - 1) * 0.035f;
 #if defined(PLATFORM_PS2)
     renderPs2SetWidescreen(g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] != 0);
     renderPs2SetProgressive(g_optionValueIdx[CAT_GRAPHICS][ROW_PROGRESSIVE] != 0);
@@ -742,6 +749,7 @@ void optionsLoad() {
             }
 #endif
             if (strcmp(line, "Sound Volume") == 0) strcpy(line, "Master");
+            if (strcmp(line, "Fog") == 0) { val = val > 0 ? 1 + val * 3 : 1; strcpy(line, "Distance Fog"); }
 
             if (strcmp(line, "Auto Save") == 0) {
                 static const int kFromAutoSave[5] = { 0, 1, 1, 1, 2 };
@@ -808,8 +816,7 @@ void optionSetIndex(int c, int r, int v) {
 void optionValueText(int c, int r, char* buf, int cap) {
     const OptionRowDef& d = g_optionRows[c][r];
     int v = g_optionValueIdx[c][r];
-
-    if (c == CAT_GRAPHICS && r == ROW_FOG && v == 0) snprintf(buf, cap, "Minimal");
+    if (c == CAT_GRAPHICS && r == ROW_FOG && v < 2) snprintf(buf, cap, v ? "Minimal" : "Off");
 #if defined(PLATFORM_ANDROID)
     else if (c == CAT_GAME && r == ROW_GUISIZE && v == 0) snprintf(buf, cap, "Auto");
 #endif

@@ -9,8 +9,7 @@
 PigZombie::PigZombie(Level* level)
 :   Zombie(level, ER_PIGZOMBIE_RENDERER),
     angerTime(0),
-    playAngrySoundIn(0),
-    stunedTime(TicksPerSecond * 3)
+    playAngrySoundIn(0)
 {
     runSpeed = 0.25f;
     attackDamage = 5;
@@ -22,7 +21,6 @@ PigZombie::PigZombie(Level* level)
 int PigZombie::getEntityTypeId() const { return EntityTypes::IdPigZombie; }
 
 void PigZombie::tick() {
-    if (stunedTime > 0) stunedTime--;
 
     if (angerTime > 0 && --angerTime == 0) attackTargetId = 0;
     if (playAngrySoundIn > 0) {
@@ -35,14 +33,12 @@ void PigZombie::tick() {
 }
 
 Entity* PigZombie::findAttackTarget() {
-    if (stunedTime != 0) return 0;
-    Entity* t = Monster::findAttackTarget();
-    if (angerTime == 0) {
+    if (angerTime == 0) return 0;
+    return Monster::findAttackTarget();
+}
 
-        if (t && t->distanceTo(x, y, z) < 5.0f) return t;
-        return 0;
-    }
-    return t;
+float PigZombie::getWalkingSpeedModifier() {
+    return Zombie::getWalkingSpeedModifier() * (attackTargetId ? 0.95f / 0.5f : 1.0f);
 }
 
 void PigZombie::alert(Entity* target) {

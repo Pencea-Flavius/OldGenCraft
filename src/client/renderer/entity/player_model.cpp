@@ -839,10 +839,9 @@ void playerModelRender(float a) {
     RenderVec3 tpos = { ax - g_relBaseX, af - g_relBaseY, az - g_relBaseZ }; g_renderer.MatrixTranslateV(&tpos);
     if (p->isSleeping()) {
         static const float SLEEP_ROT[4] = { 90.0f, 0.0f, 270.0f, 180.0f };
-
-        g_renderer.MatrixRotateY((180.0f - SLEEP_ROT[sdir]) * DEG2RAD);
-        g_renderer.MatrixRotateZ(-90.0f * DEG2RAD);
-        g_renderer.MatrixRotateY( 90.0f * DEG2RAD);
+        g_renderer.MatrixRotateY(SLEEP_ROT[sdir] * DEG2RAD);
+        g_renderer.MatrixRotateZ( 90.0f * DEG2RAD);
+        g_renderer.MatrixRotateY(270.0f * DEG2RAD);
     } else {
         rotateLikeMobRenderer(p, ibody, a);
     }

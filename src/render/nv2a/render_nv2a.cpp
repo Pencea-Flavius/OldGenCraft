@@ -78,7 +78,12 @@ unsigned char* ringAlloc(int bytes, int align = 32) {
 const unsigned int PUSH_BYTES = 1024 * 1024;
 uint32_t *s_head = 0, *s_p = 0, *s_kicked = 0;
 
-void kick() { if (s_p != s_kicked) { pb_end(s_p); s_kicked = s_p; } }
+void kick() {
+    if (s_p == s_kicked) return;
+    pb_end(s_p);
+    s_kicked = s_p;
+    s_ringUsed = (s_ringUsed + 4095) & ~4095;
+}
 void waitIdle() {
     kick();
     while (pb_busy()) Sleep(1);
@@ -942,6 +947,7 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     rewind();
     s_lastValid = false;
     s_arenaUsed = s_ringUsed = 0;
+    set(NV097_BREAK_VERTEX_BUFFER_CACHE, 0);
     s_uiShift[0] = s_uiShift[1] = 0;
     s_uiFill = false;
     if (s_frameId % 256 == 0) dropIdle(TEX_IDLE_FRAMES);

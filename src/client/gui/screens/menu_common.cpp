@@ -345,7 +345,7 @@ bool menuOskUpdate(MenuState& s) {
 #if MAX_LOCAL_PLAYERS > 1
         if (oskTarget == OSK_TARGET_GUEST) {
             if (keyboardGaveUp()) playerJoinCancel();
-            else optionsSaveLater();
+            else { optionsSaveLater(); playerJoinSay(true); }
         }
 #endif
 #if defined(PLATFORM_PC)

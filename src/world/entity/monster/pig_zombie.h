@@ -11,7 +11,7 @@ public:
     virtual void tick();
     virtual bool hurt(const DamageSource& source, int damage);
     virtual int  getEntityTypeId() const;
-    virtual int  getAttackTime() { return 40; }
+    virtual float getWalkingSpeedModifier();
 
     bool canSpawn();
 
@@ -32,7 +32,7 @@ protected:
     virtual void readAdditionalSaveData(CompoundTag* tag);
 
 private:
-    int angerTime, playAngrySoundIn, stunedTime;
+    int angerTime, playAngrySoundIn;
 };
 
 #endif

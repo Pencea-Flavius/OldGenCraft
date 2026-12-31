@@ -561,6 +561,15 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
 
     s_secDist = viewDist;
     secWindow(camY, &g_meshSecLo, &g_meshSecHi);
+#if MAX_LOCAL_PLAYERS > 1
+
+    for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+        int lo, hi;
+        secWindow(g_level.players[i]->y, &lo, &hi);
+        if (lo < g_meshSecLo) g_meshSecLo = lo;
+        if (hi > g_meshSecHi) g_meshSecHi = hi;
+    }
+#endif
 
 #if WORLD_SIZE_CHUNKS
     seaRefresh(w);

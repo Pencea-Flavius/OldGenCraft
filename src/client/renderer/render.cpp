@@ -2414,7 +2414,9 @@ void gameRender(MenuState& s) {
         float fogDist = vdEff;
 
         const float fa = g_fogAmount;
-        if (!dimIsNatural()) {
+        const float NO_FOG = 4096.0f;
+        if (!dimIsNatural() && fa < 0.0f) SET_WORLD_FOG(NO_FOG, NO_FOG * 2, g_skyColorNow);
+        else if (!dimIsNatural()) {
             const float fogEnd = (vdEff < 192.0f ? vdEff : 192.0f) * (1.0f - 0.5f * fa);
             SET_WORLD_FOG(vdEff * (0.6f - 0.55f * fa), fogEnd, g_skyColorNow);
             if (fogEnd < vdEff) g_fogCullDist = fogEnd + 24.0f;
@@ -2431,7 +2433,8 @@ void gameRender(MenuState& s) {
             }
         }
 
-        SET_WORLD_FOG(fogDist * (0.9f - 0.2f * fa), fogDist, g_skyColorNow);
+        if (fa < 0.0f && fogDist >= vdEff) SET_WORLD_FOG(NO_FOG, NO_FOG * 2, g_skyColorNow);
+        else SET_WORLD_FOG(fogDist * (0.9f - 0.2f * (fa < 0.0f ? 0.0f : fa)), fogDist, g_skyColorNow);
 
         if (fogDist < vdEff) g_fogCullDist = fogDist + 24.0f;
         }

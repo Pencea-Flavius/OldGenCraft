@@ -15,6 +15,18 @@ struct LceHowToTopic {
 
 static const LceHowToTopic kLceHowTo[] = {
     { "What's New",
+      "\010Old-Gen Edition 2.2.1\013\n"
+      "\n"
+      "- Hearts, the experience bar and item numbers no longer vanish for a moment on the Xbox.\n"
+      "\n"
+      "- Zombie Pigmen leave you alone until you hit one of them.\n"
+      "\n"
+      "- Distance Fog is thinner and can be turned off. Versions with split screen also have a setting for a smaller crosshair.\n"
+      "\n"
+      "- In split screen, blocks broken far from the other player disappear at once, and the chat says who joined and who left.\n"
+      "\n"
+      "- On the PlayStation 2, View Distance goes up to Normal. On Android, keep a finger on the screen to throw snowballs, eggs and ender pearls.\n"
+      "\n"
       "\010Old-Gen Edition 2.2.0\013\n"
       "\n"
       "- Split screen for two players on PlayStation 2, Wii, GameCube, Xbox and PC. Press START on the second controller in a world to join.\n"

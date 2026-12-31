@@ -7,6 +7,7 @@
 
 #if MAX_LOCAL_PLAYERS > 1
 bool playerCanJoin();
+void playerJoinSay(bool joined);
 void playerJoinCancel();
 void playerJoin();
 void playerLeave();

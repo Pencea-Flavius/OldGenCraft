@@ -60,7 +60,7 @@ Zombie::Zombie(Level* level, int rendererId) : Monster(level), baby(false) {
     attackDamage = 4;
     health = getMaxHealth();
 
-    addZombieGoals(0.21f, 0, false);
+    addZombieGoals(0.2236f, 0, false);
 }
 
 void Zombie::aiStep() {

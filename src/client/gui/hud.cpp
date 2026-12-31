@@ -1214,7 +1214,7 @@ void hotbarDraw(MenuState& s) {
         g_renderer.UiShift(-g_renderer.UiEdge(sx, 16), -g_renderer.UiEdge(sy, 16));
 #else
         float ly = (lce ? lceNameTop : barY - 18.0f * HUD_NAME_S) - 10.0f;
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_TV) || defined(PLATFORM_PC)
         int sx, sy;
         g_renderer.UiSpare(&sx, &sy);
         g_renderer.UiShift(-sx, g_renderer.UiEdge(sy, 16));
@@ -1241,7 +1241,7 @@ void hotbarDraw(MenuState& s) {
                                0x00FFFFFFu | ((unsigned int)alpha << 24), CHAT_S);
             ly -= CHAT_STEP * CHAT_S;
         }
-#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS) || defined(PLATFORM_TV)
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS) || defined(PLATFORM_TV) || defined(PLATFORM_PC)
         uiBottom.apply();
 #endif
     }
@@ -1267,10 +1267,11 @@ void hotbarDraw(MenuState& s) {
         if (lce) {
             textureBind(&s.guiAtlas);
 
-#if defined(PLATFORM_ANDROID) || !(defined(PLATFORM_PC) || defined(PLATFORM_TV) || defined(PLATFORM_3DS))
-            const bool big = false;
+#if MAX_LOCAL_PLAYERS > 1
+            extern int g_largeCrosshair[2];
+            const bool big = g_largeCrosshair[g_level.playerCount > 1] != 0;
 #else
-            const bool big = g_hudStyle != HUD_SIZE_1;
+            const bool big = false;
 #endif
             if (big) spriteDraw(&s.guiAtlas, 225.0f, 121.0f, 30.0f, 30.0f, LA_H_CROSSHAIR, chTint);
             else spriteDraw(&s.guiAtlas, 232.0f, 128.0f, 15.0f, 15.0f, LA_H_CROSSHAIR, chTint);

@@ -264,8 +264,10 @@ static void playerSeatBeside(LocalPlayer* host) {
     p->yRot = p->yRotO = p->yBodyRot = p->yBodyRotO = host->yRot;
     p->xRot = p->xRotO = 0.0f;
 }
+static bool s_joinSaid = false;
 void playerJoin() {
     if (!playerCanJoin()) return;
+    s_joinSaid = false;
     extern void hudChatForget(const char* start);
     hudChatForget("Player 2: press");
     LocalPlayer* host = g_level.player;
@@ -305,6 +307,15 @@ void playerJoin() {
     }
     g_level.setCurrentPlayer(0);
 }
+
+void playerJoinSay(bool joined) {
+    if (!joined && !s_joinSaid) return;
+    s_joinSaid = joined;
+    extern const char* playerShownName(int slot);
+    char line[64];
+    snprintf(line, sizeof line, "%s has %s the game.", playerShownName(1), joined ? "joined" : "left");
+    hudChatMessage(line);
+}
 void playerJoinCancel() {
     g_dimHopTarget = DIM_NO_HOP;
     g_dimHopExact = false;
@@ -313,6 +324,7 @@ void playerJoinCancel() {
 void playerLeave() {
     g_leaveRequested = false;
     if (g_level.playerCount < 2) return;
+    playerJoinSay(false);
     LocalPlayer* p = g_level.players[1];
     if (p->rider)  { p->rider->riding = 0; p->rider = 0; }
     if (p->riding) { p->riding->rider = 0; p->riding = 0; }

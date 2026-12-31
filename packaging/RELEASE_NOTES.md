@@ -12,7 +12,7 @@ Fixes for the Xbox, zombie pigmen and split screen, plus fog and crosshair setti
 | **PC (Linux)** | `Minecraft-Old-Gen-Edition-v2.2.1-PC-Linux-x86_64.zip` | Playable |
 | **Wii** | `Minecraft-Old-Gen-Edition-v2.2.1-Wii.zip` | Playable |
 | **Nintendo 3DS** | `Minecraft-Old-Gen-Edition-v2.2.1-3DS.cia` (install with FBI), or the `.zip` for the Homebrew Launcher | Playable |
-| **Xbox** (the first one) | `Minecraft-Old-Gen-Edition-v2.2.1-Xbox.zip` | Playable |
+| **Original Xbox** | `Minecraft-Old-Gen-Edition-v2.2.1-Xbox.zip` | Playable |
 | **GameCube** | `Minecraft-Old-Gen-Edition-v2.2.1-GameCube-WIP.zip` | 🚧 Work in progress |
 
 Each zip has a `README.txt` with the install steps.

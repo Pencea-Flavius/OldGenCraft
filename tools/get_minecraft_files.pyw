@@ -22,7 +22,7 @@ CONSOLES = {
     '': ('PSP, PlayStation 2, 3DS, PC, Android', '<', 8, 22050, 11025, 44100, b'MCSG', b'MMU4', 'sounds.bin'),
     'wii': ('Wii', '>', 16, 24000, 24000, 48000, b'MCWS', b'MCWM', 'sounds_wii.bin'),
     'gc': ('GameCube', '>', 4, 24000, 24000, 48000, b'MCGA', b'MCWM', 'sounds_wii.bin'),
-    'xbox': ('Xbox (the first one)', '>', 4, 24000, 24000, 48000, b'MCGA', b'MCWM', 'sounds_wii.bin'),
+    'xbox': ('Original Xbox', '>', 4, 24000, 24000, 48000, b'MCGA', b'MCWM', 'sounds_wii.bin'),
 }
 
 def png_read(b):

@@ -53,7 +53,7 @@ And since a lot of us have an old phone in a drawer as well, it now runs on **An
 | **Android** | ✅ Playable | Android 2.0 and newer, ARM and x86, by touch or with a gamepad |
 | **PC (Linux)** | ✅ Playable | Any machine with OpenGL 2.1 |
 | **Wii** | ✅ Playable | Played on real consoles |
-| **Xbox** (the first one) | ✅ Playable | Played on real consoles, and xemu |
+| **Original Xbox** | ✅ Playable | Played on real consoles, and xemu |
 | **GameCube** | 🚧 Work in progress | Runs on a real GameCube, but not tested much yet |
 | **Nintendo 3DS** | ✅ Playable | Made for the first 3DS and 2DS, not just the New ones. Played on real consoles |
 

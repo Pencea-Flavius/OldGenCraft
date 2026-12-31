@@ -1,6 +1,6 @@
-MINECRAFT: OLD-GEN EDITION - XBOX (THE FIRST ONE)
+MINECRAFT: OLD-GEN EDITION - ORIGINAL XBOX
 
-1. Do the steps in MINECRAFT'S FILES below and choose Xbox (the first one).
+1. Do the steps in MINECRAFT'S FILES below and choose Original Xbox.
 2. Copy the MCOLDGEN folder to the hard drive of a modded console, for example into
    E:\Games. You should end up with:
        E:\Games\MCOLDGEN\default.xbe

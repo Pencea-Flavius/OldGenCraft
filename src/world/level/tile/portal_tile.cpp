@@ -131,6 +131,7 @@ static bool findPortal(World* w, Entity* e) {
 static bool frameFits(World* w, int x, int y, int z, int dir, int depth, int XZOFFSET) {
     int xa = dir % 2, za = 1 - xa;
     if (dir % 4 >= 2) { xa = -xa; za = -za; }
+    const int shift = dimShiftX(g_dimension);
     for (int b = 0; b < depth; b++)
         for (int s = 0; s < 4; s++)
             for (int h = -1; h < 4; h++) {
@@ -138,7 +139,7 @@ static bool frameFits(World* w, int x, int y, int z, int dir, int depth, int XZO
                 const int yt = y + h;
                 const int zt = z + (s - 1) * za - b * xa;
 
-                if (xt < -XZOFFSET || xt >= XZOFFSET || zt < -XZOFFSET || zt >= XZOFFSET) return false;
+                if (xt - shift < -XZOFFSET || xt - shift >= XZOFFSET || zt < -XZOFFSET || zt >= XZOFFSET) return false;
                 if (h < 0 && !materialOf(worldBlock(w, xt, yt, zt)).isSolid()) return false;
                 if (h >= 0 && !emptyAt(w, xt, yt, zt)) return false;
             }
@@ -153,11 +154,14 @@ static void createPortal(World* w, Entity* e) {
     int xc = Mth::floor(e->x), yc = Mth::floor(ey), zc = Mth::floor(e->z);
 
     const int XZSIZE = g_worldChunks * 16;
-    const int XZOFFSET = (XZSIZE / 2) - 4;
+    const int XZOFFSET = (XZSIZE / 2) - 4, shift = dimShiftX(g_dimension);
+    xc -= shift;
     if ((xc - r) < -XZOFFSET)      xc -= ((xc - r) + XZOFFSET);
     else if ((xc + r) >= XZOFFSET) xc -= ((xc + r) - XZOFFSET);
     if ((zc - r) < -XZOFFSET)      zc -= ((zc - r) + XZOFFSET);
     else if ((zc + r) >= XZOFFSET) zc -= ((zc + r) - XZOFFSET);
+
+    xc += shift;
 
     int xTarget = xc, yTarget = yc, zTarget = zc, dirTarget = 0;
     const int dirOffs = rand() % 4;

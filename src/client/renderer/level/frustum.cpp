@@ -1,3 +1,5 @@
+#include "world/level/level.h"
+#include "world/entity/local_player.h"
 #include "render/render_manager.h"
 #include "util/mat4.h"
 #include "client/renderer/level/frustum.h"
@@ -86,7 +88,12 @@ bool leafCullBand(const ChunkMesh* c, int y0, int y1,
 
     static const float LEAF_NEAR = 28.0f;
     const float lx = c->cx - camX, lz = c->cz - camZ;
-    if (lx * lx + lz * lz >= LEAF_NEAR * LEAF_NEAR) return true;
+    bool near = lx * lx + lz * lz < LEAF_NEAR * LEAF_NEAR;
+    for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+        const float x = c->cx - g_level.players[i]->x, z = c->cz - g_level.players[i]->z;
+        near = near || x * x + z * z < LEAF_NEAR * LEAF_NEAR;
+    }
+    if (!near) return true;
 #endif
 
     return !(g_fancyLeaves && fancyGraphics);

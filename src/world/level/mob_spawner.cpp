@@ -181,9 +181,15 @@ static int worldCount(const Level* level, int typeId) {
     return n + (k >= 0 ? censusStored(k) : 0);
 }
 
+static LocalPlayer* s_turn = 0;
+static LocalPlayer* spawnCentre(Level* level) {
+    if (s_turn) return s_turn;
+    return level->playerCount > 1 ? level->players[s_rng.nextInt(level->playerCount)] : level->players[0];
+}
+
 static void spawnPass(Level* level, ListAt listAt, int census, int cap, bool halfRule,
                       int wcensus, int wcap) {
-    LocalPlayer* p = level->player;
+    LocalPlayer* p = spawnCentre(level);
     if (!p) return;
     if (census >= cap || wcensus >= wcap) return;
     float pfy = p->y - p->heightOffset;
@@ -203,6 +209,7 @@ static void spawnPass(Level* level, ListAt listAt, int census, int cap, bool hal
 
         float dx = bx + 0.5f - p->x, dy = by - pfy, dz = bz + 0.5f - p->z;
         if (dx * dx + dy * dy + dz * dz < (float)(MIN_SPAWN_DISTANCE * MIN_SPAWN_DISTANCE)) continue;
+        if (level->playerCount > 1 && level->getNearestPlayer(bx + 0.5f, (float)by, bz + 0.5f, (float)MIN_SPAWN_DISTANCE)) continue;
 
         const SpawnEntry& e = pickWeighted(list, n, total, s_rng);
         if (halfRule && e.mobId != EntityTypes::IdChicken &&
@@ -283,7 +290,7 @@ static int probeStandableY(Level* L, int x, int z) {
 }
 
 static void spawnMonsters(Level* level) {
-    LocalPlayer* p = level->player;
+    LocalPlayer* p = spawnCentre(level);
     if (!p) return;
     if (level->getDifficulty() == Difficulty::PEACEFUL) return;
 
@@ -333,7 +340,7 @@ static void spawnMonsters(Level* level) {
                     static SpawnEntry s_bridge[8];
                     const structure::MobSpawnerData* bl; int bn;
                     static const SpawnEntry WITCH_ENTRY = { EntityTypes::IdWitch, 1, 1, 1 };
-                    if (dimIsNether() && hellFortressMobs(x, y, z, &bl, &bn) && bn > 0 && bn <= 8) {
+                    if (dimIsNether() && hellFortressMobs(x - dimShiftX(DIM_NETHER), y, z, &bl, &bn) && bn > 0 && bn <= 8) {
                         int total = 0;
                         for (int k = 0; k < bn; k++) {
                             s_bridge[k].mobId = bl[k].mobId;       s_bridge[k].weight = bl[k].weight;
@@ -415,7 +422,7 @@ static const int WATER_PROBE_Y0 = 46;
 static const int WATER_PROBE_Y1 = 62;
 
 static void spawnWaterCreatures(Level* level) {
-    LocalPlayer* p = level->player;
+    LocalPlayer* p = spawnCentre(level);
     if (!p) return;
     const int pcx = (int)floorf(p->x / 16.0f), pcz = (int)floorf(p->z / 16.0f);
     const int R = 96 / 16;
@@ -473,7 +480,7 @@ static void spawnWaterCreatures(Level* level) {
 }
 
 static void spawnBats(Level* level) {
-    LocalPlayer* p = level->player;
+    LocalPlayer* p = spawnCentre(level);
     int count = level->countInstanceOfType(EntityTypes::IdBat, true);
     const int pcx = (int)floorf(p->x / 16.0f), pcz = (int)floorf(p->z / 16.0f);
     const int R = 96 / 16;
@@ -502,6 +509,10 @@ static void spawnBats(Level* level) {
 void tick(Level* level, bool spawnEnemies, bool spawnFriendlies, bool spawnWater) {
 
     if (!level->player) return;
+    DimScope dim;
+    s_turn = 0;
+
+    if (g_dimSplit) { s_turn = spawnCentre(level); dimensionAt(s_turn->x); }
 
     if (spawnFriendlies && dimIsNatural()) spawnCreatures(level);
     if (spawnEnemies)                      spawnMonsters(level);

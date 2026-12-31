@@ -493,6 +493,7 @@ void worldScheduleChunkTicks(World* w, int cx, int cz) {
 static void tickPendingTicks(World* w);
 
 void worldTick(World* w) {
+    DimScope dim;
     worldRunTileEvents(w);
     w->time++;
 
@@ -526,6 +527,7 @@ static void tickPendingTicks(World* w) {
 
         w->tickSet.erase(tickKey(w, td.x, td.y, td.z, td.tileId));
 
+        dimensionAt((float)td.x);
         unsigned char currentId = worldBlock(w, td.x, td.y, td.z);
         if (currentId == td.tileId) {
             if (isLeaf(currentId))         leafDecayTick(w, td.x, td.y, td.z);

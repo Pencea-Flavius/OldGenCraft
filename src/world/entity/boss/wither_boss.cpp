@@ -70,8 +70,10 @@ Entity* WitherBoss::pickTarget(float rx, float ry, float rz, bool needSight, boo
             canAttackType(e->getEntityTypeId())) found[n++] = e;
     }
     found.resize(n);
-    LocalPlayer* p = level->player;
-    if (p && p->isAlive() && !p->inventory->isCreative() && p->bb.intersects(box)) found.push_back((Entity*)p);
+    for (int i = 0; i < level->playerCount; i++) {
+        LocalPlayer* p = level->players[i];
+        if (p->isAlive() && !p->inventory->isCreative() && p->bb.intersects(box)) found.push_back((Entity*)p);
+    }
     if (nearest) {
         Entity* best = 0;
         float bestDist = 0;
@@ -164,7 +166,7 @@ void WitherBoss::serverAiMobStep() {
         if (--invulnerableTicks == 0) {
             worldExplode(level->w, x, y + getHeadHeight(), z, 7.0f, false, false, this, gameRule(RULE_MOB_GRIEFING));
 
-            if (LocalPlayer* p = level->player) {
+            if (LocalPlayer* p = level->nearestPlayer(x, y, z)) {
                 const float dx = x - p->x, dy = y - p->y, dz = z - p->z;
                 const float d = sqrtf(dx * dx + dy * dy + dz * dz), k = d > 0.0f ? 2.0f / d : 0.0f;
                 level->playSound(p->x + dx * k, p->y + dy * k, p->z + dz * k, "mob.wither.spawn", 1.0f, 1.0f);
@@ -311,7 +313,7 @@ void witherTrySummon(World* w, int x, int y, int z) {
             wither->yBodyRot = wither->yBodyRotO = yaw;
             wither->makeInvulnerable();
             g_level.addEntity(wither);
-            if (const Player* p = g_level.player)
+            if (const Player* p = g_level.nearestPlayer(wither->x, wither->y, wither->z))
                 if (fabsf(p->x - wither->x) <= 50.45f && fabsf(p->z - wither->z) <= 50.45f) achievementAward(ACH_THE_BEGINNING_SPAWN);
             const int icon = itemFlatIcon(ITEM_SNOWBALL, 0);
             Random& r = Entity::sharedRandom;

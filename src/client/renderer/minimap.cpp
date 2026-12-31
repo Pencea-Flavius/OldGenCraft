@@ -189,7 +189,7 @@ void Minimap::render(Player* player, MapItemSavedData* data, int entityId, unsig
         g_renderer.MatrixTranslateV(&tz);
 
         char playerPosText[32];
-        int posx = (int)floorf(player->x);
+        int posx = (int)floorf(player->x) - dimShiftX(g_dimension);
         int posy = (int)floorf(player->y);
         int posz = (int)floorf(player->z);
         snprintf(playerPosText, sizeof(playerPosText), "X: %d, Y: %d, Z: %d", posx, posy, posz);

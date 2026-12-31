@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
 #include "client/gui/screens/ctr_panel.h"
@@ -248,6 +249,7 @@ void LceContainerScreen::writeBack() {
 }
 
 LceContainerScreen* LceContainerScreen::s_open = 0;
+PLAYER_STATE_AS(s_open, LceContainerScreen::s_open)
 
 void LceContainerScreen::removed() {
     if (g_level.player && !menu.carried.isNull())
@@ -391,7 +393,9 @@ void LceContainerScreen::pointerTick() {
 
     {
         static int held = 0;
+        PLAYER_STATE(held)
         static Tap way = TAP_NO_INPUT;
+        PLAYER_STATE(way)
         const Tap now = fabsf(ix) < 0.4f && fabsf(iy) < 0.4f ? TAP_NO_INPUT
                       : fabsf(ix) > fabsf(iy) ? (ix < 0 ? TAP_LEFT : TAP_RIGHT) : (iy < 0 ? TAP_DOWN : TAP_UP);
         if (now != way) { way = now; held = 0; }

@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "client/gui/screens/abstract_container_screen.h"
 #include "platform/input.h"
@@ -17,10 +18,15 @@
 #include "client/gui/screens/lce/lce_widgets.h"
 
 bool g_deadScreen = false;
+PLAYER_STATE(g_deadScreen)
 static int   s_deadSel  = 0;
+PLAYER_STATE(s_deadSel)
 static bool  s_exitBox  = false;
+PLAYER_STATE(s_exitBox)
 static int   s_exitSel  = 0;
+PLAYER_STATE(s_exitSel)
 static float s_openTime = 0.0f;
+PLAYER_STATE(s_openTime)
 
 static const float DEAD_WAIT = 1.5f;
 
@@ -79,8 +85,13 @@ void DeadScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int ) 
     if (pressed & BTN_CROSS) {
         uiSound(UI_SFX_PRESS);
         if (s_deadSel == 0) {
+            if (g_dimHopTarget != DIM_NO_HOP) return;
             playerRespawn();
             g_deadScreen = false;
+#if MAX_LOCAL_PLAYERS > 1
+        } else if (g_level.currentPlayerIdx()) {
+            g_leaveRequested = true;
+#endif
         } else {
             s_exitBox = true;
             s_exitSel = 0;

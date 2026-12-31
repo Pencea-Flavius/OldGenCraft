@@ -1,8 +1,10 @@
 
 #include "world/level/dimension.h"
+#include "world/level/local_players.h"
 #include "world/level/chunk/chunk.h"
 #include "world/level/tile/tiles.h"
 #include <math.h>
+#include <string.h>
 
 #include <malloc.h>
 
@@ -14,9 +16,10 @@ float g_blockRamp[16];
 float g_gameRamp[16];
 
 float g_brightGamma = 0.0f;
-float g_nightVision = 0.0f;
+bool g_nightVision = false;
+PLAYER_STATE(g_nightVision)
 
-void chunkInitBrightRamp(void) {
+static void rampBuild(void) {
     const float amb = 0.05f;
     for (int i = 0; i <= 15; i++) {
         float v = 1.0f - i / 16.0f;
@@ -67,9 +70,6 @@ void chunkInitBrightRamp(void) {
         const float block = dimIsNether() || dimIsEnd() ? b : lightBlockTerm(i, 0.03f);
         g_blockRamp[i] = brightGammaApply(block, g_brightGamma);
         b = brightGammaApply(b, g_brightGamma);
-
-        if (g_nightVision > 0.0f && b > 0.0f) b = b * (1.0f - g_nightVision) + (b * (1.0f / b)) * g_nightVision;
-        g_blockRamp[i] += (1.0f - g_blockRamp[i]) * g_nightVision;
         unsigned int c = (unsigned int)(b * 255.0f + 0.5f);
         g_brightColor[i] = 0xFF000000u | (c << 16) | (c << 8) | c;
         g_brightRamp[i] = b;
@@ -80,6 +80,45 @@ void chunkInitBrightRamp(void) {
 }
 
 signed char g_keyNormal[256][3];
+
+#if MAX_LOCAL_PLAYERS > 1
+static struct Ramps { unsigned int col[16]; float bright[16], block[16], game[16]; signed char key[256][3]; } s_ramps[3];
+static const int NO_RAMP = 99;
+static int s_rampLook = NO_RAMP;
+const KeyNormals& keyNormalsAt(int x) { return g_dimSplit ? s_ramps[dimAtX(x) + 1].key : g_keyNormal; }
+void chunkRampGame(int dim) { memcpy(g_gameRamp, s_ramps[dim + 1].game, sizeof g_gameRamp); }
+void chunkRampLook(int dim) {
+    if (dim == s_rampLook) return;
+    s_rampLook = dim;
+    const Ramps& r = s_ramps[dim + 1];
+    memcpy(g_brightColor, r.col, sizeof r.col);
+    memcpy(g_brightRamp, r.bright, sizeof r.bright);
+    memcpy(g_blockRamp, r.block, sizeof r.block);
+    memcpy(g_keyNormal, r.key, sizeof r.key);
+}
+void chunkInitBrightRamp(void) {
+    if (!g_dimSplit) { rampBuild(); return; }
+    const int was = g_dimension;
+    for (int dim : DIM_ALL) {
+        g_dimension = dim;
+        rampBuild();
+        Ramps& r = s_ramps[dim + 1];
+        memcpy(r.col, g_brightColor, sizeof r.col);
+        memcpy(r.bright, g_brightRamp, sizeof r.bright);
+        memcpy(r.block, g_blockRamp, sizeof r.block);
+        memcpy(r.game, g_gameRamp, sizeof r.game);
+        memcpy(r.key, g_keyNormal, sizeof r.key);
+    }
+    g_dimension = was;
+    s_rampLook = NO_RAMP;
+    chunkRampGame(was);
+    chunkRampLook(was);
+}
+#else
+void chunkRampGame(int) {}
+void chunkRampLook(int) {}
+void chunkInitBrightRamp(void) { rampBuild(); }
+#endif
 
 const signed char kFaceNeighbor[6][3] = {
     {-1,0,0}, {1,0,0}, {0,-1,0}, {0,1,0}, {0,0,-1}, {0,0,1},

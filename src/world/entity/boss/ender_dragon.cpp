@@ -9,6 +9,7 @@
 #include "world/damagesource/damage_source.h"
 #include "world/level/level.h"
 #include "world/level/world.h"
+#include "world/level/dimension.h"
 #include "world/level/chunk/chunk.h"
 #include "client/renderer/particle.h"
 #include "nbt/compound_tag.h"
@@ -60,19 +61,27 @@ Entity* EnderDragon::attackTarget() const { return level->getEntity(attackTarget
 Entity* EnderDragon::getNearestCrystal() const { return level->getEntity(nearestCrystalId); }
 
 Entity* EnderDragon::nearestPlayer(float px, float py, float pz, float maxDist, float maxYDist) const {
-    LocalPlayer* p = level->player;
-    if (!p || !p->isAlive()) return 0;
-    if (maxYDist > 0 && fabsf(p->y - py) > maxYDist) return 0;
-    const float dist = p->distanceToSqr(px, py, pz);
-    if (maxDist < 0 || dist < maxDist * maxDist) return p;
-    return 0;
+    Entity* best = 0;
+    float bestDist = 0;
+    for (int i = 0; i < level->playerCount; i++) {
+        LocalPlayer* p = level->players[i];
+        if (!p->isAlive()) continue;
+        if (maxYDist > 0 && fabsf(p->y - py) > maxYDist) continue;
+        const float dist = p->distanceToSqr(px, py, pz);
+        if ((maxDist < 0 || dist < maxDist * maxDist) && (!best || dist < bestDist)) { best = p; bestDist = dist; }
+    }
+    return best;
 }
 
 void EnderDragon::entitiesIn(const AABB& box, std::vector<Entity*>& out) {
     level->getEntities(this, box, out);
-    LocalPlayer* p = level->player;
-    if (p && !p->removed && p->bb.intersects(box)) out.push_back(p);
+    for (int i = 0; i < level->playerCount; i++) {
+        LocalPlayer* p = level->players[i];
+        if (!p->removed && p->bb.intersects(box)) out.push_back(p);
+    }
 }
+
+int EnderDragon::podiumX() { return dimShiftX(DIM_END); }
 
 void EnderDragon::viewVector(float out[3]) {
     const float RAD = PI / 180.0f;
@@ -222,8 +231,8 @@ void EnderDragon::aiStep() {
                 m_actionTicks = FLAME_TICKS;
             }
         } else if (!newTarget && action == e_EnderdragonAction_Takeoff) {
-            const int eggHeight = level->getTopSolidBlock(PODIUM_X_POS, PODIUM_Z_POS);
-            const float d = distanceToSqr(PODIUM_X_POS, eggHeight, PODIUM_Z_POS);
+            const int eggHeight = level->getTopSolidBlock(podiumX(), PODIUM_Z_POS);
+            const float d = distanceToSqr(podiumX(), eggHeight, PODIUM_Z_POS);
             if (d > (10.0f * 10.0f)) setSynchedAction(e_EnderdragonAction_HoldingPattern);
         } else if (newTarget || ((action != e_EnderdragonAction_Landing && dist < 10 * 10) || dist < 1) ||
                    dist > 150 * 150 || horizontalCollision || verticalCollision) {
@@ -512,11 +521,11 @@ void EnderDragon::findNewTarget() {
     case e_EnderdragonAction_HoldingPattern:
         if (!newTarget && m_hasPath && m_currentPath.isDone()) {
 
-            const int eggHeight = Mth::Max(SEA_LEVEL + 5, level->getTopSolidBlock(PODIUM_X_POS, PODIUM_Z_POS));
-            playerNearestToEgg = nearestPlayer(PODIUM_X_POS, eggHeight, PODIUM_Z_POS, 64.0f);
+            const int eggHeight = Mth::Max(SEA_LEVEL + 5, level->getTopSolidBlock(podiumX(), PODIUM_Z_POS));
+            playerNearestToEgg = nearestPlayer(podiumX(), eggHeight, PODIUM_Z_POS, 64.0f);
             double dist = 64.0f;
             if (playerNearestToEgg) {
-                dist = playerNearestToEgg->distanceToSqr(PODIUM_X_POS, eggHeight, PODIUM_Z_POS);
+                dist = playerNearestToEgg->distanceToSqr(podiumX(), eggHeight, PODIUM_Z_POS);
                 dist /= (8 * 8 * 8);
             }
             if (sharedRandom.nextInt(m_remainingCrystalsCount + 3) == 0) {
@@ -554,17 +563,17 @@ void EnderDragon::findNewTarget() {
         if (!m_hasPath || m_currentPath.isDone()) {
             const int currentNodeIndex = findClosestNode();
 
-            const int eggHeight = Mth::Max(SEA_LEVEL + 5, level->getTopSolidBlock(PODIUM_X_POS, PODIUM_Z_POS));
-            playerNearestToEgg = nearestPlayer(PODIUM_X_POS, eggHeight, PODIUM_Z_POS, 128.0f);
+            const int eggHeight = Mth::Max(SEA_LEVEL + 5, level->getTopSolidBlock(podiumX(), PODIUM_Z_POS));
+            playerNearestToEgg = nearestPlayer(podiumX(), eggHeight, PODIUM_Z_POS, 128.0f);
             int targetNodeIndex = 0;
             if (playerNearestToEgg) {
-                float aim[3] = { playerNearestToEgg->x, 0, playerNearestToEgg->z };
+                float aim[3] = { playerNearestToEgg->x - podiumX(), 0, playerNearestToEgg->z };
                 normalize(aim);
-                targetNodeIndex = findClosestNode(-aim[0] * 40, 105.0, -aim[2] * 40);
+                targetNodeIndex = findClosestNode(podiumX() - aim[0] * 40, 105.0, -aim[2] * 40);
             } else {
-                targetNodeIndex = findClosestNode(40.0, eggHeight, 0.0);
+                targetNodeIndex = findClosestNode(podiumX() + 40.0, eggHeight, 0.0);
             }
-            Node finalNode(PODIUM_X_POS, eggHeight, PODIUM_Z_POS);
+            Node finalNode(podiumX(), eggHeight, PODIUM_Z_POS);
             m_hasPath = findPath(currentNodeIndex, targetNodeIndex, &finalNode);
 
             if (m_hasPath) m_currentPath.next();
@@ -582,7 +591,7 @@ void EnderDragon::findNewTarget() {
             if (action == e_EnderdragonAction_Takeoff) {
                 float v[3];
                 getHeadLookVector(1, v);
-                targetNodeIndex = findClosestNode(-v[0] * 40, 105.0, -v[2] * 40);
+                targetNodeIndex = findClosestNode(podiumX() - v[0] * 40, 105.0, -v[2] * 40);
             } else {
                 if (sharedRandom.nextInt(8) == 0) {
                     m_holdingPatternClockwise = !m_holdingPatternClockwise;
@@ -699,13 +708,13 @@ void EnderDragon::tickDeath() {
         if (sharedRandom.nextInt(2) == 0) xo = 0;
         else zo = 0;
         (void)xo; (void)zo;
-        spawnExitPortal(0, 0);
+        spawnExitPortal(podiumX(), 0);
         remove();
     }
 }
 
 void enderDragonDeathSound(float x, float y, float z) {
-    LocalPlayer* p = g_level.player;
+    LocalPlayer* p = g_level.nearestPlayer(x, y, z);
     if (!p) return;
     const float dx = x - p->x, dy = y - p->y, dz = z - p->z;
     const float len = sqrtf(dx * dx + dy * dy + dz * dz);
@@ -789,7 +798,7 @@ bool EnderDragon::setSynchedAction(EEnderdragonAction a, bool force) {
 
 void EnderDragon::handleCrystalDestroyed(const DamageSource& source) {
     static std::vector<Entity*> crystals;
-    const AABB tempBB(PODIUM_X_POS, 84.0f, PODIUM_Z_POS, PODIUM_X_POS + 1.0f, 85.0f, PODIUM_Z_POS + 1.0f);
+    const AABB tempBB(podiumX(), 84.0f, PODIUM_Z_POS, podiumX() + 1.0f, 85.0f, PODIUM_Z_POS + 1.0f);
     level->getEntitiesOfType(EntityTypes::IdEnderCrystal, tempBB.grow(48, 40, 48), crystals);
 
     m_remainingCrystalsCount = (int)crystals.size();
@@ -868,8 +877,8 @@ int EnderDragon::findClosestNode() {
                 nodeZ = (int)(20 * sinf(2 * (-PI + (PI / 4) * multiplier)));
             }
 
-            const int nodeY = Mth::Max((SEA_LEVEL + 10), level->getTopSolidBlock(nodeX, nodeZ) + yAdjustment);
-            m_nodes[i] = Node(nodeX, nodeY, nodeZ);
+            const int nodeY = Mth::Max((SEA_LEVEL + 10), level->getTopSolidBlock(podiumX() + nodeX, nodeZ) + yAdjustment);
+            m_nodes[i] = Node(podiumX() + nodeX, nodeY, nodeZ);
         }
         static const int kAdj[24] = {
             (1<<11) | (1<<1) | (1<<12),
@@ -1015,8 +1024,8 @@ double EnderDragon::getHeadYRotDiff(float) { return 0.0; }
 
 double EnderDragon::getHeadPartYOffset(int partIndex, const float bodyPos[3], const float partPos[3]) {
     if (action == e_EnderdragonAction_Landing || action == e_EnderdragonAction_Takeoff) {
-        const int eggHeight = level->getTopSolidBlock(PODIUM_X_POS, PODIUM_Z_POS);
-        float dist = sqrtf(distanceToSqr(PODIUM_X_POS, eggHeight, PODIUM_Z_POS)) / 4;
+        const int eggHeight = level->getTopSolidBlock(podiumX(), PODIUM_Z_POS);
+        float dist = sqrtf(distanceToSqr(podiumX(), eggHeight, PODIUM_Z_POS)) / 4;
         if (dist < 1.0f) dist = 1.0f;
         return partIndex / dist;
     }
@@ -1031,8 +1040,8 @@ double EnderDragon::getHeadPartYRotDiff(int, const float bodyPos[3], const float
 
 void EnderDragon::getHeadLookVector(float, float out[3]) {
     if (action == e_EnderdragonAction_Landing || action == e_EnderdragonAction_Takeoff) {
-        const int eggHeight = level->getTopSolidBlock(PODIUM_X_POS, PODIUM_Z_POS);
-        float dist = sqrtf(distanceToSqr(PODIUM_X_POS, eggHeight, PODIUM_Z_POS)) / 4;
+        const int eggHeight = level->getTopSolidBlock(podiumX(), PODIUM_Z_POS);
+        float dist = sqrtf(distanceToSqr(podiumX(), eggHeight, PODIUM_Z_POS)) / 4;
         if (dist < 1.0f) dist = 1.0f;
 
         const float yOffset = 6.0f / dist;

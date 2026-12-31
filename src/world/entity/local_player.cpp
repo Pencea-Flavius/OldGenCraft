@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "world/level/game_options.h"
 #include "world/entity/entity_types.h"
 #include "platform/audio/sound.h"
@@ -32,6 +33,7 @@ int   g_autoJump = 1;
 int   g_autoSwim = 1;
 
 int g_fineAim = 1;
+PLAYER_STATE(g_fineAim)
 float g_sensitivity = 1.0f;
 
 float g_analogDeadzone = 0.20f;
@@ -50,7 +52,9 @@ static float stickAxis(float v, float full) {
     return o >= 1.0f ? (v < 0 ? -1.0f : 1.0f) : v < 0 ? -o : o;
 }
 int   g_southpaw = 0;
+PLAYER_STATE(g_southpaw)
 int   g_invertY = 0;
+PLAYER_STATE(g_invertY)
 
 static float stickLook(float v) {
 #if defined(PLATFORM_PC)
@@ -202,6 +206,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
         if (level->getDifficulty() == Difficulty::PEACEFUL && isAlive() && health < getMaxHealth() &&
             gameRule(RULE_NATURAL_REGEN)) {
             static int s_regenTick = 0;
+            PLAYER_STATE(s_regenTick)
             if (++s_regenTick >= 12 * 20) { s_regenTick = 0; heal(1); }
         }
 
@@ -210,13 +215,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
         inventory->tick(this);
 
         tickEffects();
-
-        const float nv = hasEffect(MobEffect::NIGHT_VISION) ? 1.0f : 0.0f;
-        if (nv != g_nightVision) {
-            g_nightVision = nv;
-            chunkInitBrightRamp();
-            worldMarkAllDirty(level->w);
-        }
+        g_nightVision = hasEffect(MobEffect::NIGHT_VISION);
     }
 
     const bool swapped = controlSchemeSwapped(controlSchemeActive());
@@ -228,7 +227,9 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     const unsigned int yawBtn   = btn & (BTN_SQUARE | BTN_CIRCLE);
     const unsigned int pitchBtn = btn & (BTN_TRIANGLE | BTN_CROSS);
     static unsigned int s_lastLookBtn[2] = {0, 0};
+    PLAYER_STATE(s_lastLookBtn)
     static int          s_lookHeld[2]    = {0, 0};
+    PLAYER_STATE(s_lookHeld)
     float lookRamp[2];
     const unsigned int axisBtn[2] = { yawBtn, pitchBtn };
     for (int a = 0; a < 2; a++) {
@@ -296,9 +297,11 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     }
 
     static bool s_jumpEatenByDismount = false;
+    PLAYER_STATE(s_jumpEatenByDismount)
     if (!(btn & BTN_START)) s_jumpEatenByDismount = false;
 
     static int s_heldSinceBoarding = 0;
+    PLAYER_STATE(s_heldSinceBoarding)
     s_heldSinceBoarding = onMount ? s_heldSinceBoarding & btn : btn;
     const int pressed = btn & ~s_heldSinceBoarding;
 

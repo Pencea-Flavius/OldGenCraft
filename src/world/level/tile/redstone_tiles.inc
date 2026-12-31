@@ -1326,8 +1326,8 @@ struct PistonBaseTile : Tile {
 
     static bool outside(int cx, int cy, int cz) {
         if (cy <= 0 || cy >= WORLD_H - 1) return true;
-        const int minXZ = WORLD_MIN_BLOCK, maxXZ = WORLD_MAX_BLOCK - 1;
-        return cx <= minXZ || cx >= maxXZ || cz <= minXZ || cz >= maxXZ;
+        const WorldBox in = worldBoxAt(cx);
+        return cx <= in.x0 || cx >= in.x1 - 1 || cz <= in.z0 || cz >= in.z1 - 1;
     }
 
     static bool canPush(World* w, int sx, int sy, int sz, int facing) {

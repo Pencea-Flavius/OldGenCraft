@@ -1,5 +1,6 @@
 
 #pragma once
+#include "world/level/local_players.h"
 #include "platform/platform.h"
 
 struct alignas(16) RenderMatrix { float m[16]; };
@@ -154,6 +155,7 @@ public:
 
     void StateSetScissor(int x, int y, int w, int h);
     void StateSetClearDepth(unsigned int depth);
+    void StateSetClearColour(unsigned int abgr);
     void Clear(int flags);
 
     void DrawVertices(ePrimitiveType prim, int count, const void* data, eVertexType vType);
@@ -185,6 +187,15 @@ public:
     unsigned int FrameId();
 
     void UiSpare(int* x, int* y);
+
+    static int UiEdge(int spare, int margin) { return spare > margin ? spare - margin : spare < 0 ? spare - margin / 2 : 0; }
+#if MAX_LOCAL_PLAYERS > 1
+
+    void ViewSet(int slot, int count, bool sideBySide);
+    float ViewAspect();
+#else
+    static float ViewAspect() { return (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT; }
+#endif
 #if defined(PLATFORM_TV)
     void UiScale(float k);
 #endif

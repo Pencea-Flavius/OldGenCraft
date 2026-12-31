@@ -7,6 +7,7 @@
 #include "client/renderer/entity/mob_model.h"
 #include "platform/dcache.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include "world/item/armor_item.h"
@@ -14,6 +15,7 @@
 #include "client/renderer/item_anim_icon.h"
 
 #include "gpu/texture.h"
+#include "gpu/font.h"
 #include "client/skin/skin_pack.h"
 #include "platform/time.h"
 #include "world/level/level.h"
@@ -25,6 +27,7 @@
 #include "client/renderer/item_hand.h"
 #include "client/renderer/item_model.h"
 #include "client/renderer/entity/entity_renderer.h"
+#include "client/renderer/render.h"
 #include "world/inventory/inventory.h"
 #include "world/item/item_instance.h"
 #include "world/item/item.h"
@@ -119,10 +122,20 @@ static void buildParts(void) {
     g_built = true;
 }
 
-static MobVertex     g_skinBoxMesh[SKIN_MAX_BOXES][36];
-static unsigned char g_skinBoxPart[SKIN_MAX_BOXES];
-static int           g_skinBoxCount = 0;
-static unsigned int  g_skinBoxGen = 0;
+struct WornBoxes { MobVertex mesh[SKIN_MAX_BOXES][36]; unsigned char part[SKIN_MAX_BOXES]; int count; unsigned int gen; };
+static WornBoxes s_wornBoxes;
+#if MAX_LOCAL_PLAYERS > 1
+
+static WornBoxes* s_wornGuest;
+static WornBoxes* wornBoxes() {
+    if (!g_level.currentPlayerIdx()) return &s_wornBoxes;
+    if (!s_wornGuest) s_wornGuest = (WornBoxes*)calloc(1, sizeof(WornBoxes));
+    return s_wornGuest;
+}
+void playerModelGuestFree() { if (s_wornGuest) g_renderer.DeferFree(s_wornGuest); s_wornGuest = 0; }
+#else
+static WornBoxes* wornBoxes() { return &s_wornBoxes; }
+#endif
 
 int playerModelBuildSkinBoxes(const SkinBox* b, int n, MobVertex (*out)[36],
                               unsigned char* part, int max, float texH) {
@@ -148,18 +161,20 @@ int playerModelBuildSkinBoxes(const SkinBox* b, int n, MobVertex (*out)[36],
 
 static void buildSkinBoxes(void) {
     unsigned int gen = skinGeneration();
-    if (gen == g_skinBoxGen) return;
-    g_skinBoxGen = gen;
+    WornBoxes* mine = wornBoxes();
+    if (!mine || gen == mine->gen) return;
+    WornBoxes& w = *mine;
+    w.gen = gen;
     const SkinEntry* e = skinCurrent();
-    g_skinBoxCount = e ? playerModelBuildSkinBoxes(skinBoxes(), e->boxCount, g_skinBoxMesh,
-                                                   g_skinBoxPart, SKIN_MAX_BOXES,
-                                                   isTall(skinTexture()) ? 64.0f : 32.0f) : 0;
+    w.count = e ? playerModelBuildSkinBoxes(skinBoxes(), e->boxCount, w.mesh, w.part, SKIN_MAX_BOXES,
+                                            isTall(skinTexture()) ? 64.0f : 32.0f) : 0;
 }
 
 static SkinDraw wornSkin(void) {
     buildSkinBoxes();
     const SkinEntry* e = skinCurrent();
-    SkinDraw d = { skinTexture(), g_skinBoxMesh, g_skinBoxPart, g_skinBoxCount,
+    const WornBoxes* w = wornBoxes();
+    SkinDraw d = { skinTexture(), w ? w->mesh : 0, w ? w->part : 0, w ? w->count : 0,
                    skinAnim(), skinCapeTexture(), e ? e->helmetY : 0.0f };
     return d;
 }
@@ -842,6 +857,77 @@ void playerModelRender(float a) {
     if (p->isOnFire())
         renderEntityFlame(ix, feet, iz, feet, p->bbWidth, p->bbHeight);
 }
+
+#if MAX_LOCAL_PLAYERS > 1
+
+void playerNameTagRender(const LocalPlayer* p, const char* name, unsigned int colour, float a) {
+    extern int g_hideGui;
+    const float x = p->xo + (p->x - p->xo) * a, y = p->yo + (p->y - p->yo) * a - PLAYER_EYE, z = p->zo + (p->z - p->zo) * a;
+    const float far = p->sneaking ? 32.0f : 64.0f, dx = x - g_camX, dy = y - g_camY, dz = z - g_camZ;
+    const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (g_hideGui || !g_uiFont || p->health <= 0 || dist > far) return;
+#if defined(PLATFORM_PC)
+    const int readable = 16;
+#else
+    const int readable = 8;
+#endif
+    const int past = p->sneaking ? 0 : (int)dist - readable;
+    const float opacity = past < 4 ? 1.0f : past > readable ? 0.0f : 1.0f / (past / 2);
+    const bool solid = opacity < 1.0f;
+    struct TV { float u, v; unsigned int c; float x, y, z; };
+    struct CV { unsigned int c; float x, y, z; };
+    int n = (int)strlen(name);
+    if (n > 16) n = 16;
+    CV* box = (CV*)g_renderer.FrameAlloc(30 * sizeof(CV));
+    TV* text[2] = { (TV*)g_renderer.FrameAlloc(n * 6 * sizeof(TV)), (TV*)g_renderer.FrameAlloc(n * 6 * sizeof(TV)) };
+    if (!n || !box || !text[0] || !text[1]) return;
+    float w = 0;
+    for (int i = 0; i < n; i++) w += g_uiFont->charWidth[(unsigned char)name[i]];
+    w = floorf(w / 2);
+    static const float QX[6] = { 0, 1, 1, 0, 1, 0 }, QY[6] = { 0, 0, 1, 0, 1, 1 };
+
+    const float lw = dist > 2.5f ? dist * 0.2f : 0.5f, L = -w - 1, R = w + 1;
+    const float rect[5][4] = { { L, -1, R, p->sneaking ? 8.0f : 9.0f }, { L - lw, -1 - lw, R + lw, -1 }, { L - lw, 9, R + lw, 9 + lw }, { L - lw, -1, L, 9 }, { R, -1, R + lw, 9 } };
+    for (int q = 0; q < 5; q++)
+        for (int k = 0; k < 6; k++) box[q * 6 + k] = { q || solid ? colour : 0x40000000u, rect[q][QX[k] ? 2 : 0], rect[q][QY[k] ? 3 : 1], 0 };
+    const unsigned int plain = ((unsigned int)(opacity * 255) << 24) | 0xFFFFFFu;
+    const float tw = (float)g_uiFont->tex.texW, th = (float)g_uiFont->tex.texH;
+    float at = -w;
+    for (int i = 0; i < n; i++) {
+        const unsigned char ch = (unsigned char)name[i];
+        for (int k = 0; k < 6; k++)
+            for (int pass = 0; pass < 2; pass++)
+                text[pass][i * 6 + k] = { ((ch % 16) + QX[k]) * 8 / tw, ((ch / 16) + QY[k]) * 8 / th, pass ? plain : 0x20FFFFFFu, at + QX[k] * 8, QY[k] * 8, 0 };
+        at += g_uiFont->charWidth[ch];
+    }
+    g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
+    g_renderer.MatrixPush();
+    g_renderer.MatrixSetIdentity();
+    const RenderVec3 t = { x - g_relBaseX, y + (p->sneaking ? 2.05f : p->isSleeping() ? 0.8f : 2.3f) - g_relBaseY, z - g_relBaseZ }, s = { 1.6f / 60, -1.6f / 60, 1.6f / 60 };
+    g_renderer.MatrixTranslateV(&t);
+    billboardFaceCamera();
+    g_renderer.MatrixScaleV(&s);
+    g_renderer.StateSetFaceCull(false);
+    g_renderer.StateSetDepthWrite(false);
+    g_renderer.StateSetAlphaTestEnable(false);
+    g_renderer.StateSetBlendEnable(true);
+    g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
+    if (!p->sneaking) g_renderer.StateSetDepthTestEnable(false);
+    g_renderer.StateSetTextureEnable(false);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, p->sneaking ? 6 : 30, box, Renderer::VERTEX_TYPE_PC);
+    g_renderer.StateSetTextureEnable(true);
+    textureBind(&g_uiFont->tex);
+    for (int pass = opacity > 0.0f ? 0 : 2; pass < (p->sneaking ? 1 : 2); pass++) {
+        if (pass) g_renderer.StateSetDepthTestEnable(true);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, n * 6, text[pass], Renderer::VERTEX_TYPE_PCT);
+    }
+    g_renderer.StateSetDepthTestEnable(true);
+    g_renderer.StateSetAlphaTestEnable(true);
+    g_renderer.StateSetDepthWrite(true);
+    g_renderer.StateSetFaceCull(true);
+    g_renderer.MatrixPop();
+}
+#endif
 
 int g_animatedCharacter = 0;
 

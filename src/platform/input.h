@@ -1,5 +1,6 @@
 
 #pragma once
+#include "world/level/local_players.h"
 
 enum {
     BTN_SELECT   = 0x000001,
@@ -30,6 +31,12 @@ struct InputPad {
 void inputInit();
 void inputRead(InputPad* pad);
 void inputPeek(InputPad* pad);
+#if MAX_LOCAL_PLAYERS > 1
+bool inputSecondPad();
+void inputPeekPlayer(int slot, InputPad* pad);
+#else
+static inline void inputPeekPlayer(int, InputPad* pad) { inputPeek(pad); }
+#endif
 #if defined(PLATFORM_PS2)
 void inputSticks(InputPad* pad);
 #else

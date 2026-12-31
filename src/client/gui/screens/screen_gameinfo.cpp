@@ -1,4 +1,6 @@
 
+#include "world/level/local_players.h"
+#include <algorithm>
 #include "render/render_manager.h"
 #include "platform/input.h"
 #include "platform/time.h"
@@ -24,9 +26,10 @@
 #include "world/inventory/inventory.h"
 
 extern Level g_level;
-const char* pausePlayerName();
+const char* playerShownName(int slot);
 
 bool g_gameInfoOpen = false;
+PLAYER_STATE(g_gameInfoOpen)
 
 namespace {
 
@@ -44,6 +47,7 @@ const float PANEL_CLEAR = 0.5f;
 #endif
 const float PANEL_FADE_S = 20.0f / 30.0f;
 float s_panelA = PANEL_CLEAR, s_panelAt = 0.0f;
+PLAYER_STATE(s_panelA) PLAYER_STATE(s_panelAt)
 
 unsigned int panelTint(bool solid) {
     const float now = nowSeconds(), step = (now - s_panelAt) * (1.0f - PANEL_CLEAR) / PANEL_FADE_S;
@@ -53,9 +57,14 @@ unsigned int panelTint(bool solid) {
 }
 
 Page s_page = PAGE_INFO;
+PLAYER_STATE(s_page)
 int  s_sel = 0;
 
 bool s_invisible, s_fly, s_hunger;
+PLAYER_STATE(s_sel) PLAYER_STATE(s_invisible) PLAYER_STATE(s_fly) PLAYER_STATE(s_hunger)
+int  s_who = 0;
+PLAYER_STATE(s_who)
+bool guest() { return g_level.currentPlayerIdx() > 0; }
 
 enum HostKind { H_OPTION, H_RULE, H_RULE_OFF, H_DAY, H_NIGHT, H_DIFFICULTY, H_MODE, H_SPAWN, H_WEATHER };
 struct HostRow { const char* label; HostKind kind; int bit; };
@@ -80,6 +89,7 @@ const HostRow kHost[] = {
 const int HOST_ROWS = (int)(sizeof(kHost) / sizeof(kHost[0]));
 int   s_host[HOST_ROWS];
 float s_hostPos = 0.0f;
+PLAYER_STATE(s_hostPos)
 
 const float HOST_W = 200.0f, HOST_H = 200.0f, HOST_Y = 28.0f, HOST_PAD = 8.0f;
 const float HOST_ARROWS = 13.0f;
@@ -109,7 +119,7 @@ int playerRows(int* out) {
     int n = 0;
     if (!gameOption(HOST_PRIVILEGES)) return 0;
     out[n++] = ROW_INVISIBLE;
-    if (!(g_level.player && g_level.player->inventory->isCreative())) {
+    if (!g_level.players[s_who]->inventory->isCreative()) {
         out[n++] = ROW_FLY;
         out[n++] = ROW_HUNGER;
     }
@@ -117,6 +127,7 @@ int playerRows(int* out) {
 }
 
 bool rowEnabled(int row) {
+    if (s_who) return true;
     const LocalPlayer* p = g_level.player;
     if (row == ROW_INVISIBLE) return p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanToggleInvisible) != 0;
     if (row == ROW_FLY)       return p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanToggleFly) != 0;
@@ -125,8 +136,9 @@ bool rowEnabled(int row) {
 bool* rowValue(int row) { return row == ROW_INVISIBLE ? &s_invisible : row == ROW_FLY ? &s_fly : &s_hunger; }
 const char* rowLabel(int row) { return row == ROW_INVISIBLE ? "Invisible" : row == ROW_FLY ? "Can Fly" : "Disable Exhaustion"; }
 
-void openPlayerOptions() {
-    const LocalPlayer* p = g_level.player;
+void openPlayerOptions(int who) {
+    s_who = who;
+    const LocalPlayer* p = g_level.players[who];
 
     s_invisible = rowEnabled(ROW_INVISIBLE) &&
                   p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_Invisible) != 0 &&
@@ -159,7 +171,7 @@ void displayPrivilegeChanges(unsigned int oldPrivs, unsigned int newPrivs) {
 }
 
 void closePlayerOptions() {
-    LocalPlayer* p = g_level.player;
+    LocalPlayer* p = g_level.players[s_who];
     const unsigned int before = p->m_uiGamePrivileges;
     if (gameOption(HOST_PRIVILEGES)) {
         if (rowEnabled(ROW_INVISIBLE)) {
@@ -171,9 +183,9 @@ void closePlayerOptions() {
             if (rowEnabled(ROW_HUNGER)) p->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_ClassicHunger, s_hunger);
         }
     }
-    displayPrivilegeChanges(before, p->m_uiGamePrivileges);
+    if (!s_who) displayPrivilegeChanges(before, p->m_uiGamePrivileges);
     s_page = PAGE_INFO;
-    s_sel = 1;
+    s_sel = 1 + s_who;
 }
 
 int hostRead(int i) {
@@ -266,17 +278,21 @@ struct GameInfoScreen : Screen {
 
 void GameInfoScreen::handleInput(MenuState&, unsigned int pressed, unsigned int) {
     if (!g_level.player) { g_gameInfoOpen = false; return; }
+    if (s_page == PAGE_PLAYER && s_who >= g_level.playerCount) s_page = PAGE_INFO;
     if (s_page == PAGE_INFO) {
-        moveSel(pressed, 2);
+        const int first = guest();
+        s_sel = std::min(s_sel, g_level.playerCount) - first;
+        moveSel(pressed, 1 + g_level.playerCount - first);
+        s_sel += first;
         if (pressed & (BTN_CIRCLE | BTN_SELECT)) {
             uiSound(UI_SFX_BACK);
             g_gameInfoOpen = false;
             return;
         }
-        if (pressed & BTN_CROSS) {
+        if ((pressed & BTN_CROSS) && !guest()) {
             if (s_sel == 0) { uiSound(UI_SFX_PRESS); openHostOptions(); }
 
-            else if (gameOption(HOST_PRIVILEGES)) { uiSound(UI_SFX_PRESS); openPlayerOptions(); }
+            else if (gameOption(HOST_PRIVILEGES)) { uiSound(UI_SFX_PRESS); openPlayerOptions(s_sel - 1); }
         }
         return;
     }
@@ -370,52 +386,60 @@ void drawHostList() {
     lceScrollArrows(x + w, HOST_Y + HOST_H - HOST_PAD - LA_SCROLL_DOWN_H, s_hostPos > 1.0f, s_hostPos < most - 1.0f);
 }
 
-void drawPlayerIcon(float x, float y, float size) {
+void drawPlayerIcon(float x, float y, float size, int slot) {
     const Texture* icon = lcePlayerIcon();
     if (!icon) return;
     textureBind(icon);
     spriteDraw(icon, lceSnap(x), lceSnap(y), size, size, 0.0f, 0.0f,
-               (float)icon->realW, (float)icon->realH, LCE_WHITE);
+               (float)icon->realW, (float)icon->realH, slot ? 0xFF40D040u : LCE_WHITE);
 }
 
 const float OPT_PAD = 8.0f, OPT_HEAD_H = 22.0f, ICON = 16.0f;
 float optionsPanel(int rows, const char* head) {
     const float h = OPT_PAD + OPT_HEAD_H + rows * LCE_CHECK_H + OPT_PAD;
     lcePanel(PANEL_X, PANEL_Y, PANEL_W, h);
-    drawPlayerIcon(PANEL_X + OPT_PAD, PANEL_Y + OPT_PAD + (OPT_HEAD_H - ICON) * 0.5f - 2.0f, ICON);
+    drawPlayerIcon(PANEL_X + OPT_PAD, PANEL_Y + OPT_PAD + (OPT_HEAD_H - ICON) * 0.5f - 2.0f, ICON, s_who);
     lceTextFlat(PANEL_X + OPT_PAD + ICON + 6.0f, PANEL_Y + OPT_PAD + (OPT_HEAD_H - LCE_TEXT_H) * 0.5f - 2.0f, head, LCE_PANEL_TEXT, LCE_TEXT_1);
     return PANEL_Y + OPT_PAD + OPT_HEAD_H;
 }
 
 void GameInfoScreen::renderContent(MenuState& s) {
-    if (!g_level.player) return;
+    if (!g_level.player || (s_page == PAGE_PLAYER && s_who >= g_level.playerCount)) return;
     g_renderer.StateSetDepthTestEnable(false);
 
     if (s_page == PAGE_INFO) {
+        if (!guest()) {
 
-        if (menuFocusShown(s_sel == 0)) lceBlitTiledX(LA_BTN_OVER, PANEL_X, BUTTON_Y, PANEL_W, 4.0f, LCE_WHITE);
-        else            lceBlitTiledX(LA_BTN_NORM, PANEL_X, BUTTON_Y, PANEL_W, 4.0f, LCE_WHITE);
-        lceTextFlatCentered(PANEL_X + PANEL_W * 0.5f, BUTTON_Y + (LCE_BTN_H - LCE_TEXT_H) * 0.5f, "Host Options",
-                            menuFocusShown(s_sel == 0) ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
-
-        lceNinePatch(LA_PANEL_X, LA_PANEL_Y, LA_PANEL_CELL, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, panelTint(menuFocusShown(s_sel == 1)));
-        lceTextFlat(PANEL_X + OPT_PAD, PANEL_Y + 6.0f, "Players/Invite", LCE_PANEL_TEXT, LCE_TEXT_1);
-
-        const float rx = PANEL_X + OPT_PAD, rw = PANEL_W - 2.0f * OPT_PAD, ry = PANEL_Y + 20.0f;
-        if (menuFocusShown(s_sel == 1)) lceBlitTiledX(LA_ROW_OVER, rx, ry, rw, 4.0f, LCE_WHITE);
-        else            lceBlitTiledX(LA_ROW_NORM, rx, ry, rw, 4.0f, LCE_WHITE);
+            if (menuFocusShown(s_sel == 0)) lceBlitTiledX(LA_BTN_OVER, PANEL_X, BUTTON_Y, PANEL_W, 4.0f, LCE_WHITE);
+            else            lceBlitTiledX(LA_BTN_NORM, PANEL_X, BUTTON_Y, PANEL_W, 4.0f, LCE_WHITE);
+            lceTextFlatCentered(PANEL_X + PANEL_W * 0.5f, BUTTON_Y + (LCE_BTN_H - LCE_TEXT_H) * 0.5f, "Host Options",
+                                menuFocusShown(s_sel == 0) ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
 #if defined(MENU_POINTER)
 
-        inputPcWidget(PANEL_X, BUTTON_Y, PANEL_W, LCE_BTN_H, s_sel == 0, PC_WIDGET_BUTTON);
-        inputPcWidget(rx, ry, rw, LCE_ROW_H, s_sel == 1, PC_WIDGET_BUTTON);
+            inputPcWidget(PANEL_X, BUTTON_Y, PANEL_W, LCE_BTN_H, s_sel == 0, PC_WIDGET_BUTTON);
 #endif
-        drawPlayerIcon(rx + 6.0f, ry + (LCE_ROW_H - 20.0f) * 0.5f, 20.0f);
-        lceTextFlatCentered(rx + rw * 0.5f, ry + (LCE_ROW_H - LCE_TEXT_H) * 0.5f, pausePlayerName(),
-                            menuFocusShown(s_sel == 1) ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
+        }
+
+        lceNinePatch(LA_PANEL_X, LA_PANEL_Y, LA_PANEL_CELL, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, panelTint(menuFocusShown(s_sel > 0)));
+        lceTextFlat(PANEL_X + OPT_PAD, PANEL_Y + 6.0f, "Players/Invite", LCE_PANEL_TEXT, LCE_TEXT_1);
+
+        const float rx = PANEL_X + OPT_PAD, rw = PANEL_W - 2.0f * OPT_PAD;
+        for (int p = 0; p < g_level.playerCount; p++) {
+            const float ry = PANEL_Y + 20.0f + p * LCE_ROW_H;
+            const bool lit = menuFocusShown(s_sel == 1 + p);
+            if (lit) lceBlitTiledX(LA_ROW_OVER, rx, ry, rw, 4.0f, LCE_WHITE);
+            else     lceBlitTiledX(LA_ROW_NORM, rx, ry, rw, 4.0f, LCE_WHITE);
+#if defined(MENU_POINTER)
+            inputPcWidget(rx, ry, rw, LCE_ROW_H, s_sel == 1 + p, PC_WIDGET_BUTTON);
+#endif
+            drawPlayerIcon(rx + 6.0f, ry + (LCE_ROW_H - 20.0f) * 0.5f, 20.0f, p);
+            lceTextFlatCentered(rx + rw * 0.5f, ry + (LCE_ROW_H - LCE_TEXT_H) * 0.5f, playerShownName(p),
+                                lit ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
+        }
     } else if (s_page == PAGE_PLAYER) {
         int rows[3];
         const int n = playerRows(rows);
-        const float y0 = optionsPanel(n, pausePlayerName());
+        const float y0 = optionsPanel(n, playerShownName(s_who));
         for (int i = 0; i < n; i++)
             lceCheckRow(PANEL_X + OPT_PAD, y0 + i * LCE_CHECK_H, rowLabel(rows[i]), *rowValue(rows[i]), s_sel == i);
     } else {
@@ -425,7 +449,7 @@ void GameInfoScreen::renderContent(MenuState& s) {
     {
         ButtonHint h[2];
         int n = 0;
-        h[n++] = menuFaceHint(true, "Select");
+        if (!guest()) h[n++] = menuFaceHint(true, "Select");
         h[n++] = menuFaceHint(false, "Back");
         buttonHintsDraw(s, h, n);
     }
@@ -439,7 +463,7 @@ GameInfoScreen s_screen;
 void gameInfoOpen() {
     g_gameInfoOpen = true;
     s_page = PAGE_INFO;
-    s_sel = 0;
+    s_sel = guest();
     s_panelA = PANEL_CLEAR;
     s_panelAt = nowSeconds();
 }

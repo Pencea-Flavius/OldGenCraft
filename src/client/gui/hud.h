@@ -27,7 +27,15 @@ static inline float hudLceScale() {
     return g_hudStyle == HUD_SIZE_2 && k >= 1.0f ? (float)(int)(1.5f * k + 0.5f) / k : 1.0f;
 }
 #else
-static inline float hudLceScale() { return g_hudStyle == HUD_SIZE_3 ? 2.0f : g_hudStyle == HUD_SIZE_2 ? 1.5f : 1.0f; }
+#if defined(PLATFORM_TV)
+#include "world/level/level.h"
+#endif
+static inline float hudLceScale() {
+#if defined(PLATFORM_TV)
+    if (g_level.playerCount > 1) return 1.0f;
+#endif
+    return g_hudStyle == HUD_SIZE_3 ? 2.0f : g_hudStyle == HUD_SIZE_2 ? 1.5f : 1.0f;
+}
 #endif
 
 #define HUD_POCKET_XP_SHIFT 14.0f

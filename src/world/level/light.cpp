@@ -8,7 +8,7 @@
 #include <string.h>
 
 static inline bool isSkyLitAt(const World* w, int x, int y, int z) {
-    if (dimHasCeiling()) return false;
+    if (dimHasCeilingAt(x)) return false;
     if (y >= WORLD_H) return true;
     if (y < 0 || !worldReady(w, x, z)) return false;
     return y >= w->heightmap[worldColumn(w, x, z)];

@@ -179,11 +179,13 @@ std::vector<AABB>& Level::getCubes(Entity* except, const AABB& box) {
     int y0 = Mth::floor(box.y0), y1 = Mth::floor(box.y1);
     int z0 = Mth::floor(box.z0), z1 = Mth::floor(box.z1);
 
+#if WORLD_SIZE_CHUNKS
+    const WorldBox in = worldBoxAt(x0);
+#endif
     for (int x = x0; x <= x1; x++)
         for (int z = z0; z <= z1; z++) {
 #if WORLD_SIZE_CHUNKS
-            const bool outside = x < WORLD_MIN_BLOCK || x >= WORLD_MAX_BLOCK ||
-                                 z < WORLD_MIN_BLOCK || z >= WORLD_MAX_BLOCK;
+            const bool outside = x < in.x0 || x >= in.x1 || z < in.z0 || z >= in.z1;
 #else
             const bool outside = false;
 #endif
@@ -210,7 +212,7 @@ std::vector<AABB>& Level::getCubes(Entity* except, const AABB& box) {
         static EntityList near;
         const float r = 0.25f;
         getEntities(except, box.grow(r, r, r), near);
-        if (player && player != except) near.push_back(player);
+        for (int i = 0; i < playerCount; i++) if (players[i] != except) near.push_back(players[i]);
         for (size_t i = 0; i < near.size(); i++) {
             const AABB* c = near[i]->getCollideBox();
             if (c && c->intersects(box)) out.push_back(*c);
@@ -265,9 +267,9 @@ Entity* Level::getClosestEntityOfClass(int entityType, const AABB& box, Entity* 
     static EntityList found;
     gather(chunkEntityHead, box, source, entityType == ANY_MOB ? FILTER_ANY : entityType, FILTER_ANY, found);
 
-    if (entityType == ANY_MOB && player && (Entity*)player != source && !player->removed &&
-        player->bb.intersects(box))
-        found.push_back(player);
+    for (int i = 0; i < playerCount && entityType == ANY_MOB; i++)
+        if ((Entity*)players[i] != source && !players[i]->removed && players[i]->bb.intersects(box))
+            found.push_back(players[i]);
     Entity* closest = 0;
     float closestDistSqr = 3.4028235e38f;
     for (size_t i = 0; i < found.size(); i++) {
@@ -290,22 +292,53 @@ bool Level::isUnobstructed(const AABB& box) const {
             for (Entity* e = chunkEntityHead[colIdx(cx, cz)]; e; e = e->nextInChunk)
                 if (!e->removed && e->blocksBuilding && e->bb.intersects(box)) return false;
 
-    if (player && !player->removed && player->bb.intersects(box)) return false;
+    for (int i = 0; i < playerCount; i++)
+        if (!players[i]->removed && players[i]->bb.intersects(box)) return false;
     return true;
 }
+
+#if MAX_LOCAL_PLAYERS > 1
+PlayerStateBase* PlayerStateBase::first = 0;
+void playerBytesSwap(void* a, void* b, unsigned n) {
+    unsigned char *p = (unsigned char*)a, *q = (unsigned char*)b;
+    for (unsigned char tmp[256]; n;) {
+        const unsigned k = n < sizeof tmp ? n : sizeof tmp;
+        memcpy(tmp, p, k); memcpy(p, q, k); memcpy(q, tmp, k);
+        p += k; q += k; n -= k;
+    }
+}
+int currentPlayerSlot() { return g_level.currentPlayerIdx(); }
+extern bool g_worldBuilt;
+void Level::setCurrentPlayer(int slot) {
+    if (slot == currentPlayerIdx()) return;
+    for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->look();
+    for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->swap();
+    player = players[slot];
+
+    if (g_dimSplit && g_worldBuilt) dimensionLook(dimAtX((int)player->x));
+}
+void Level::forgetPlayerState() {
+    for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->forget();
+}
+#endif
 
 bool Level::isDay() const { return g_skyDarken < 4; }
 
 LocalPlayer* Level::getNearestPlayer(Entity* from, float maxDist) const {
-    if (!player || !player->isAlive()) return 0;
-    if (maxDist >= 0.0f && from->distanceToSqr((Entity*)player) > maxDist * maxDist)
-        return 0;
-    return player;
+    LocalPlayer* best = 0;
+    float bestD = 0;
+    for (int i = 0; i < playerCount; i++) {
+        if (!players[i]->isAlive()) continue;
+        const float d = from->distanceToSqr((Entity*)players[i]);
+        if (maxDist >= 0.0f && d > maxDist * maxDist) continue;
+        if (!best || d < bestD) { best = players[i]; bestD = d; }
+    }
+    return best;
 }
 
-LocalPlayer* Level::getNearestAttackablePlayer(Entity* from, float maxDist) const {
-    if (!player || !player->isAlive()) return 0;
-    if (player->inventory->isCreative()) return 0;
+static float attackableDist(LocalPlayer* player, Entity* from, float maxDist) {
+    if (!player->isAlive()) return -1;
+    if (player->inventory->isCreative()) return -1;
     float visibleDist = maxDist;
     if (player->isSneaking()) visibleDist *= .8f;
     if (player->invisible) {
@@ -317,8 +350,18 @@ LocalPlayer* Level::getNearestAttackablePlayer(Entity* from, float maxDist) cons
     }
     float dist = from->distanceToSqr((Entity*)player);
 
-    if ((visibleDist < 0 || dist < visibleDist * visibleDist) && !player->hasInvisiblePrivilege()) return player;
-    return 0;
+    if ((visibleDist < 0 || dist < visibleDist * visibleDist) && !player->hasInvisiblePrivilege()) return dist;
+    return -1;
+}
+
+LocalPlayer* Level::getNearestAttackablePlayer(Entity* from, float maxDist) const {
+    LocalPlayer* best = 0;
+    float bestD = 0;
+    for (int i = 0; i < playerCount; i++) {
+        const float d = attackableDist(players[i], from, maxDist);
+        if (d >= 0 && (!best || d < bestD)) { best = players[i]; bestD = d; }
+    }
+    return best;
 }
 
 static PathFinder s_pathFinder;
@@ -371,9 +414,12 @@ static bool spawnerBorn(Entity* e) { return e->isMob() && ((Mob*)e)->fromSpawner
 
 static const float CENSUS_HALF = 64.0f;
 bool Level::inCensusArea(const Entity* e) const {
-    if (!player) return true;
-    const float dx = e->x - player->x, dz = e->z - player->z;
-    return dx > -CENSUS_HALF && dx < CENSUS_HALF && dz > -CENSUS_HALF && dz < CENSUS_HALF;
+    if (!playerCount) return true;
+    for (int i = 0; i < playerCount; i++) {
+        const float dx = e->x - players[i]->x, dz = e->z - players[i]->z;
+        if (dx > -CENSUS_HALF && dx < CENSUS_HALF && dz > -CENSUS_HALF && dz < CENSUS_HALF) return true;
+    }
+    return false;
 }
 
 int Level::countInstanceOfBaseType(int baseType, bool excludeSpawner) const {
@@ -507,6 +553,7 @@ bool Level::canCreateMore(int mobType, SpawnAttempt how, int* why) const {
 }
 
 Entity* Level::getNearestPlayer(float px, float py, float pz, float maxDist) const {
+    const LocalPlayer* player = nearestPlayer(px, py, pz);
     if (!player || player->removed) return 0;
     float dx = player->x - px, dy = player->y - py, dz = player->z - pz;
     if (dx * dx + dy * dy + dz * dz <= maxDist * maxDist) return (Entity*)player;
@@ -515,7 +562,7 @@ Entity* Level::getNearestPlayer(float px, float py, float pz, float maxDist) con
 
 Entity* Level::getEntity(int id) const {
     if (id == 0) return 0;
-    if (player && player->entityId == id) return (Entity*)player;
+    for (int i = 0; i < playerCount; i++) if (players[i]->entityId == id) return (Entity*)players[i];
     for (size_t i = 0; i < entities.size(); i++) {
         Entity* e = entities[i];
         if (e && !e->removed && e->entityId == id) return e;
@@ -564,6 +611,8 @@ static const int SPAWN_INTERVAL = 2;
 
 void Level::tickEntities() {
 
+    DimScope dim;
+
     const bool naturalSpawn = gameRule(RULE_MOB_SPAWNING);
     static int s_spawnTimer = 0;
     if (++s_spawnTimer >= SPAWN_INTERVAL) { s_spawnTimer = 0; if (naturalSpawn) MobSpawner::tick(this, true, false); }
@@ -579,13 +628,14 @@ void Level::tickEntities() {
 #if PROF
             const unsigned int profT0 = profNow();
 #endif
+            dimensionAt(e->x);
             if (e->riding) e->rideTick(); else e->tick();
 #if PROF
             profEntityAdd(e->getEntityTypeId(), profNow() - profT0);
 #endif
 
             relinkIfMoved(e);
-        } else if (!e->removed && e->isMob() && e != (Entity*)player) {
+        } else if (!e->removed && e->isMob()) {
 
             ((Mob*)e)->noActionTime++;
             ((Mob*)e)->checkDespawn();
@@ -700,9 +750,10 @@ void Level::removeAllTileEntities() {
 }
 
 void Level::tickTileEntities() {
+    DimScope dim;
     for (size_t i = 0; i < farTileEntities.size(); ) {
         TileEntity* te = farTileEntities[i];
-        if (!isLoadedAt((float)te->x, (float)te->z)) { te->tick(); i++; continue; }
+        if (!isLoadedAt((float)te->x, (float)te->z)) { dimensionAt((float)te->x); te->tick(); i++; continue; }
         delete te;
         farTileEntities[i] = farTileEntities.back();
         farTileEntities.pop_back();
@@ -712,6 +763,7 @@ void Level::tickTileEntities() {
 
         if (te && !te->removed && isLoadedAt((float)te->x, (float)te->z)) {
             tickingTileEntity = te;
+            dimensionAt((float)te->x);
             te->tick();
             tickingTileEntity = 0;
 
@@ -794,6 +846,8 @@ bool Level::isInLava(const AABB& box) const {
 
 void Level::playSound(float x, float y, float z, const char* name, float volume, float pitch,
                       float clipDist) const {
+
+    const LocalPlayer* player = nearestPlayer(x, y, z);
     if (!name || !player) return;
     float dx = x - player->x, dy = y - player->y, dz = z - player->z;
     float d2 = dx * dx + dy * dy + dz * dz;
@@ -874,6 +928,7 @@ Villages* Level::getVillages() {
 }
 
 void Level::tickVillages() {
+    DimScope dim(0.0f);
     if (g_dimension != DIM_OVERWORLD) return;
     getVillages()->tick();
     villageSiege.tick();

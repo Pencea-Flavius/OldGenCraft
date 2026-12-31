@@ -2,6 +2,7 @@
 #include "render/render_manager.h"
 #include "client/renderer/entity/fishing_hook_renderer.h"
 #include "world/entity/fishing_hook.h"
+#include "world/level/level.h"
 #include "world/entity/player.h"
 #include "client/renderer/item_model.h"
 #include "client/renderer/render.h"
@@ -13,6 +14,7 @@
 #include "util/mth.h"
 #include <math.h>
 #include "client/renderer/entity/entity_renderer.h"
+extern Level g_level;
 
 extern World   g_world;
 extern Texture g_particlesTex;
@@ -90,9 +92,10 @@ void FishingHookRenderer::render(Entity* entity, float x, float y, float z, floa
         float zp = owner->zo + (owner->z - owner->zo) * a + vz;
         float yOffset = 0;
 
-        if (g_thirdPerson == 0 && g_rodTipValid) {
+        const bool seen = g_thirdPerson > 0 || owner != (Player*)g_level.player;
+        if (!seen && g_rodTipValid) {
             const float DEG = PI_F / 180.0f;
-            float k = tanf(g_worldFov * 0.5f * DEG) / tanf(35.0f * DEG);
+            float k = tanf(g_worldFov * 0.5f * DEG) / tanf(handFov() * 0.5f * DEG);
             float ex = g_rodTipEye[0] * k, ey = g_rodTipEye[1] * k, ez = g_rodTipEye[2];
             float pitch = owner->xRotO + (owner->xRot - owner->xRotO) * a;
             float yaw   = owner->yRotO + (owner->yRot - owner->yRotO) * a;
@@ -106,7 +109,7 @@ void FishingHookRenderer::render(Entity* entity, float x, float y, float z, floa
             zp = g_camZ + ex * rz + ey * uz - ez * fz;
         }
 
-        if (g_thirdPerson > 0) {
+        if (seen) {
             float rr = (owner->yBodyRotO + (owner->yBodyRot - owner->yBodyRotO) * a) * PI_F / 180;
             float ss = sinf(rr);
             float cc = cosf(rr);

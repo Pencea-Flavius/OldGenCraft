@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "client/achievements.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
@@ -28,6 +29,7 @@
 extern Level g_level;
 
 bool g_tradingOpen = false;
+PLAYER_STATE(g_tradingOpen)
 
 struct Cell { float x, y, w, h; };
 
@@ -42,9 +44,12 @@ UI_DIM(ROW_ICON, UI_BIG ? 16.0f : 32.0f);
 UI_DIM(INV_CELL, UI_BIG ? 18.0f : 22.0f);
 
 static int s_villagerId = 0;
+PLAYER_STATE(s_villagerId)
 static int s_selectedSlot = 0, s_offersStartIndex = 0;
+PLAYER_STATE(s_selectedSlot) PLAYER_STATE(s_offersStartIndex)
 
 static std::vector<std::pair<MerchantRecipe*, int> > s_activeOffers;
+PLAYER_STATE(s_activeOffers)
 
 static float P(float v) { return UI_BIG ? v : floorf(v * LCE_K + 0.5f); }
 static float panelW() { return 2.0f * P(BAR_X) + DISPLAY_TRADES_COUNT * ROW_BOX; }
@@ -160,6 +165,7 @@ void LceTradingScreen::handleInput(MenuState&, unsigned int pressed, unsigned in
 #if defined(PLATFORM_ANDROID)
 
     static int shownFor = 0, shown = 0;
+    PLAYER_STATE(shownFor) PLAYER_STATE(shown)
     const int offer = s_selectedSlot + s_offersStartIndex;
     if (shownFor != s_villagerId) { shownFor = s_villagerId; shown = 0; }
     if (inputTouchActive() && (pressed & BTN_CROSS) && offer != shown) { shown = offer; pressed &= ~BTN_CROSS; }
@@ -376,6 +382,7 @@ int lceTradingHints(ButtonHint* h) {
 }
 
 static LceTradingScreen s_screen;
+PLAYER_STATE(s_screen)
 Screen& lceTradingScreen() { return s_screen; }
 
 void guiOpenTrading(Villager* v) {
@@ -396,4 +403,10 @@ bool guiContainerMenuOpen() {
     return g_craftOpen || g_furnaceOpen || LceContainerScreen::s_open || g_chestOpen || g_tradingOpen;
 }
 
-const char* guiPlayerName() { return pausePlayerName(); }
+const char* playerShownName(int slot);
+const char* guiPlayerName(const void* who) {
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount > 1 && who == g_level.players[1]) return playerShownName(1);
+#endif
+    return playerShownName(0);
+}

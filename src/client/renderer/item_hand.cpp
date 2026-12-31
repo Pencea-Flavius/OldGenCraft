@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "util/endian.h"
 #include "render/render_manager.h"
 #include "item_hand.h"
@@ -46,14 +47,22 @@ bool  g_swinging    = false;
 int   g_swingTime   = 0;
 float g_attackAnim  = 0.0f;
 float g_oAttackAnim = 0.0f;
+PLAYER_STATE(g_swinging) PLAYER_STATE(g_swingTime) PLAYER_STATE(g_attackAnim) PLAYER_STATE(g_oAttackAnim)
 
 static float s_equipHeight = 0.0f;
+PLAYER_STATE(s_equipHeight)
 static float s_oEquipHeight = 0.0f;
+PLAYER_STATE(s_oEquipHeight)
 static short s_equippedId = -1;
+PLAYER_STATE(s_equippedId)
 static short s_equippedData = -1;
+PLAYER_STATE(s_equippedData)
 static int   s_equippedColor = -1;
+PLAYER_STATE(s_equippedColor)
 static bool  s_equippedFoil = false;
+PLAYER_STATE(s_equippedFoil)
 static int s_equipSnapSlot = -999;
+PLAYER_STATE(s_equipSnapSlot)
 
 void playerSwing(void) {
 
@@ -150,6 +159,9 @@ void loadCharIfNeeded(void) { skinTexture(); }
 
 bool  g_rodTipValid = false;
 float g_rodTipEye[3];
+
+float handFov() { return g_renderer.ViewAspect() > 2.5f ? 70.0f * 0.7f : 70.0f; }
+PLAYER_STATE(g_rodTipValid) PLAYER_STATE(g_rodTipEye)
 
 static void handEyeToWorld(float camPitch, float camYaw, float out[16]) {
     const float cp = cosf(camPitch * DEG2RAD), sp = sinf(camPitch * DEG2RAD);
@@ -684,7 +696,7 @@ void itemHandDraw(float a, float bs, float bc) {
         buildArm();
     }
 
-    g_renderer.SetupPerspective(70.0f, 0.02f, 4.0f);
+    g_renderer.SetupPerspective(handFov(), 0.02f, 4.0f);
 
     g_rodTipValid = false;
     g_renderer.StateSetClearDepth(0);
@@ -719,6 +731,16 @@ void itemHandDraw(float a, float bs, float bc) {
 
     g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     g_renderer.MatrixSetIdentity();
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount > 1) {
+        const float aspect = g_renderer.ViewAspect();
+        const bool wide = aspect > 1.0f;
+
+        const float in = -0.18f - 0.504f * fmaxf(0.0f, 8.0f / 9.0f - aspect);
+        const RenderVec3 fudge = { wide || isMap ? 0.0f : in, wide && !isMap ? 0.08f : 0.0f, wide && isMap ? -0.3f : 0.0f };
+        g_renderer.MatrixTranslateV(&fudge);
+    }
+#endif
 
     if (g_viewBobbing && !skinNoViewBob()) {
         float wda = g_level.player->walkDist - g_level.player->walkDistO;

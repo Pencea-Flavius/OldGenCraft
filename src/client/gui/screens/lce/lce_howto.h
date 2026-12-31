@@ -15,6 +15,14 @@ struct LceHowToTopic {
 
 static const LceHowToTopic kLceHowTo[] = {
     { "What's New",
+      "\010Old-Gen Edition 2.2.0\013\n"
+      "\n"
+      "- Split screen for two players on PlayStation 2, Wii, GameCube, Xbox and PC. Press START on the second controller in a world to join.\n"
+      "\n"
+      "- Each player has a name, an inventory and an Ender Chest of their own, and can go to the Nether or The End alone.\n"
+      "\n"
+      "- Mobs are drawn much faster on the PlayStation 2.\n"
+      "\n"
       "\010Old-Gen Edition 2.1.4\013\n"
       "\n"
       "- The PlayStation 2 no longer looks for an SD card adapter while you play from USB or a hard drive, which held up the controls. Its menu background no longer goes missing after you leave a world.\n"

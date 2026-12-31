@@ -6,6 +6,7 @@
 
 #include "platform/dialog.h"
 #include "platform/platform.h"
+#include "world/level/local_players.h"
 #include "client/gui/screens/menu.h"
 #include "platform/audio/sound.h"
 #include "client/gui/game_hints.h"
@@ -79,6 +80,9 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,           "GUI Size",              {0, 0, 0, 0}, 11, 0, true, 0, 10 },
 #elif defined(PLATFORM_TV)
         { 0,           "GUI Size",              {"Normal", "Large", 0, 0}, 2, 1 },
+#endif
+#if MAX_LOCAL_PLAYERS > 1
+        { 0,           "Vertical Split Screen", {"Off", "On", 0, 0}, 2, 0 },
 #endif
     },
     {
@@ -201,11 +205,13 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 };
 
 #if defined(PLATFORM_PS2)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 14, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 6, 14, 9 };
 #elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 15, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 15 + MAX_LOCAL_PLAYERS, 6, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 12, 12, 9 };
+#elif MAX_LOCAL_PLAYERS > 1
+static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 12, 9 };
 #else
 static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 12, 9 };
 #endif
@@ -239,6 +245,7 @@ extern int   g_hideGui;
 extern float g_hudOpacity;
 extern int   g_particles;
 extern int   g_gameTooltips;
+int g_splitVertical = 0;
 extern int   g_displayHand;
 extern int   g_skinAnim;
 extern float g_analogDeadzone;
@@ -376,9 +383,54 @@ static const struct { const char* label; int* value; int def; } kPageSettings[] 
 };
 #define PAGE_SETTINGS (int)(sizeof(kPageSettings) / sizeof(kPageSettings[0]))
 
-void optionsSetInvertLook(int on) { g_invertY  = on ? 1 : 0; }
-void optionsSetSouthpaw(int on)   { g_southpaw = on ? 1 : 0; }
-void optionsSetFineAim(int on)    { g_fineAim  = on ? 1 : 0; }
+#if MAX_LOCAL_PLAYERS > 1
+static int s_guest[PAGE_SETTINGS + 1] = { 0, 0, 1, 0 };
+static bool guestNow() { return currentPlayerSlot() > 0; }
+#endif
+static void pageKeep() {
+#if MAX_LOCAL_PLAYERS > 1
+    if (guestNow()) for (int i = 0; i < PAGE_SETTINGS; i++) s_guest[i] = *kPageSettings[i].value;
+#endif
+    optionsSaveLater();
+}
+void optionsSetInvertLook(int on) { g_invertY  = on ? 1 : 0; pageKeep(); }
+void optionsSetSouthpaw(int on)   { g_southpaw = on ? 1 : 0; pageKeep(); }
+void optionsSetFineAim(int on)    { g_fineAim  = on ? 1 : 0; pageKeep(); }
+
+static void applyScheme(int pos) {
+    const int* listed;
+    const int n = controlSchemeListed(&listed);
+    if (pos < 0 || pos >= n) pos = 0;
+    g_controlScheme = listed[pos];
+#if defined(SCHEME_STICK)
+    extern int g_wiiRemoteMap;
+    g_wiiRemoteMap = g_controlScheme >= SCHEME_STICK ? g_controlScheme - SCHEME_STICK + 1 : 0;
+#endif
+}
+#if MAX_LOCAL_PLAYERS > 1
+
+void optionsFpsCap(bool two) {
+#if defined(PLATFORM_TV)
+    g_fpsCap30 = two || !g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30];
+#endif
+}
+
+#if defined(PLATFORM_PC)
+static const int RENDER_DIST_TWO = 3;
+#else
+static const int RENDER_DIST_TWO = 1;
+#endif
+void optionsViewDist(bool two) {
+    int rd = g_optionValueIdx[CAT_GRAPHICS][ROW_RENDERDIST];
+    if (two && rd > RENDER_DIST_TWO) rd = RENDER_DIST_TWO;
+    g_viewDist = kRenderDist[rd];
+    g_squareChunks = kSquareChunks[rd];
+}
+void optionsGuestApply() {
+    for (int i = 0; i < PAGE_SETTINGS; i++) *kPageSettings[i].value = s_guest[i];
+    applyScheme(s_guest[PAGE_SETTINGS]);
+}
+#endif
 
 unsigned int optionsValueSig() {
     unsigned int h = 2166136261u;
@@ -416,6 +468,9 @@ static void optionsApply() {
 #if defined(PLATFORM_TV)
     extern bool g_guiLarge;
     g_guiLarge = g_optionValueIdx[CAT_GAME][15] != 0;
+#endif
+#if MAX_LOCAL_PLAYERS > 1
+    g_splitVertical = g_optionValueIdx[CAT_GAME][g_optionRowCount[CAT_GAME] - 1];
 #endif
 #if defined(PLATFORM_ANDROID)
     extern int g_pocketHud;
@@ -463,17 +518,10 @@ static void optionsApply() {
         soundSetCategoryVolume(c, g_optionValueIdx[CAT_AUDIO][ROW_CATVOL0 + c] / 10.0f);
 
     g_sensitivity = g_optionValueIdx[CAT_CONTROLS][ROW_SENS] / 10.0f;
-    {
-        const int* listed;
-        const int n = controlSchemeListed(&listed);
-        int pos = g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME];
-        if (pos < 0 || pos >= n) pos = 0;
-        g_controlScheme = listed[pos];
-#if defined(SCHEME_STICK)
-        extern int g_wiiRemoteMap;
-        g_wiiRemoteMap = g_controlScheme >= SCHEME_STICK ? g_controlScheme - SCHEME_STICK + 1 : 0;
+#if MAX_LOCAL_PLAYERS > 1
+    if (!guestNow())
 #endif
-    }
+        applyScheme(g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME]);
 
     g_analogDeadzone = g_optionValueIdx[CAT_CONTROLS][ROW_DEADZONE] * 0.05f;
     int tp = g_optionValueIdx[CAT_GAME][ROW_THIRDPERSON];
@@ -570,8 +618,12 @@ void optionsSetControlScheme(int scheme) {
     const int n = controlSchemeListed(&listed);
     for (int pos = 0; pos < n; pos++)
         if (listed[pos] == scheme) {
+#if MAX_LOCAL_PLAYERS > 1
+            if (guestNow()) { s_guest[PAGE_SETTINGS] = pos; applyScheme(pos); pageKeep(); return; }
+#endif
             g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME] = pos;
             optionsApply();
+            pageKeep();
             return;
         }
 }
@@ -582,6 +634,9 @@ static bool s_saveLater = false;
 void optionsSaveLater() { s_saveLater = true; }
 void optionsFlush() { if (s_saveLater) optionsSave(); }
 void optionsSave() {
+#if MAX_LOCAL_PLAYERS > 1
+    if (guestNow()) { s_saveLater = true; return; }
+#endif
     s_saveLater = false;
     PowerHold hold;
 #if defined(PLATFORM_GC)
@@ -619,6 +674,11 @@ void optionsSave() {
         fprintf(f, "Achievements=%s\n", ach);
     }
     fprintf(f, "Skin=%s\n", skinOptionGet());
+#if MAX_LOCAL_PLAYERS > 1
+    for (int i = 0; i <= PAGE_SETTINGS; i++)
+        fprintf(f, "P2 %s=%d\n", i < PAGE_SETTINGS ? kPageSettings[i].label : "Layout", s_guest[i]);
+    fprintf(f, "P2 Skin=%s\n", skinGuestOptionGet());
+#endif
 #if defined(PLATFORM_ANDROID)
     char lay[128];
     touchLayoutGet(lay, sizeof lay);
@@ -626,6 +686,9 @@ void optionsSave() {
 #endif
 #if defined(PLATFORM_ASKS_NAME)
     fprintf(f, "PlayerName=%s\n", g_playerName);
+#endif
+#if MAX_LOCAL_PLAYERS > 1
+    fprintf(f, "GuestName=%s\n", g_guestName);
 #endif
     {
         char favs[SKIN_MAX_FAVORITES * 96];
@@ -653,6 +716,9 @@ void optionsLoad() {
 #if defined(PLATFORM_ASKS_NAME)
             if (strncmp(line, "PlayerName=", 11) == 0) { playerNameSet(line + 11); continue; }
 #endif
+#if MAX_LOCAL_PLAYERS > 1
+            if (strncmp(line, "GuestName=", 10) == 0) { guestNameSet(line + 10); continue; }
+#endif
             char* eq = strrchr(line, '=');
             if (!eq) continue;
             *eq = '\0';
@@ -664,6 +730,15 @@ void optionsLoad() {
             if (strcmp(line, "TutorialCompletion") == 0) { hintsCompletionSet(eq + 1); continue; }
             if (strcmp(line, "Achievements") == 0) { achievementsOptionSet(eq + 1); continue; }
             int val = atoi(eq + 1);
+#if MAX_LOCAL_PLAYERS > 1
+            if (strcmp(line, "P2 Skin") == 0) { skinGuestOptionSet(eq + 1); continue; }
+            if (strncmp(line, "P2 ", 3) == 0) {
+                for (int i = 0; i <= PAGE_SETTINGS; i++)
+                    if (strcmp(line + 3, i < PAGE_SETTINGS ? kPageSettings[i].label : "Layout") == 0)
+                        s_guest[i] = i < PAGE_SETTINGS ? val != 0 : val;
+                continue;
+            }
+#endif
             if (strcmp(line, "Sound Volume") == 0) strcpy(line, "Master");
 
             if (strcmp(line, "Auto Save") == 0) {

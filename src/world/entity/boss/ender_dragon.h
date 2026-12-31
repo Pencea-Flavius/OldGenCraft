@@ -35,7 +35,7 @@ public:
     static const int SITTING_SCANNING_IDLE_TICKS = 100;
     static const int SITTING_FLAME_ATTACKS_COUNT = 4;
     static const float SITTING_ALLOWED_DAMAGE_PERCENTAGE;
-    static const int PODIUM_X_POS = 0;
+    static int podiumX();
     static const int PODIUM_Z_POS = 0;
 
     virtual int  getEntityTypeId() const;

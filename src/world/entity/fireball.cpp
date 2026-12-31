@@ -100,9 +100,8 @@ void Fireball::tick() {
             return;
         }
 
-        int minXZ = -(g_worldChunks * 16) / 2;
-        int maxXZ = (g_worldChunks * 16) / 2 - 1;
-        if (x <= minXZ || x >= maxXZ || z <= minXZ || z >= maxXZ) {
+        const WorldBox in = worldBoxAt((int)x);
+        if (x <= in.x0 || x >= in.x1 - 1 || z <= in.z0 || z >= in.z1 - 1) {
             remove();
             return;
         }
@@ -156,12 +155,14 @@ void Fireball::tick() {
             }
         }
 
-        LocalPlayer* p = level->player;
-        if (p && p->isAlive() && p->entityId != ownerId &&
+        for (int i = 0; i < level->playerCount; i++) {
+        LocalPlayer* p = level->players[i];
+        if (p->isAlive() && p->entityId != ownerId &&
             p->bb.grow(rr, rr, rr).clip(x, y, z, ux, uy, uz, dist, t) &&
             (t < nearest || nearest == 0)) {
             hitEntity = p;
             nearest = t;
+        }
         }
     }
 
@@ -258,7 +259,7 @@ bool Fireball::hurt(const DamageSource& source, int ) {
             float lx, ly, lz;
             const float cp = cosf(e->xRot * DEG), sp = sinf(e->xRot * DEG);
             const float cy = cosf(e->yRot * DEG), sy = sinf(e->yRot * DEG);
-            if (e == (Entity*)level->player) {
+            if (level->isLocalPlayer(e)) {
 
                 lx = -cp * sy; ly = sp; lz = cp * cy;
             } else {

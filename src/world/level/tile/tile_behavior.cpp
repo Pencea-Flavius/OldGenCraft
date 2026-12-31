@@ -93,12 +93,12 @@ void tileRandomTick(World* w) {
     int updates = 0, grassTicks = 0, lavaTicks = 0;
 
     const int simD = simDistChunks();
-    bool haveP = g_level.player != 0;
-    int pcx = 0, pcz = 0;
-    if (haveP) {
+    const int nP = g_level.playerCount;
+    int pcx[MAX_LOCAL_PLAYERS], pcz[MAX_LOCAL_PLAYERS];
+    for (int i = 0; i < nP; i++) {
 
-        pcx = (int)floorf(g_level.player->x) >> 4;
-        pcz = (int)floorf(g_level.player->z) >> 4;
+        pcx[i] = (int)floorf(g_level.players[i]->x) >> 4;
+        pcz[i] = (int)floorf(g_level.players[i]->z) >> 4;
     }
 
     const int nSlots = w->slotN * w->slotN;
@@ -109,13 +109,16 @@ void tileRandomTick(World* w) {
         if (!lc->isAt(lc->x, lc->z) || lc->generating) continue;
         int cx = lc->x, cz = lc->z;
 
-        if (haveP) {
-            int dx = cx - pcx, dz = cz - pcz;
+        bool inSim = nP == 0;
+        for (int i = 0; i < nP && !inSim; i++) {
+            int dx = cx - pcx[i], dz = cz - pcz[i];
             if (dx < 0) dx = -dx;
             if (dz < 0) dz = -dz;
-            if (dx > simD || dz > simD) continue;
+            inSim = dx <= simD && dz <= simD;
         }
+        if (!inSim) continue;
         int xo = cx * CHUNK_SX, zo = cz * CHUNK_SZ;
+        dimensionAt((float)xo);
         weatherTickChunk(w, xo, zo);
 
         unsigned int chunkIndex = (unsigned int)slot;

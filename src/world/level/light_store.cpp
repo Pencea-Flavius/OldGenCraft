@@ -112,7 +112,7 @@ void lightInitSkyChunk(World* w, int cx, int cz) {
                     if (hy > hmax) hmax = hy;
                 }
 
-            if (dimHasCeiling()) hmin = hmax = WORLD_H;
+            if (dimHasCeilingAt(cx * 16)) hmin = hmax = WORLD_H;
             int slot0 = lightPlaneSlot0(w, 0, cx, cz);
             for (int y = 0; y < WORLD_H; y++) {
                 int slot = slot0 + y * 2;

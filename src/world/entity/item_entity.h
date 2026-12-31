@@ -47,6 +47,7 @@ protected:
 private:
     unsigned int hopperKey = 0;
     void tryPlayerPickup();
+    void tryPickupBy(class LocalPlayer* p);
     void tryMergeNearby();
 
     int tickCount;

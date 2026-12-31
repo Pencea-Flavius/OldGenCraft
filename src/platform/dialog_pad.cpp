@@ -1,5 +1,14 @@
 
 #include "platform/dialog.h"
+#if defined(PLATFORM_PC)
+#define keyboardOpen       padKeyboardOpen
+#define keyboardStatus     padKeyboardStatus
+#define keyboardStep       padKeyboardStep
+#define keyboardTop        padKeyboardTop
+#define keyboardCaret      padKeyboardCaret
+#define keyboardCaretShown padKeyboardCaretShown
+#define keyboardLive       padKeyboardText
+#endif
 #include "platform/audio/sound.h"
 #include "platform/input.h"
 #include "platform/sys.h"
@@ -22,14 +31,15 @@ enum { K_SHIFT = 1, K_DELETE, K_SPACE, K_ENTER, K_TAB, K_LEFT, K_RIGHT, K_DONE }
 struct Key { short x, y, w; unsigned short c; };
 
 const float KEY_H = 19;
-const int   PITCH = 28, ROW = 20, LEFT = 100, WIDTH = 10 * PITCH - 1;
+const int   PITCH = 28, ROW = 20, WIDTH = 10 * PITCH - 1;
 
 unsigned short s_title[128], s_old[KEYBOARD_MAX + 1], s_text[KEYBOARD_MAX + 1];
 int  s_len, s_cur, s_max, s_status = KEYBOARD_CLOSED;
 Key  s_keys[56];
 int  s_nKeys, s_at;
-bool s_symbols, s_shift, s_inPlace;
+bool s_symbols, s_shift, s_inPlace, s_gaveUp;
 int  s_top;
+int  s_left = 100;
 unsigned int s_last, s_nextUs, s_blinkUs;
 
 unsigned int shortcut(int c, ButtonIcon* icon) {
@@ -66,7 +76,7 @@ unsigned int shortcut(int c, ButtonIcon* icon) {
 }
 
 void addKey(int row, int x, int w, int c) {
-    s_keys[s_nKeys++] = (Key){ (short)(LEFT + x), (short)(s_top + row * ROW), (short)w, (unsigned short)c };
+    s_keys[s_nKeys++] = (Key){ (short)(s_left + x), (short)(s_top + row * ROW), (short)w, (unsigned short)c };
 }
 void addRow(int row, int x, const char* c) {
     for (int i = 0; c[i]; i++) addKey(row, x + i * PITCH, PITCH - 1, (unsigned char)c[i]);
@@ -179,6 +189,7 @@ void input() {
         for (s_len = 0; s_text[s_len]; s_len++) {}
         if (s_cur > s_len) s_cur = s_len;
         uiSound(UI_SFX_BACK);
+        s_gaveUp = true;
         s_status = KEYBOARD_CLOSED;
         return;
     }
@@ -283,27 +294,27 @@ void drawFace(const Key& k) {
     }
 }
 
-void textBox() {
-    lcePanel(84, 54, 312, 172);
+void textBox(int y, int h, const unsigned short* title, const unsigned short* text, int caret, bool full, bool caretOn) {
+    lcePanel(84, y, 312, h);
     char line[KEYBOARD_MAX + 2];
-    fontBytesFromUtf16(s_title, line, 100);
-    fontDrawText(g_uiFont, 100, 65, line, 0xFF404040u);
-    lceFill(98, 80, 284, 18, 0xFF000000u);
-    lceFill(99, 81, 282, 16, 0xFF303030u);
+    fontBytesFromUtf16(title, line, 100);
+    fontDrawText(g_uiFont, 100, y + 11, line, 0xFF404040u);
+    lceFill(98, y + 26, 284, 18, 0xFF000000u);
+    lceFill(99, y + 27, 282, 16, 0xFF303030u);
 
-    fontBytesFromUtf16(s_text, line, KEYBOARD_MAX + 1, true);
+    fontBytesFromUtf16(text, line, KEYBOARD_MAX + 1, true);
     for (char* c = line; *c; c++) if (*c == '\n') *c = ' ';
     char* from = line;
-    char* cur = line + s_cur;
+    char* cur = line + caret;
     const char keep = *cur;
     *cur = 0;
     while (fontTextWidth(g_uiFont, from) > 268) from++;
     const int cx = 104 + fontTextWidth(g_uiFont, from);
     *cur = keep;
     for (int n = (int)strlen(from); n > 0 && fontTextWidth(g_uiFont, from) > 272; n--) from[n - 1] = 0;
-    fontDrawText(g_uiFont, 104, 85, from, 0xFFFFFFFFu);
-    if (keyboardCaretShown()) lceFill(cx, 84, 1, 10, 0xFFFFFFFFu);
-    if (s_len >= s_max) fontDrawText(g_uiFont, 340, 65, "Full", 0xFF2020C0u);
+    fontDrawText(g_uiFont, 104, y + 31, from, 0xFFFFFFFFu);
+    if (caretOn) lceFill(cx, y + 30, 1, 10, 0xFFFFFFFFu);
+    if (full) fontDrawText(g_uiFont, 340, y + 11, "Full", 0xFF2020C0u);
 }
 }
 
@@ -322,6 +333,10 @@ int  keyboardTop() {
 bool keyboardOpen(const unsigned short* title, const unsigned short* text, int maxLen, bool inPlace, int caret) {
     s_inPlace = inPlace;
     s_top = inPlace ? keyboardTop() + 10 : 112;
+#if defined(PLATFORM_PC)
+    s_left = 100;
+    if (keyboardFits) { s_left = 178; s_top = 86; }
+#endif
     memset(s_title, 0, sizeof s_title);
     memset(s_text, 0, sizeof s_text);
     for (int i = 0; i < 127 && title[i]; i++) s_title[i] = title[i];
@@ -330,7 +345,7 @@ bool keyboardOpen(const unsigned short* title, const unsigned short* text, int m
     s_cur = caret >= 0 && caret < s_len ? caret : s_len;
     s_blinkUs = sysTimeUs();
     memcpy(s_old, s_text, sizeof s_old);
-    s_symbols = s_shift = false;
+    s_symbols = s_shift = s_gaveUp = false;
     s_at = 10;
     layout();
     s_last = g_heldButtons;
@@ -338,7 +353,15 @@ bool keyboardOpen(const unsigned short* title, const unsigned short* text, int m
     return true;
 }
 int  keyboardStatus() { return s_status; }
+bool keyboardGaveUp() { return s_gaveUp; }
+#if defined(PLATFORM_PC)
+void padKeyboardClose() { s_status = KEYBOARD_CLOSED; }
+void keyboardBox(const unsigned short* title, const unsigned short* text, int caret, bool full, bool caretOn) {
+    textBox(108, 56, title, text, caret, full, caretOn);
+}
+#else
 const unsigned short* keyboardResult() { return s_text; }
+#endif
 const unsigned short* keyboardLive() { return s_text; }
 int  keyboardCaret() { return s_cur; }
 bool keyboardCaretShown() { return !(((sysTimeUs() - s_blinkUs) / 500000) & 1); }
@@ -348,8 +371,8 @@ void keyboardStep(int) {
     input();
     g_renderer.SetupOrtho2D();
     g_renderer.StateSetDepthTestEnable(false);
-    if (s_inPlace) lcePanel(84, keyboardTop(), 312, 120);
-    else           textBox();
+    if (s_inPlace) lcePanel(s_left - 16, s_top - 10, 312, 120);
+    else           textBox(54, 172, s_title, s_text, s_cur, s_len >= s_max, keyboardCaretShown());
 
     for (int i = 0; i < s_nKeys; i++) drawCap(s_keys[i], i == s_at || down(s_keys[i]));
     const Key& k = s_keys[s_at];
@@ -366,6 +389,7 @@ void keyboardStep(int) {
 #endif
 }
 
+#if !defined(PLATFORM_PC)
 char g_playerName[PLAYER_NAME_MAX + 1] = "Player";
 void playerNameSet(const char* name) {
     while (*name == ' ') name++;
@@ -376,3 +400,4 @@ void playerNameSet(const char* name) {
     if (!n) strcpy(g_playerName, "Player");
 }
 void systemNickname(char* out, int cap) { snprintf(out, cap, "%s", g_playerName); }
+#endif

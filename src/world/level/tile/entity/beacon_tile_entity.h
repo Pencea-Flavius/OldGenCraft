@@ -25,6 +25,7 @@ public:
     int  primary, secondary;
 private:
     void applyEffects();
+    void applyEffects(class Player* p);
     float grown;
     long  grownAt;
 };

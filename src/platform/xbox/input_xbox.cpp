@@ -1,5 +1,6 @@
 
 #include "platform/input.h"
+#include "world/level/level.h"
 #include <SDL.h>
 #include <windows.h>
 #include <cstdio>
@@ -27,9 +28,7 @@ void inputInit() {
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)) printf("input: %s\n", SDL_GetError());
 }
 
-void inputPeek(InputPad* pad) {
-    pad->buttons = 0;
-    pad->lx = pad->ly = pad->rx = pad->ry = 128;
+static void refresh() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {}
     for (SDL_GameController*& p : s_pads) if (p && !SDL_GameControllerGetAttached(p)) { SDL_GameControllerClose(p); p = 0; }
@@ -39,8 +38,15 @@ void inputPeek(InputPad* pad) {
         if (!SDL_IsGameController(i) || SDL_GameControllerFromInstanceID(id)) continue;
         for (SDL_GameController*& p : s_pads) if (!p) { p = SDL_GameControllerOpen(i); break; }
     }
-    for (SDL_GameController* p : s_pads) {
-        if (!p) continue;
+}
+void inputPeekPlayer(int slot, InputPad* pad) {
+    refresh();
+    pad->buttons = 0;
+    pad->lx = pad->ly = pad->rx = pad->ry = 128;
+    const bool only = !slot && !s_pads[0] && g_level.playerCount < 2;
+    for (SDL_GameController*& at : s_pads) {
+        SDL_GameController* const p = at;
+        if (!p || (!only && slot != (&at != s_pads))) continue;
         for (const auto& b : kButtons) if (SDL_GameControllerGetButton(p, b.sdl)) pad->buttons |= b.btn;
         if (SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) pad->buttons |= BTN_LTRIGGER;
         if (SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) pad->buttons |= BTN_RTRIGGER;
@@ -49,5 +55,7 @@ void inputPeek(InputPad* pad) {
     }
     if (!pad->rx && !pad->ry) pad->rx = 1;
 }
+void inputPeek(InputPad* pad) { inputPeekPlayer(g_level.currentPlayerIdx(), pad); }
+bool inputSecondPad() { return s_pads[1] || s_pads[2] || s_pads[3]; }
 void inputRead(InputPad* pad) { Sleep(16); inputPeek(pad); }
 bool inputStripSystem(InputPad*) { return false; }

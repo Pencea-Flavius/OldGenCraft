@@ -8,6 +8,7 @@
 
 #include <new>
 #include "world/level/dimension.h"
+#include "world/level/local_players.h"
 #include "world/level/levelgen/level_source.h"
 
 #include "world/level/chunk/chunk.h"
@@ -54,13 +55,45 @@ static inline float worldViewMax() {
 #endif
 
 inline int g_worldChunks = WORLD_SIZE_CHUNKS;
+
+static inline int dimSizeChunks(int dim) {
+#if WORLD_SIZE_CHUNKS
+    return dim == DIM_NETHER ? (WORLD_SIZE_CHUNKS + HELL_SCALE - 1) / HELL_SCALE : dim == DIM_END ? END_LEVEL_WIDTH : WORLD_SIZE_CHUNKS;
+#else
+    (void)dim; return 0;
+#endif
+}
 #define WORLD_MIN_CHUNK (-(g_worldChunks / 2))
 #define WORLD_MAX_CHUNK (g_worldChunks + WORLD_MIN_CHUNK)
 #define WORLD_MIN_BLOCK (WORLD_MIN_CHUNK * CHUNK_SX)
 #define WORLD_MAX_BLOCK (WORLD_MAX_CHUNK * CHUNK_SX)
 
+struct WorldBox { int x0, x1, z0, z1; };
+static inline WorldBox worldBoxAt(int x) {
+#if MAX_LOCAL_PLAYERS > 1
+    if (__builtin_expect(g_dimSplit, 0)) {
+        const int dim = dimAtX(x), n = dimSizeChunks(dim), lo = -(n / 2) * 16, at = dimShiftX(dim);
+        return { at + lo, at + lo + n * 16, lo, lo + n * 16 };
+    }
+#endif
+    (void)x;
+    return { WORLD_MIN_BLOCK, WORLD_MAX_BLOCK, WORLD_MIN_BLOCK, WORLD_MAX_BLOCK };
+}
+
+static inline bool worldAtEdge(int x, int z) {
+    const WorldBox in = worldBoxAt(x);
+    return x <= in.x0 || z <= in.z0 || x >= in.x1 - 1 || z >= in.z1 - 1;
+}
+
 static inline bool worldChunkInBounds(int cx, int cz) {
 #if WORLD_SIZE_CHUNKS
+#if MAX_LOCAL_PLAYERS > 1
+    if (__builtin_expect(g_dimSplit, 0)) {
+        const int dim = dimAtX(cx * 16), n = dimSizeChunks(dim), lo = -(n / 2);
+        cx -= dimShiftX(dim) >> 4;
+        return cx >= lo && cz >= lo && cx < n + lo && cz < n + lo;
+    }
+#endif
     return cx >= WORLD_MIN_CHUNK && cz >= WORLD_MIN_CHUNK &&
            cx < WORLD_MAX_CHUNK && cz < WORLD_MAX_CHUNK;
 #else
@@ -110,6 +143,11 @@ struct World {
     int slotBits;
     int slotMask;
     int slotN;
+#if MAX_LOCAL_PLAYERS > 1
+
+    int twoWay, twoStep;
+    int slotShift;
+#endif
 
     BlockSection bsec[BS_SECTIONS];
     int blockPages;
@@ -183,9 +221,40 @@ static inline void worldSetWindow(World* w, int slotBits) {
     w->slotBits = slotBits;
     w->slotN    = 1 << slotBits;
     w->slotMask = w->slotN - 1;
+#if MAX_LOCAL_PLAYERS > 1
+    w->slotShift = slotBits;
+    w->twoWay = 0;
+    w->twoStep = slotBits >= 4 ? 11 : 5;
+#endif
 }
+#if MAX_LOCAL_PLAYERS > 1
+__attribute__((noinline)) inline int worldSlotOfTwo(const World* w, int cx, int cz) {
+    const int i = ((cx + cz * w->twoStep) & (w->twoWay - 1)) << 1;
+    return w->slots[i].isAt(cx, cz) ? i : i | 1;
+}
+#endif
 static inline int worldSlotIndex(const World* w, int cx, int cz) {
-    return ((cz & w->slotMask) << w->slotBits) | (cx & w->slotMask);
+    const int bits = w->slotBits;
+#if MAX_LOCAL_PLAYERS > 1
+    if (__builtin_expect(bits < 0, 0)) return worldSlotOfTwo(w, cx, cz);
+#endif
+    return ((cz & w->slotMask) << bits) | (cx & w->slotMask);
+}
+
+static inline int worldSlotPlain(const World* w, int x, int z) {
+#if MAX_LOCAL_PLAYERS > 1
+    return (((z >> 4) & w->slotMask) << w->slotShift) | ((x >> 4) & w->slotMask);
+#else
+    return worldSlotIndex(w, x >> 4, z >> 4);
+#endif
+}
+
+static inline int worldSlotElsewhere(const World* w, int x, int z) {
+#if MAX_LOCAL_PLAYERS > 1
+    if (w->twoWay) { const int i = worldSlotOfTwo(w, x >> 4, z >> 4); if (w->slots[i].isAt(x >> 4, z >> 4)) return i; }
+#endif
+    (void)w; (void)x; (void)z;
+    return -1;
 }
 static inline LevelChunk* worldSlot(World* w, int cx, int cz) {
     return &w->slots[worldSlotIndex(w, cx, cz)];
@@ -228,7 +297,7 @@ static inline bool worldReady(const World* w, int x, int z) {
 
 static inline bool worldFitsInWindow(const World* w) {
 #if WORLD_SIZE_CHUNKS
-    return g_worldChunks <= w->slotN;
+    return g_worldChunks <= w->slotN && !g_dimSplit;
 #else
     (void)w; return false;
 #endif
@@ -299,7 +368,7 @@ static inline bool edgeColumnTopRotates(const unsigned char* col) {
 }
 
 static inline bool worldReadsSea(int x, int z) {
-    return g_edgeColumn && !worldChunkInBounds(x >> 4, z >> 4);
+    return g_edgeColumn && !worldChunkInBounds(x >> 4, z >> 4) && !(g_dimSplit && dimHasCeilingAt(x));
 }
 
 static inline bool edgeSectionVisible(const unsigned char* col, int si) {
@@ -311,17 +380,21 @@ static inline bool edgeSectionVisible(const unsigned char* col, int si) {
     return false;
 }
 
-__attribute__((noinline, cold)) unsigned char worldBlockUnloaded(int x, int y, int z);
+__attribute__((noinline)) unsigned char worldBlockUnloaded(const World* w, int x, int y, int z);
 
-static inline unsigned char worldBlock(const World* w, int x, int y, int z) {
-    if (y < 0 || y >= WORLD_H) return BLOCK_AIR;
-    if (!worldReady(w, x, z))
-        return worldBlockUnloaded(x, y, z);
-    const BlockSection* s = &w->bsec[bsSection(w, x, y, z)];
+__attribute__((always_inline)) static inline unsigned char worldBlockIn(const World* w, int slot, int x, int y, int z) {
+    const BlockSection* s = &w->bsec[slot * N_SECTIONS + (y >> 4)];
     if (!s->page) return s->uniform;
     int off = bsOffset(x, y, z);
     if (!s->palN) return s->page[off];
     return s->pal[(s->page[off >> 1] >> ((off & 1) << 2)) & 0x0F];
+}
+static inline unsigned char worldBlock(const World* w, int x, int y, int z) {
+    if (y < 0 || y >= WORLD_H) return BLOCK_AIR;
+    const int i = worldSlotPlain(w, x, z);
+    if (__builtin_expect(!w->slots[i].isAt(x >> 4, z >> 4), 0))
+        return worldBlockUnloaded(w, x, y, z);
+    return worldBlockIn(w, i, x, y, z);
 }
 
 void blockAlloc(World* w);
@@ -466,6 +539,9 @@ static inline int lightLayerGetAt(const World* w, int plane, int pi) {
 static inline int lightLayerGet(const World* w, int layer, int x, int y, int z) {
     return lightLayerGetAt(w, lightPlaneIdx(w, layer, x, y, z), lightPi(x, z));
 }
+__attribute__((always_inline)) static inline int lightLayerGetIn(const World* w, int slot, int layer, int x, int y, int z) {
+    return lightLayerGetAt(w, (((slot << 7) | y) << 1) | layer, lightPi(x, z));
+}
 static inline void lightLayerSetAt(World* w, int slot, int pi, int v) {
     unsigned int id = w->lightIdx[slot];
     if (id >= LP_SENT) {
@@ -487,7 +563,7 @@ static inline bool lightPlaneAllDark(const World* w, int layer, int x, int y, in
 }
 
 static inline int lightSkyGet(const World* w, int x, int y, int z) {
-    if (y >= WORLD_H) return dimHasCeiling() ? 0 : 15;
+    if (y >= WORLD_H) return dimHasCeilingAt(x) ? 0 : 15;
     if (y < 0) return 0;
     if (!worldReady(w, x, z)) return worldReadsSea(x, z) ? (y >= g_edgeSkyFromY ? 15 : 2) : 0;
     return lightLayerGet(w, 0, x, y, z);
@@ -512,8 +588,11 @@ extern int g_skyDarken;
 float worldTimeOfDay(long dayTime, float a);
 
 void worldUpdateSkyDarken(World* w);
+void worldSkyLook();
 
 static inline bool worldIsDay() { return g_skyDarken < 4; }
+
+__attribute__((noinline)) int lightKeyUnloaded(const World* w, int x, int y, int z);
 
 static inline int lightRawAtNoProp(const World* w, int x, int y, int z) {
 
@@ -521,21 +600,20 @@ static inline int lightRawAtNoProp(const World* w, int x, int y, int z) {
 
     if (y >= WORLD_H) { int s = 15 - g_skyDarken; return s < 0 ? 0 : s; }
     if (y < 0) return 0;
-    if (!worldReady(w, x, z)) {
-
-        if (dimHasCeiling()) return 0;
-        int s = (worldReadsSea(x, z) && y < g_edgeSkyFromY ? 2 : 15) - g_skyDarken;
-        return s < 0 ? 0 : s;
+    const int i = worldSlotPlain(w, x, z);
+    if (__builtin_expect(!w->slots[i].isAt(x >> 4, z >> 4), 0)) {
+        const int k = lightKeyUnloaded(w, x, y, z), s = (k >> 4) - g_skyDarken;
+        return s > (k & 15) ? s : k & 15;
     }
 
-    int s = lightLayerGet(w, 0, x, y, z) - g_skyDarken, b = lightLayerGet(w, 1, x, y, z);
+    int s = lightLayerGetIn(w, i, 0, x, y, z) - g_skyDarken, b = lightLayerGetIn(w, i, 1, x, y, z);
     if (s < 0) s = 0;
     return s > b ? s : b;
 }
 
 static inline int lightDaytimeRawAt(const World* w, int x, int y, int z) {
     if (y < 0) return 0;
-    if (y >= WORLD_H || !worldReady(w, x, z)) return dimHasCeiling() ? 0 : 15;
+    if (y >= WORLD_H || !worldReady(w, x, z)) return dimHasCeilingAt(x) ? 0 : 15;
     int s = lightLayerGet(w, 0, x, y, z), b = lightLayerGet(w, 1, x, y, z);
     return s > b ? s : b;
 }
@@ -558,11 +636,9 @@ static inline int lightKeyAtNoProp(const World* w, int x, int y, int z) {
     if (y >= WORLD_H + 8) return LIGHT_KEY_LIT;
     if (y >= WORLD_H) return 15 << 4;
     if (y < 0) return 0;
-    if (!worldReady(w, x, z)) {
-        if (dimHasCeiling()) return 0;
-        return (worldReadsSea(x, z) && y < g_edgeSkyFromY ? 2 : 15) << 4;
-    }
-    return (lightLayerGet(w, 0, x, y, z) << 4) | lightLayerGet(w, 1, x, y, z);
+    const int i = worldSlotPlain(w, x, z);
+    if (__builtin_expect(!w->slots[i].isAt(x >> 4, z >> 4), 0)) return lightKeyUnloaded(w, x, y, z);
+    return (lightLayerGetIn(w, i, 0, x, y, z) << 4) | lightLayerGetIn(w, i, 1, x, y, z);
 }
 
 static inline int lightKeyAtId(const World* w, unsigned char id, int x, int y, int z) {

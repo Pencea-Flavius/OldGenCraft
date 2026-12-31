@@ -65,8 +65,8 @@ void Monster::tick() {
 
     if (!level->isClientSide && level->getDifficulty() == Difficulty::PEACEFUL) { remove(); return; }
 
-    if (level->player) {
-        float dx = x - level->player->x, dy = y - level->player->y, dz = z - level->player->z;
+    if (const LocalPlayer* p = level->nearestPlayer(x, y, z)) {
+        float dx = x - p->x, dy = y - p->y, dz = z - p->z;
         if (dx * dx + dy * dy + dz * dz > mobAiRange() * mobAiRange()) {
             if (++frozenTicks >= DESPAWN_FROZEN && !persistenceRequired) remove();
         } else {

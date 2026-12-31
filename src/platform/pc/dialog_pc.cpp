@@ -11,6 +11,18 @@
 
 int g_pcKeyboardKind = KEYBOARD_FIELD;
 extern bool g_worldBuilt;
+#if !defined(PLATFORM_ANDROID)
+#include "world/level/level.h"
+#include "platform/input.h"
+extern Level g_level;
+static bool s_box = false;
+static unsigned short s_title[128];
+static bool s_pad = false;
+bool keyboardOnPad() { return s_pad && padKeyboardStatus() != KEYBOARD_CLOSED && g_level.currentPlayerIdx() != 0; }
+#define ON_PAD(is) if (s_pad) return is
+#else
+#define ON_PAD(is) (void)0
+#endif
 
 #if defined(PLATFORM_ANDROID)
 int  androidVisibleHeight();
@@ -78,7 +90,17 @@ float pasteY() { float x, y; glesToCanvas(0, (float)androidVisibleHeight(), &x, 
 #endif
 }
 
-bool keyboardOpen(const unsigned short*, const unsigned short* text, int maxLen, bool, int caret) {
+bool keyboardOpen(const unsigned short* title, const unsigned short* text, int maxLen, bool inPlace, int caret) {
+#if !defined(PLATFORM_ANDROID)
+    s_pad = g_level.currentPlayerIdx() != 0;
+#endif
+    ON_PAD(padKeyboardOpen(title, text, maxLen, inPlace, caret));
+#if !defined(PLATFORM_ANDROID)
+    s_box = !inPlace;
+    memset(s_title, 0, sizeof s_title);
+    for (int i = 0; i < 127 && title[i]; i++) s_title[i] = title[i];
+#endif
+    (void)title; (void)inPlace;
     memset(s_text, 0, sizeof s_text);
     s_max = maxLen < 1 ? 1 : maxLen > KEYBOARD_MAX ? KEYBOARD_MAX : maxLen;
     for (s_len = 0; s_len < s_max && text[s_len]; s_len++) s_text[s_len] = text[s_len];
@@ -89,15 +111,22 @@ bool keyboardOpen(const unsigned short*, const unsigned short* text, int maxLen,
     SDL_StartTextInput();
     return true;
 }
-int  keyboardStatus() { return s_status; }
-const unsigned short* keyboardResult() { return s_text; }
-const unsigned short* keyboardLive() { return s_text; }
-int  keyboardEndedBy() { return s_endedBy; }
-int  keyboardTop() { return 248; }
-int  keyboardCaret() { return s_cur; }
-bool keyboardCaretShown() { return !(((SDL_GetTicks() - s_blinkMs) / 500) & 1); }
+int  keyboardStatus() { ON_PAD(padKeyboardStatus()); return s_status; }
+const unsigned short* keyboardResult() { ON_PAD(padKeyboardText()); return s_text; }
+const unsigned short* keyboardLive() { ON_PAD(padKeyboardText()); return s_text; }
+int  keyboardEndedBy() { ON_PAD(KEYBOARD_END_PAD); return s_endedBy; }
+int  keyboardTop() {
+    if (keyboardOnPad()) ON_PAD(padKeyboardTop());
+    return 248;
+}
+int  keyboardCaret() { ON_PAD(padKeyboardCaret()); return s_cur; }
+bool keyboardCaretShown() { ON_PAD(padKeyboardCaretShown()); return !(((SDL_GetTicks() - s_blinkMs) / 500) & 1); }
 
-void keyboardStep(int) {
+void keyboardStep(int status) {
+#if !defined(PLATFORM_ANDROID)
+    if (s_pad) { if (inputSecondPad()) padKeyboardStep(status); else padKeyboardClose(); return; }
+#endif
+    (void)status;
     if (s_status != KEYBOARD_VISIBLE || !g_uiFont) return;
     g_renderer.SetupOrtho2D();
     g_renderer.StateSetDepthTestEnable(false);
@@ -115,6 +144,10 @@ void keyboardStep(int) {
             box(PASTE_X + 2, y + 2, PASTE_X + PASTE_W - 1, y + PASTE_H - 1, 0xFF6E6E6Eu);
             fontDrawTextShadow(g_uiFont, PASTE_X + floorf((PASTE_W - fontTextWidth(g_uiFont, "Paste")) / 2), y + 5, "Paste", 0xFFFFFFFFu);
         }
+#endif
+#if !defined(PLATFORM_ANDROID)
+        if (s_box) keyboardBox(s_title, s_text, s_cur, s_len >= s_max, keyboardCaretShown());
+        else
 #endif
         if (g_pcKeyboardKind == KEYBOARD_FIELD) return;
 #if defined(PLATFORM_ANDROID)

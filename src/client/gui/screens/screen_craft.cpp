@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "client/achievements.h"
 #include "platform/input.h"
@@ -29,7 +30,9 @@
 extern Level g_level;
 
 bool g_craftOpen = false;
+PLAYER_STATE(g_craftOpen)
 bool g_uiParentIsInventory = false;
+PLAYER_STATE(g_uiParentIsInventory)
 
 struct Cell { float x, y, w, h; };
 
@@ -110,15 +113,22 @@ UI_DIM(INV_CELL, UI_BIG ? 18.0f : 22.0f);
 enum Panel { PANEL_INVENTORY, PANEL_DESCRIPTION, PANEL_INGREDIENTS };
 
 static int   s_size = Recipe::SIZE_2X2;
+PLAYER_STATE(s_size)
 static int   s_groups[LCE_GROUP_COUNT], s_nTabs = 0, s_tab = 0;
+PLAYER_STATE(s_groups) PLAYER_STATE(s_nTabs) PLAYER_STATE(s_tab)
 static LceCraftTab s_tabData;
+PLAYER_STATE(s_tabData)
 static int   s_h = 0, s_v = 0;
+PLAYER_STATE(s_h) PLAYER_STATE(s_v)
 static int   s_panel = PANEL_INVENTORY;
+PLAYER_STATE(s_panel)
 static int   s_holdMs = -1;
+PLAYER_STATE(s_holdMs)
 
 #if defined(PLATFORM_ANDROID)
 
 static float s_vPos = 0.0f;
+PLAYER_STATE(s_vPos)
 #endif
 
 static const CraftLayout& L() {
@@ -179,8 +189,19 @@ int craftScreenSelectedItem() {
 #if defined(PLATFORM_3DS)
 void craftSetTab(int t) { setTab(t); }
 #endif
+extern World g_world;
+static int s_table[3];
+PLAYER_STATE(s_table)
+void craftAtTable(int x, int y, int z) { s_table[0] = x; s_table[1] = y; s_table[2] = z; }
+bool craftTableStillThere() {
+    if (s_table[1] < 0) return true;
+    const LocalPlayer* p = g_level.player;
+    const float dx = p->x - (s_table[0] + 0.5f), dy = p->y - (s_table[1] + 0.5f), dz = p->z - (s_table[2] + 0.5f);
+    return worldBlock(&g_world, s_table[0], s_table[1], s_table[2]) == BLOCK_CRAFTING_TABLE && dx * dx + dy * dy + dz * dz <= 8 * 8;
+}
 void craftOpen(int craftingSize) {
     s_size = craftingSize;
+    if (craftingSize != Recipe::SIZE_3X3) s_table[1] = -1;
 #if defined(PLATFORM_3DS)
     g_ctrCraftSize = craftingSize;
 #endif
@@ -228,6 +249,7 @@ static void craftSelected() {
 #if defined(PLATFORM_3DS)
 
 static std::vector<std::pair<int, int> > s_flat;
+PLAYER_STATE(s_flat)
 static CtrList s_list;
 static void flatten() {
     s_flat.clear();
@@ -251,7 +273,7 @@ struct LceCraftScreen : Screen {
 
 void LceCraftScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int held) {
     (void)s;
-    if (!g_level.player) { g_craftOpen = false; g_uiParentIsInventory = false; return; }
+    if (!g_level.player || !craftTableStillThere()) { g_craftOpen = false; g_uiParentIsInventory = false; return; }
 
 #if defined(PLATFORM_3DS)
     {
@@ -715,4 +737,5 @@ int lceCraftHints(ButtonHint* h) {
 }
 
 static LceCraftScreen s_screen;
+PLAYER_STATE(s_screen)
 Screen& craftScreen() { return s_screen; }

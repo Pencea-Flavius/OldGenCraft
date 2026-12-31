@@ -14,7 +14,7 @@ EnderChestTileEntity::EnderChestTileEntity()
 }
 
 EnderChestTileEntity::~EnderChestTileEntity() {
-    if (g_level.player) g_level.player->getEnderChestInventory()->forgetChest(this);
+    for (int i = 0; i < g_level.playerCount; i++) g_level.players[i]->getEnderChestInventory()->forgetChest(this);
 }
 
 void EnderChestTileEntity::tick() {

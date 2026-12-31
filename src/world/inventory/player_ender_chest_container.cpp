@@ -36,6 +36,7 @@ ListTag* PlayerEnderChestContainer::createTag() {
 }
 
 bool PlayerEnderChestContainer::stillValid(Player* player) {
+    if (gone) return false;
     if (activeChest && !activeChest->stillValid(player)) return false;
     return FillingContainer::stillValid(player);
 }

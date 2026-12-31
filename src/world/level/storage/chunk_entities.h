@@ -10,6 +10,9 @@ void chunkEntitiesSpawn(World* w, int cx, int cz, const unsigned char* tail, int
 
 enum { CENSUS_COW, CENSUS_SHEEP, CENSUS_PIG, CENSUS_CHICKEN, CENSUS_WOLF,
        CENSUS_MOOSHROOM, CENSUS_SQUID, CENSUS_KINDS };
+class CompoundTag;
+void entityTagShift(CompoundTag* t, int dx);
+
 int  censusKindOf(int entityTypeId);
 void censusForget(int n);
 int  censusStored(int kind);

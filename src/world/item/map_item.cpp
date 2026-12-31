@@ -125,13 +125,14 @@ int MapItem::dominantTile(const int* samples, int n) {
 
 void MapItem::update(Level* level, Entity* player, MapItemSavedData* data) const {
     if (levelDimensionId(level) != data->dimension) return;
-    scan(level->w, player->x, player->z, levelHasCeiling(level), data);
+    scan(level->w, player->x - dimShiftX(data->dimension), player->z, levelHasCeiling(level), data);
 }
 
 void MapItem::scan(const World* w, float playerX, float playerZ, bool hasCeiling, MapItemSavedData* data) {
     const int wd = IMAGE_WIDTH;
     const int ht = IMAGE_HEIGHT;
 
+    const int shift = dimShiftX(data->dimension);
     int scale = 1 << data->scale;
 
     int xo = data->x;
@@ -168,8 +169,8 @@ void MapItem::scan(const World* w, float playerX, float playerZ, bool hasCeiling
             int nSamples = 0;
 
             {
-                const LevelChunk* c = worldSlot(w, xx >> 4, zz >> 4);
-                if (!c->isAt(xx >> 4, zz >> 4) || worldSlotBusy(c) || !c->terrainPopulated) {
+                const LevelChunk* c = worldSlot(w, (xx + shift) >> 4, zz >> 4);
+                if (!c->isAt((xx + shift) >> 4, zz >> 4) || worldSlotBusy(c) || !c->terrainPopulated) {
                     haveHo = false;
                     continue;
                 }
@@ -188,7 +189,7 @@ void MapItem::scan(const World* w, float playerX, float playerZ, bool hasCeiling
                 int yySum = 0;
                 for (int xs = 0; xs < scale; xs++) {
                     for (int zs = 0; zs < scale; zs++) {
-                        const int gx = xx + xs, gz = zz + zs;
+                        const int gx = xx + shift + xs, gz = zz + zs;
                         int yy = w->heightmap[worldColumn(w, gx, gz)] + 1;
                         int t = 0;
                         if (yy > 1) {
@@ -297,7 +298,7 @@ void MapItem::inventoryTick(ItemInstance* item, Level* level, Entity* owner, int
 void MapItem::onCraftedBy(ItemInstance* item, Level* level, Player* player) {
     int mapScale = placementScale();
     int centreXC, centreZC;
-    placementCentre(player->x, player->z, mapScale, &centreXC, &centreZC);
+    placementCentre(player->x - dimShiftX(g_dimension), player->z, mapScale, &centreXC, &centreZC);
 
     item->data = (short)level->getAuxValueForMap(player->getXuid(), levelDimensionId(level),
                                                  centreXC, centreZC, mapScale);
@@ -317,7 +318,7 @@ void MapItem::onCraftedBy(ItemInstance* item, Level* level, Player* player) {
 void MapItem::giveNewPlayerMap(Level* level, Player* player) {
     int mapScale = placementScale();
     int centreXC, centreZC;
-    placementCentre(player->x, player->z, mapScale, &centreXC, &centreZC);
+    placementCentre(player->x - dimShiftX(g_dimension), player->z, mapScale, &centreXC, &centreZC);
     ItemInstance map(ITEM_MAP, 1,
                      (short)level->getAuxValueForMap(player->getXuid(), 0, centreXC, centreZC, mapScale));
 

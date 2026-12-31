@@ -1358,7 +1358,7 @@ void hintsDraw(MenuState& s) {
         explicit UiTopRight(bool on) {
             int sx = 0, sy = 0;
             if (on) g_renderer.UiSpare(&sx, &sy);
-            g_renderer.UiShift(sx / 2, sy > 16 ? -(sy - 16) : 0);
+            g_renderer.UiShift(sx / 2, -g_renderer.UiEdge(sy, 16));
         }
         ~UiTopRight() { g_renderer.UiShift(0, 0); }
     } uiTopRight(

@@ -50,15 +50,16 @@ namespace {
 typedef unsigned long long u64;
 const int SW = Renderer::SCREEN_WIDTH, SH = Renderer::SCREEN_HEIGHT;
 
-int FBW = 640;
-const int FBH = 448;
-int VX0 = (640 - SW) / 2;
-const int VY0 = (FBH - SH) / 2;
-int OFS_X = 2048 - 640 / 2;
-const int OFS_Y = 2048 - FBH / 2;
+int FRAME_W = 640;
+const int FRAME_H = 448;
+
+int FBW = FRAME_W, FBH = FRAME_H, VIEW_X = 0, VIEW_Y = 0;
+int OFS_X = 2048 - FRAME_W / 2, OFS_Y = 2048 - FRAME_H / 2;
 bool s_wide = false, s_wideWanted = false;
 bool s_prog = false, s_progWanted = false;
 float s_aspectK = (480.0f / 272.0f) / (4.0f / 3.0f);
+float s_tvK = s_aspectK;
+float s_viewAspect = 480.0f / 272.0f;
 int s_uiShift[2] = { 0, 0 };
 bool s_uiFill = false;
 
@@ -674,11 +675,11 @@ void lateStart(unsigned int drawn, unsigned int refreshes) {
 }
 
 u64 zbufReg(bool write) { return GS_SET_ZBUF(PAGE_Z, GS_ZBUF_16S, write ? 0 : 1); }
-u64 frameReg(u64 mask) { return GS_SET_FRAME(s_drawBuf ? PAGE_FB1 : PAGE_FB0, FBW / 64, GS_PSM_16S, mask); }
+u64 frameReg(u64 mask) { return GS_SET_FRAME(s_drawBuf ? PAGE_FB1 : PAGE_FB0, FRAME_W / 64, GS_PSM_16S, mask); }
 u64 scissorReg() {
 
     if (s_scissor[0] <= 0 && s_scissor[1] <= 0 && s_scissor[2] >= SW && s_scissor[3] >= SH)
-        return GS_SET_SCISSOR(0, FBW - 1, 0, FBH - 1);
+        return GS_SET_SCISSOR(VIEW_X, VIEW_X + FBW - 1, VIEW_Y, VIEW_Y + FBH - 1);
     int x0 = (int)uiX((float)s_scissor[0]), x1 = (int)uiX((float)s_scissor[2]) - 1;
     int y0 = (int)uiY((float)s_scissor[1]), y1 = (int)uiY((float)s_scissor[3]) - 1;
     if (x0 < 0) x0 = 0;
@@ -687,7 +688,7 @@ u64 scissorReg() {
     if (y1 > FBH - 1) y1 = FBH - 1;
     if (x1 < x0) x1 = x0;
     if (y1 < y0) y1 = y0;
-    return GS_SET_SCISSOR(x0, x1, y0, y1);
+    return GS_SET_SCISSOR(VIEW_X + x0, VIEW_X + x1, VIEW_Y + y0, VIEW_Y + y1);
 }
 
 int s_pendReg[16];
@@ -716,6 +717,7 @@ u64 alphaReg() {
     return GS_SET_ALPHA(0, 1, 0, 1, 0);
 }
 
+bool vuState();
 void applyState(GsTex* tex, bool through) {
     s_pendN = 0;
     static const int kAtst[8] = { 0, 1, 4, 7, 2, 3, 6, 5 };
@@ -751,7 +753,7 @@ void applyState(GsTex* tex, bool through) {
         sendIfChanged(GS_REG_CLAMP, &s_sent.clamp, GS_SET_CLAMP(s_clamp ? 1 : 0, s_clamp ? 1 : 0, 0, 0, 0, 0));
     }
     s_sentValid = true;
-    if (!s_pendN) return;
+    if (!s_pendN || vuState()) return;
     adBegin();
     for (int i = 0; i < s_pendN; i++) ad(s_pendReg[i], s_pendVal[i]);
     adEnd();
@@ -1234,6 +1236,17 @@ void vuPhaseClose() {
     s_td.sync += diagUs() - t0;
 }
 
+bool vuState() {
+    if (!s_vuOpen || vUsedQw() + s_pendN + 16 > VIFQ) return false;
+    vCodes(0, 0, 0, vUnpack(0, 1 + s_pendN, 3, 0, true, false));
+    s_vcur[0] = GIF_SET_TAG(s_pendN, 1, 0, 0, 0, 1); s_vcur[1] = GIF_REG_AD;
+    s_vcur += 2;
+    for (int i = 0; i < s_pendN; i++) { s_vcur[0] = s_pendVal[i]; s_vcur[1] = (u64)s_pendReg[i]; s_vcur += 2; }
+    const int kickAt = (int)((const unsigned char*)&ps2ChunkVu1_Kick - (const unsigned char*)&ps2ChunkVu1_CodeStart) / 8;
+    vCodes(VIF_CODE(MSCAL_IMDT(kickAt), 0, VIF_CMD_MSCAL, 0), VIF_CODE(0, 0, VIF_CMD_FLUSH, 0), 0, 0);
+    return true;
+}
+
 struct SidePlanes { float p[4][4]; };
 SidePlanes sidePlanes(const float* mvp, float scale) {
     SidePlanes s;
@@ -1258,6 +1271,7 @@ inline bool sideOutside(const SidePlanes& s, float x0, float y0, float z0, float
 std::vector<DrawVertex16> s_eeSplit;
 std::vector<int> s_runFirst, s_runCount;
 
+const int GROUP_RUN = 8;
 struct GroupBoxes { int count; unsigned int used; std::vector<short> b; };
 std::unordered_map<const void*, GroupBoxes> s_groupBoxes;
 const GroupBoxes& groupBoxes(const DrawVertex16* v, int count) {
@@ -1266,7 +1280,7 @@ const GroupBoxes& groupBoxes(const DrawVertex16* v, int count) {
     if (g.count == count && !g.b.empty()) return g;
     g.count = count;
     const int groups = (count + VU_BATCH - 1) / VU_BATCH;
-    g.b.resize(groups * 6);
+    g.b.resize((groups + (groups + GROUP_RUN - 1) / GROUP_RUN) * 6);
     for (int k = 0; k < groups; k++) {
         short* b = &g.b[k * 6];
         b[0] = b[3] = v[k * VU_BATCH].x; b[1] = b[4] = v[k * VU_BATCH].y; b[2] = b[5] = v[k * VU_BATCH].z;
@@ -1279,6 +1293,11 @@ const GroupBoxes& groupBoxes(const DrawVertex16* v, int count) {
             if (q.y > b[4]) b[4] = q.y;
             if (q.z < b[2]) b[2] = q.z;
             if (q.z > b[5]) b[5] = q.z;
+        }
+        short* run = &g.b[(groups + k / GROUP_RUN) * 6];
+        for (int a = 0; a < 3; a++) {
+            if (k % GROUP_RUN == 0 || b[a] < run[a]) run[a] = b[a];
+            if (k % GROUP_RUN == 0 || b[a + 3] > run[a + 3]) run[a + 3] = b[a + 3];
         }
     }
     return g;
@@ -1446,28 +1465,41 @@ bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer
             return fabsf(mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) <= gx * w &&
                    fabsf(mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) <= gy * w;
         };
+
+        int nearAt[4][3], lastOut = 0;
+        for (int k = 0; k < 4; k++)
+            for (int a = 0; a < 3; a++) nearAt[k][a] = side.p[k][a] >= 0 ? a : a + 3;
+        const int ia = A >= 0 ? 0 : 3, ib = B >= 0 ? 1 : 4, ic = C >= 0 ? 2 : 5;
+        const auto outSide = [&](const float* b) {
+            for (int n = 0; n < 4; n++) {
+                const int k = (lastOut + n) & 3;
+                const float* q = side.p[k];
+                const int* c = nearAt[k];
+                if (q[0] * b[c[0]] + q[1] * b[c[1]] + q[2] * b[c[2]] + q[3] > 0) { lastOut = k; return true; }
+            }
+            return false;
+        };
+        const auto endRun = [&](int at) { if (runAt >= 0) { s_runFirst.push_back(runAt); s_runCount.push_back(at - runAt); runAt = -1; } };
+        const short* runBox = &gb.b[(count + VU_BATCH - 1) / VU_BATCH * 6];
         for (int g = 0, first = 0; first < count; g++, first += VU_BATCH) {
+            if (g % GROUP_RUN == 0) {
+                const short* bs = runBox + g / GROUP_RUN * 6;
+                const float b[6] = { (float)bs[0], (float)bs[1], (float)bs[2], (float)bs[3], (float)bs[4], (float)bs[5] };
+                if (outSide(b) || A * b[3 - ia] + B * b[5 - ib] + C * b[7 - ic] + D < 0.0f) {
+                    endRun(first);
+                    g += GROUP_RUN - 1; first += (GROUP_RUN - 1) * VU_BATCH;
+                    continue;
+                }
+            }
             const int end = first + VU_BATCH < count ? first + VU_BATCH : count;
 
             const short* bs = &gb.b[g * 6];
             const float b[6] = { (float)bs[0], (float)bs[1], (float)bs[2], (float)bs[3], (float)bs[4], (float)bs[5] };
-            bool outSide = false;
-            for (int k = 0; k < 4 && !outSide; k++) {
-                const float* q = side.p[k];
-                outSide = (q[0] >= 0 ? q[0] * b[0] : q[0] * b[3]) + (q[1] >= 0 ? q[1] * b[1] : q[1] * b[4]) +
-                          (q[2] >= 0 ? q[2] * b[2] : q[2] * b[5]) + q[3] > 0;
-            }
-            if (outSide) {
-                if (runAt >= 0) { s_runFirst.push_back(runAt); s_runCount.push_back(first - runAt); runAt = -1; }
-                continue;
-            }
-            const float pmin = (A >= 0 ? A * b[0] : A * b[3]) + (B >= 0 ? B * b[1] : B * b[4]) + (C >= 0 ? C * b[2] : C * b[5]) + D;
-            const float pmax = (A >= 0 ? A * b[3] : A * b[0]) + (B >= 0 ? B * b[4] : B * b[1]) + (C >= 0 ? C * b[5] : C * b[2]) + D;
+            if (outSide(b)) { endRun(first); continue; }
+            const float pmin = A * b[ia] + B * b[ib] + C * b[ic] + D;
+            const float pmax = A * b[3 - ia] + B * b[5 - ib] + C * b[7 - ic] + D;
             if (pmin >= GUARD_NEAR) { if (runAt < 0) runAt = first; continue; }
-            if (pmax < 0.0f) {
-                if (runAt >= 0) { s_runFirst.push_back(runAt); s_runCount.push_back(first - runAt); runAt = -1; }
-                continue;
-            }
+            if (pmax < 0.0f) { endRun(first); continue; }
             for (int i = first; i + 2 < end; i += 3) {
                 const DrawVertex16* v = src + i;
                 const float d0 = A * v[0].x + B * v[0].y + C * v[0].z + D;
@@ -1476,13 +1508,13 @@ bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer
                 const bool f0 = d0 >= 0.0f, f1 = d1 >= 0.0f, f2 = d2 >= 0.0f;
                 if (f0 && f1 && f2 && ((d0 >= GUARD_NEAR && d1 >= GUARD_NEAR && d2 >= GUARD_NEAR) ||
                                        (inRange(v[0]) && inRange(v[1]) && inRange(v[2])))) { if (runAt < 0) runAt = i; continue; }
-                if (runAt >= 0) { s_runFirst.push_back(runAt); s_runCount.push_back(i - runAt); runAt = -1; }
+                endRun(i);
                 if ((f0 || f1 || f2) && !(anyBack && back[dirClassAt(*dr, i)]) && !sideOutside(side, v[0].x, v[0].y, v[0].z, v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z)) {
                     memcpy(&s_eeSplit[ne], v, 3 * sizeof(DrawVertex16)); ne += 3;
                 }
             }
         }
-        if (runAt >= 0) { s_runFirst.push_back(runAt); s_runCount.push_back(count - runAt); }
+        endRun(count);
         s_vud.eeChunks++;
         s_vud.splitEeTris += ne / 3;
         if (ne) {
@@ -2190,9 +2222,24 @@ void drawImpl(Renderer::ePrimitiveType prim, int count, const void* data, Render
     closeRegs();
 }
 
+void setView(int slot, int count, bool side) {
+    const bool split = count > 1;
+    const float tv = (480.0f / 272.0f) / s_tvK;
+    FBW = split && side ? FRAME_W / 2 : FRAME_W;
+    FBH = split && !side ? FRAME_H / 2 : FRAME_H;
+    VIEW_X = side ? FBW * slot : 0;
+    VIEW_Y = side ? 0 : FBH * slot;
+    OFS_X = 2048 - FBW / 2;
+    OFS_Y = 2048 - FBH / 2;
+    s_aspectK = split ? 1.0f : s_tvK;
+    s_viewAspect = !split ? 480.0f / 272.0f : side ? tv / 2 : tv * 2;
+}
+u64 xyOffsetReg() { return GS_SET_XYOFFSET((OFS_X - VIEW_X) * 16, (OFS_Y - VIEW_Y) * 16); }
+
 void frameBaseline() {
+    setView(0, 1, false);
     adBegin();
-    ad(GS_REG_XYOFFSET, GS_SET_XYOFFSET(OFS_X * 16, OFS_Y * 16));
+    ad(GS_REG_XYOFFSET, xyOffsetReg());
     ad(GS_REG_PRMODECONT, GS_SET_PRMODECONT(1));
     ad(GS_REG_COLCLAMP, GS_SET_COLCLAMP(1));
     ad(GS_REG_FBA, GS_SET_FBA(0));
@@ -2224,34 +2271,33 @@ void setLayout(bool wide, bool prog) {
     s_wide = wide;
     s_prog = prog;
 
-    FBW = wide && !prog ? 832 : 640;
-    VX0 = (FBW - SW) / 2;
-    OFS_X = 2048 - FBW / 2;
-    s_aspectK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f);
-    FB_PAGES = (FBW / 64) * ((FBH + 63) / 64);
+    FRAME_W = wide && !prog ? 832 : 640;
+    s_tvK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f);
+    setView(0, 1, false);
+    FB_PAGES = (FRAME_W / 64) * ((FRAME_H + 63) / 64);
     PAGE_FB0 = 0; PAGE_FB1 = FB_PAGES; PAGE_Z = 2 * FB_PAGES; PAGE_TEX0 = 3 * FB_PAGES;
     s_vramNext = PAGE_TEX0;
     s_vramGen++;
-    graph_initialize(PAGE_FB0 * 2048, FBW, FBH, GS_PSM_16S, 0, 0);
+    graph_initialize(PAGE_FB0 * 2048, FRAME_W, FRAME_H, GS_PSM_16S, 0, 0);
 
     if (prog) {
 
         graph_set_mode(GRAPH_MODE_NONINTERLACED, GRAPH_MODE_HDTV_480P, GRAPH_MODE_FRAME, GRAPH_DISABLE);
         const VideoMode& m = kVideoMode[GRAPH_MODE_HDTV_480P];
-        const int magh = m.width / FBW, dw = FBW * magh;
-        const int dx = m.x + (m.width - dw) / 2, dy = m.y + (m.height - FBH) / 2;
-        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(dx, dy, magh - 1, 0, dw - 1, FBH - 1);
-        *GS_REG_DISPLAY2 = GS_SET_DISPLAY(dx, dy, magh - 1, 0, dw - 1, FBH - 1);
-        graph_set_framebuffer(0, PAGE_FB0 * 2048, FBW, GS_PSM_16S, 0, 0);
-        graph_set_framebuffer(1, PAGE_FB0 * 2048, FBW, GS_PSM_16S, 0, 0);
+        const int magh = m.width / FRAME_W, dw = FRAME_W * magh;
+        const int dx = m.x + (m.width - dw) / 2, dy = m.y + (m.height - FRAME_H) / 2;
+        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(dx, dy, magh - 1, 0, dw - 1, FRAME_H - 1);
+        *GS_REG_DISPLAY2 = GS_SET_DISPLAY(dx, dy, magh - 1, 0, dw - 1, FRAME_H - 1);
+        graph_set_framebuffer(0, PAGE_FB0 * 2048, FRAME_W, GS_PSM_16S, 0, 0);
+        graph_set_framebuffer(1, PAGE_FB0 * 2048, FRAME_W, GS_PSM_16S, 0, 0);
         graph_enable_output();
     } else if (wide) {
         const VideoMode& m = kVideoMode[graph_get_region()];
-        const int magh = m.width / FBW, dw = FBW * magh;
+        const int magh = m.width / FRAME_W, dw = FRAME_W * magh;
         const int dx = m.x + (m.width - dw) / 2, dy = (m.y - 1) * 2;
-        const int magv = (2 * m.height) / FBH;
-        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(dx, dy, magh - 1, magv - 1, dw - 1, FBH - 1);
-        *GS_REG_DISPLAY2 = GS_SET_DISPLAY(dx, dy, magh - 1, magv - 1, dw - 1, FBH - 2);
+        const int magv = (2 * m.height) / FRAME_H;
+        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(dx, dy, magh - 1, magv - 1, dw - 1, FRAME_H - 1);
+        *GS_REG_DISPLAY2 = GS_SET_DISPLAY(dx, dy, magh - 1, magv - 1, dw - 1, FRAME_H - 2);
     }
 }
 }
@@ -2364,8 +2410,8 @@ void Renderer::EndFrame() {
     }
 
     const int fbp = (s_drawBuf ? PAGE_FB1 : PAGE_FB0) * 2048;
-    graph_set_framebuffer(0, fbp, FBW, GS_PSM_16S, 0, 0);
-    graph_set_framebuffer(1, fbp, FBW, GS_PSM_16S, 0, 0);
+    graph_set_framebuffer(0, fbp, FRAME_W, GS_PSM_16S, 0, 0);
+    graph_set_framebuffer(1, fbp, FRAME_W, GS_PSM_16S, 0, 0);
     s_drawBuf ^= 1;
     s_frameId++;
     lateStart(drawn, s_presentedAt - shownAt);
@@ -2429,11 +2475,11 @@ void Renderer::DeferFree(void* p) {
         if (s_texCache[i]->px == p) dropTexture(i); else i++;
     s_deferred.push_back(p);
 }
-int  Renderer::FrameSteps() { return 1; }
+int  Renderer::FrameSteps() { return g_fpsCap30 ? 2 : 1; }
 void Renderer::SetupPerspective(float fovDeg, float zNear, float zFar) {
     MatrixMode(MATRIX_MODE_PROJECTION);
     MatrixSetIdentity();
-    MatrixPerspective(fovDeg, (float)SW / (float)SH, zNear, zFar);
+    MatrixPerspective(fovDeg, s_viewAspect, zNear, zFar);
     MatrixMode(MATRIX_MODE_VIEW);
     MatrixSetIdentity();
     MatrixMode(MATRIX_MODE_MODEL);
@@ -2459,7 +2505,7 @@ void Renderer::DialogPresent() { EndFrame(); }
 void Renderer::WaitDrawBufferHidden() {}
 
 bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
-    const int w = FBW, h = FBH;
+    const int w = FRAME_W, h = FRAME_H;
     int x0 = 0, y0 = 0;
     if (shrink <= 1 && outW <= 0 && outH <= 0) { shrink = 1; outW = w; outH = h; }
     else {
@@ -2490,7 +2536,7 @@ bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     *csr = 2;
     const int fbp = (s_drawBuf ? PAGE_FB1 : PAGE_FB0) * 32;
     adBegin();
-    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(fbp, FBW / 64, GS_PSM_16S, 0, 0, 0));
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(fbp, FRAME_W / 64, GS_PSM_16S, 0, 0, 0));
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, 0, 0, 0));
     ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
     ad(GS_REG_FINISH, 1);
@@ -2654,6 +2700,7 @@ void Renderer::StateSetScissor(int x, int y, int w, int h) {
 }
 void Renderer::StateSetClearDepth(unsigned int depth) { s_clearDepth = depth; }
 
+void Renderer::StateSetClearColour(unsigned int abgr) { s_clearColour = abgr; }
 void Renderer::Clear(int flags) {
     adBegin();
     ad(GS_REG_TEST, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
@@ -2715,3 +2762,15 @@ void Renderer::UiSpare(int* x, int* y) { *x = (int)((FBW / s_uiK - SW) / 2); *y 
 void Renderer::UiScale(float k) { s_uiK = k; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }
+#if MAX_LOCAL_PLAYERS > 1
+void Renderer::ViewSet(int slot, int count, bool side) {
+    setView(slot, count, side);
+    s_uiShift[0] = s_uiShift[1] = 0;
+    StateSetScissor(0, 0, SW, SH);
+    adBegin();
+    ad(GS_REG_XYOFFSET, xyOffsetReg());
+    adEnd();
+    s_sentValid = false;
+}
+float Renderer::ViewAspect() { return s_viewAspect; }
+#endif

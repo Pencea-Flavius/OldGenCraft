@@ -89,8 +89,7 @@ bool Ozelot::playerInteract() {
     ItemInstance* item = player->inventory->getSelected();
     if (item && item->isNull()) item = 0;
     if (isTame()) {
-
-        if (!level->isClientSide && !isFood(item)) {
+        if (getOwner() == (Mob*)player && !level->isClientSide && !isFood(item)) {
             sitGoal->wantToSit(!isSitting());
             TamableAnimal::playerInteract();
             return true;
@@ -103,7 +102,7 @@ bool Ozelot::playerInteract() {
                 if (sharedRandom.nextInt(3) == 0) {
                     setTame(true);
                     setCatType(1 + sharedRandom.nextInt(3));
-                    setOwnerUUID("Player");
+                    setOwnerUUID(level->currentPlayerName());
                     achievementAward(ACH_LION_TAMER);
                     spawnTamingParticles(true);
                     sitGoal->wantToSit(true);

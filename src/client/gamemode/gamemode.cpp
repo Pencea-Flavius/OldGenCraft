@@ -1,3 +1,4 @@
+#include "world/level/local_players.h"
 #include "platform/sys.h"
 #include "client/gamemode/gamemode.h"
 #include "world/food/food_constants.h"
@@ -81,7 +82,12 @@ static int countTripodCameras() {
 }
 
 MiningState g_mining = { false, 0, 0, 0, 0.0f };
+PLAYER_STATE(g_mining)
+#if MAX_LOCAL_PLAYERS > 1
+const MiningState& miningOfOther() { return g_mining_theirs.other; }
+#endif
 int g_useItemDelay = 0;
+PLAYER_STATE(g_useItemDelay)
 
 void playerDropSelected(bool all) {
     if (!g_level.player) return;
@@ -143,6 +149,9 @@ static Entity* pickEntityOnViewRay(float range, float maxT, bool mobsOnly) {
     static EntityList candidates;
     g_level.getEntities(0, AABB(px - range, py - range, pz - range,
                                 px + range, py + range, pz + range), candidates);
+
+    for (int i = 0; i < g_level.playerCount && !mobsOnly; i++)
+        if (g_level.players[i] != g_level.player && g_level.players[i]->health > 0) candidates.push_back(g_level.players[i]);
 
     Entity* best = 0;
     float bestT = maxT;
@@ -245,8 +254,7 @@ static void breakTargetedBlock(const BlockHit& hit) {
     const bool netherRoof = dimIsNether() && brokenId == BLOCK_BEDROCK && hit.y >= WORLD_H - 1;
 #if WORLD_SIZE_CHUNKS
     const bool netherRim = dimIsNether() && brokenId == BLOCK_BEDROCK &&
-                           (hit.x <= WORLD_MIN_BLOCK || hit.x >= WORLD_MAX_BLOCK - 1 ||
-                            hit.z <= WORLD_MIN_BLOCK || hit.z >= WORLD_MAX_BLOCK - 1);
+                           worldAtEdge(hit.x, hit.z);
 #else
     const bool netherRim = false;
 #endif
@@ -304,10 +312,13 @@ static void breakTargetedBlock(const BlockHit& hit) {
 }
 
 static unsigned int s_breakCooldownUs = 0;
+PLAYER_STATE(s_breakCooldownUs)
 
 static bool continueMining(const BlockHit& hit) {
     static unsigned int s_lastUs = 0;
+    PLAYER_STATE(s_lastUs)
     static float s_digTicks = 0.0f;
+    PLAYER_STATE(s_digTicks)
     unsigned int now = sysTimeUs();
 
     unsigned char id   = worldBlock(&g_world, hit.x, hit.y, hit.z);
@@ -397,6 +408,7 @@ bool GameMode::useItemOn(ItemInstance* item, const BlockHit& hit, bool* usedItem
 }
 
 static ClickRepeat s_click[2];
+PLAYER_STATE(s_click)
 
 static void clickPlacedBlock(bool placed) {
     s_click[1].placed(placed, g_level.player ? g_level.player->x : 0.0f,
@@ -421,8 +433,10 @@ static unsigned int autoRepeatClicks(unsigned int pressed, unsigned int held) {
 }
 
 static bool s_hitPress = false, s_hitNow = false;
+PLAYER_STATE(s_hitPress) PLAYER_STATE(s_hitNow)
 static void trackHit(unsigned int real, unsigned int pressed, unsigned int held) {
     static bool s_down = false;
+    PLAYER_STATE(s_down)
     const bool down = (held & BTN_RTRIGGER) != 0;
     if (s_down && !down) s_hitPress = s_hitNow = false;
     s_down = down;
@@ -647,7 +661,7 @@ void gameModeSwitch(int gameType) {
     const bool creative = gameType == 1;
     if (!g_gameMode || g_gameMode->isCreative() == creative) return;
     gameModeMake(creative);
-    g_level.player->inventory->setCreative(creative);
+    for (int i = 0; i < g_level.playerCount; i++) g_level.players[i]->inventory->setCreative(creative);
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
     LevelStorage::setActiveGameType(gameType);
     activeWorldSetGameMode(gameType);
@@ -662,7 +676,7 @@ void gameModeShutdown() {
 
 static void hintsFrame() {
     LocalPlayer* p = g_level.player;
-    if (!p || !(g_hints || tutorial::tutorialMode())) return;
+    if (!p || g_level.currentPlayerIdx() || !(g_hints || tutorial::tutorialMode())) return;
     {
         HintsPlayer hp;
         hp.x = p->x; hp.y = p->y; hp.z = p->z;
@@ -683,6 +697,7 @@ static void hintsFrame() {
         g_world.dayTime = g_world.dayTime - g_world.dayTime % TICKS_PER_DAY + 8000L;
 
     static unsigned int s_frame = 0;
+    PLAYER_STATE(s_frame)
     if (++s_frame & 3) return;
     const float range = 5.0f;
     BlockHit bh = worldPick(&g_world, p->x, p->y, p->z, playerPickAim().yRot, playerPickAim().xRot, range);

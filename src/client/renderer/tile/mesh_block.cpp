@@ -148,16 +148,17 @@ static inline unsigned int rgbToAbgr(unsigned int c) {
     return 0xFF000000u | ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
 }
 
-static inline int clampToWorld(int v) {
+static inline int clampTo(int v, int lo, int hi) {
 #if WORLD_SIZE_CHUNKS
-    if (v < WORLD_MIN_BLOCK) return WORLD_MIN_BLOCK;
-    if (v >= WORLD_MAX_BLOCK) return WORLD_MAX_BLOCK - 1;
+    if (v < lo) return lo;
+    if (v >= hi) return hi - 1;
 #endif
     return v;
 }
 
 static unsigned int biomeBlend9(const World* w, int x, int z, unsigned int (*colour)(LceBiomeId)) {
-    const int ex = clampToWorld(x), ez = clampToWorld(z);
+    const WorldBox in = worldBoxAt(x);
+    const int ex = clampTo(x, in.x0, in.x1), ez = clampTo(z, in.z0, in.z1);
     const int dx = x > ex ? x - ex : ex - x, dz = z > ez ? z - ez : ez - z;
     const int past = dx > dz ? dx : dz;
     const unsigned int plain = colour(LCE_BIOME_PLAINS);
@@ -166,7 +167,7 @@ static unsigned int biomeBlend9(const World* w, int x, int z, unsigned int (*col
     int i = 0;
     for (int oz = -1; oz <= 1; oz++)
         for (int ox = -1; ox <= 1; ox++) {
-            int bx = clampToWorld(x + ox), bz = clampToWorld(z + oz);
+            int bx = clampTo(x + ox, in.x0, in.x1), bz = clampTo(z + oz, in.z0, in.z1);
             if (past && !worldReady(w, bx, bz)) { bx = ex; bz = ez; }
             c[i++] = colour((LceBiomeId)worldBiomeAt(w, bx, bz));
         }

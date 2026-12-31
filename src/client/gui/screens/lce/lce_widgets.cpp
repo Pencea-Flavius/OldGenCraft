@@ -11,6 +11,7 @@
 #include "gpu/texture.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/lce/lce_screen.h"
+#include "world/level/level.h"
 
 #include <cmath>
 #include <cstdio>
@@ -136,6 +137,9 @@ void lceBlitTiledX(float sx, float sy, float sw, float sh,
 void lceLogo(void) {
     MenuState* m = g_lce.menu;
     if (!m || !m->haveLogo) return;
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount > 1) return;
+#endif
 #if defined(PLATFORM_3DS)
     const CtrTop top(ctrMenuOn() ? 70.0f : 0.0f);
 #endif

@@ -114,9 +114,10 @@ void Throwable::splashPotion(Entity* hitEntity) {
         static EntityList near;
         level->getEntities(this, bb.grow(SPLASH_RANGE, SPLASH_RANGE / 2, SPLASH_RANGE), near);
 
-        if (level->player && level->player->isAlive() &&
-            level->player->bb.intersects(bb.grow(SPLASH_RANGE, SPLASH_RANGE / 2, SPLASH_RANGE)))
-            near.push_back((Entity*)level->player);
+        for (int i = 0; i < level->playerCount; i++)
+            if (level->players[i]->isAlive() &&
+                level->players[i]->bb.intersects(bb.grow(SPLASH_RANGE, SPLASH_RANGE / 2, SPLASH_RANGE)))
+                near.push_back((Entity*)level->players[i]);
         Entity* owner = getOwner();
         for (size_t i = 0; i < near.size(); i++) {
             if (!near[i]->isMob()) continue;
@@ -162,8 +163,9 @@ void Throwable::onHit() {
         for (int i = 0; i < 32; i++)
             particlesEnder(x, y + sharedRandom.nextFloat() * 2, z,
                            sharedRandom.nextGaussian(), 0, sharedRandom.nextGaussian());
-        LocalPlayer* p = level->player;
-        if (p && p->isAlive() && ownerId == p->entityId) {
+        LocalPlayer* p = 0;
+        for (int i = 0; i < level->playerCount; i++) if (level->players[i]->entityId == ownerId) p = level->players[i];
+        if (p && p->isAlive()) {
 
             const float jx = p->x - x, jz = p->z - z;
             if (jx * jx + jz * jz > 100.0f * 100.0f) achievementAward(ACH_BEAM_ME_UP);
@@ -210,21 +212,21 @@ void Throwable::tick() {
         Entity* hitEntity = 0; float nearest = 0.0f, t;
         for (size_t ei = 0; ei < candidates.size(); ei++) {
             Entity* e = candidates[ei];
-            if (e->removed || e == (Entity*)level->player || !e->isPickable()) continue;
+            if (e->removed || !e->isPickable()) continue;
 
             if (e->entityId == ownerId && life < 5) continue;
             if (e->bb.grow(0.3f, 0.3f, 0.3f).clip(x, y, z, ux, uy, uz, dist, t) &&
                 (!hitEntity || t < nearest)) { hitEntity = e; nearest = t; }
         }
 
-        if (level->player && level->player->isAlive() &&
-            (ownerId != level->player->entityId || life >= 5)) {
-            LocalPlayer* p = level->player;
+        for (int i = 0; i < level->playerCount; i++) {
+            LocalPlayer* p = level->players[i];
+            if (!p->isAlive() || (ownerId == p->entityId && life < 5)) continue;
             float pf = p->y - PLAYER_EYE;
             AABB pbb(p->x - PLAYER_W * 0.5f, pf, p->z - PLAYER_W * 0.5f,
                      p->x + PLAYER_W * 0.5f, pf + PLAYER_H, p->z + PLAYER_W * 0.5f);
             if (pbb.grow(0.3f, 0.3f, 0.3f).clip(x, y, z, ux, uy, uz, dist, t) &&
-                (!hitEntity || t < nearest)) hitEntity = (Entity*)p;
+                (!hitEntity || t < nearest)) { hitEntity = (Entity*)p; nearest = t; }
         }
         if (hitEntity) {
 

@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "client/achievements.h"
 #include "platform/input.h"
@@ -244,6 +245,7 @@ struct LceInventoryScreen : LceContainerScreen {
 };
 
 static LceInventoryScreen s_screen;
+PLAYER_STATE(s_screen)
 Screen& lceInventoryScreen() { return s_screen; }
 
 void lceInventoryOpen()    { s_screen.reopen(); achievementAward(ACH_OPEN_INVENTORY); }

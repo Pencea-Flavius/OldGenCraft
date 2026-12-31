@@ -204,8 +204,7 @@ bool Wolf::playerInteract() {
                 }
             }
         }
-
-        if (!level->isClientSide && !isFood(item)) {
+        if (getOwner() == (Mob*)player && !level->isClientSide && !isFood(item)) {
             sitGoal->wantToSit(!isSitting());
             jumping = false;
             getNavigation()->stop();
@@ -218,7 +217,7 @@ bool Wolf::playerInteract() {
             player->inventory->consumeSelected();
             if (!level->isClientSide) {
                 if (sharedRandom.nextInt(3) == 0) {
-                    tame("Player", true, true);
+                    tame(level->currentPlayerName(), true, true);
                     achievementsOnTamedWolf();
                 }
                 else                              spawnTamingParticles(false);

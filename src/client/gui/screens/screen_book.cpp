@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include <cmath>
 #include <cstdio>
@@ -31,8 +32,11 @@ extern Level g_level;
 
 static const float BOOK = 192.0f, TEXT_W = 116.0f, TEXT_H = 118.0f, LINE_H = 9.0f;
 static Book    s_book;
+PLAYER_STATE_TEXT(s_book)
 static bool    s_editable, s_signing;
+PLAYER_STATE(s_editable) PLAYER_STATE(s_signing)
 static int     s_page;
+PLAYER_STATE(s_page)
 static Texture s_tex;
 static bool    s_haveTex = false;
 
@@ -40,7 +44,9 @@ static void drawCaret(float x, float y) { lceFill(x, y - 1, 1, 9, 0xFF000000u); 
 
 struct Line { short at, n; };
 static Line s_lines[Book::MAX_PAGE + 2];
+PLAYER_STATE(s_lines)
 static int  s_nLines;
+PLAYER_STATE(s_nLines)
 static float lineWidth(const Font* font, const char* text, int at, int n) {
     char line[Book::MAX_PAGE + 1];
     memcpy(line, text + at, n);
@@ -87,8 +93,11 @@ static void drawWrapped(const Font* font, const char* text, float x, float y, in
 }
 
 static int s_caret;
+PLAYER_STATE(s_caret)
 static unsigned int s_blinkUs;
+PLAYER_STATE(s_blinkUs)
 static std::string s_rest;
+PLAYER_STATE_TEXT(s_rest)
 static void caretTo(int at) { s_caret = at; s_blinkUs = sysTimeUs(); }
 static int nearestLetter(const Font* font, const std::string& page, int line, float x) {
     float best = 1e9f;
@@ -104,9 +113,19 @@ static float bookY() { return 26; }
 
 static const float KEY_X = CTR_X0 + 10, KEY_W = 300, KEY_H = 42, KEY_STEP = 48, KEY_Y = CTR_Y0 + 12, TURN_W = 56;
 #else
-static float bookY() { return UI_BIG ? 32.0f : fminf(30.0f, keyboardTop() - BOOK - 4.0f); }
+static float bookY() {
+#if defined(PLATFORM_PC)
+    if (keyboardOnPad()) return 45.0f;
 #endif
-static float bookX() { return floorf((480.0f - BOOK) / 2.0f); }
+    return UI_BIG ? 32.0f : fminf(30.0f, keyboardTop() - BOOK - 4.0f);
+}
+#endif
+static float bookX() {
+#if defined(PLATFORM_PC)
+    if (keyboardOnPad()) return -12.0f;
+#endif
+    return floorf((480.0f - BOOK) / 2.0f);
+}
 static void moveCaret(const Font* font, const std::string& page, int dx, int dy) {
     int at = s_caret + dx;
     if (dy) {
@@ -126,13 +145,15 @@ static ItemInstance* heldBook() {
     return it && (it->id == ITEM_WRITABLE_BOOK || it->id == ITEM_WRITTEN_BOOK) ? it : 0;
 }
 
+const char* pausePlayerName();
+
 static void save(bool sign) {
     ItemInstance* it = heldBook();
     if (!it || !s_editable) return;
     while (s_book.pages.size() > 1 && s_book.pages.back().empty()) s_book.pages.pop_back();
     if (sign) {
         char name[32] = "";
-        systemNickname(name, sizeof name);
+        snprintf(name, sizeof name, "%s", pausePlayerName());
         s_book.author = name[0] ? name : "Player";
         it->id = ITEM_WRITTEN_BOOK;
     } else {
@@ -321,7 +342,7 @@ struct BookScreen : LceContainerScreen {
                 const int caret = keyboardCaret();
                 if (menuOskUp() && keyboardCaretShown() && caret <= (int)s_book.title.size()) drawCaret(tx + fontTextWidth(f, s_book.title.substr(0, caret).c_str()), y + 48);
                 char name[32] = "";
-                systemNickname(name, sizeof name);
+                snprintf(name, sizeof name, "%s", pausePlayerName());
                 snprintf(buf, sizeof buf, "by %s", name[0] ? name : "Player");
                 fontDrawText(f, x + 36 + floorf((TEXT_W - fontTextWidth(f, buf)) / 2), y + 58, buf, 0xFFAA0000u);
                 drawWrapped(f, "Note! When you sign the book, it will no longer be editable.", x + 36, y + 80);
@@ -337,6 +358,7 @@ struct BookScreen : LceContainerScreen {
     }
 };
 static BookScreen s_screen;
+PLAYER_STATE(s_screen)
 
 static bool pageFits(const Font* font, const char* text) { return wrapText(font, text) * LINE_H <= TEXT_H; }
 
@@ -369,7 +391,7 @@ bool bookOskFits(const unsigned short* text) {
 
 #if defined(PLATFORM_PC)
 void bookPcTypingEnded(int by) {
-    if (LceContainerScreen::s_open != &s_screen || s_signing || by == KEYBOARD_END_ESC) return;
+    if (LceContainerScreen::s_open != &s_screen || s_signing || by == KEYBOARD_END_ESC || by == KEYBOARD_END_PAD) return;
     if (by == KEYBOARD_END_UP || by == KEYBOARD_END_DOWN)
         moveCaret(g_uiFont, s_book.pages[s_page], 0, by == KEYBOARD_END_UP ? -1 : 1);
     else if (by == KEYBOARD_END_PAGEUP) { if (s_page > 0) s_screen.turnTo(s_page - 1); }
@@ -390,7 +412,7 @@ void guiOpenBook() {
     s_haveTex = textureLoad16("data/images/gui/book.png", &s_tex, TEX_FMT_5551);
     s_screen.openAsBlockScreen();
 #if defined(PLATFORM_PC)
-    if (s_editable && !touched()) s_screen.write();
+    if (s_editable && !touched() && !g_level.currentPlayerIdx()) s_screen.write();
 #elif defined(PLATFORM_3DS)
     if (s_editable && s_book.pages.size() == 1 && s_book.pages[0].empty()) s_screen.write();
 #endif

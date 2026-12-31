@@ -46,8 +46,12 @@ void VillageSiege::tick() {
 }
 
 bool VillageSiege::tryToSetupSiege() {
-    LocalPlayer* player = level->player;
-    if (!player) return false;
+    for (int i = 0; i < level->playerCount; i++)
+        if (tryToSetupSiege(level->players[i])) return true;
+    return false;
+}
+
+bool VillageSiege::tryToSetupSiege(LocalPlayer* player) {
     Villages* villages = level->getVillages();
     std::shared_ptr<Village> _village = villages->getClosestVillage((int)player->x, (int)player->y, (int)player->z, 1);
     village = _village;

@@ -6,8 +6,11 @@
 #include "world/level/levelgen/world_gen.h"
 #include "world/level/levelgen/level_source.h"
 #include "world/level/storage/chunk_storage.h"
+#include "world/level/storage/level_storage.h"
 
 #include <string.h>
+#include <stdlib.h>
+#include <algorithm>
 #include <math.h>
 #include "util/prof.h"
 
@@ -71,17 +74,22 @@ static void evict(World* w, int slotIdx) {
     profEnd(PROF_SEVICT);
 }
 
+static LevelSource& chunkSource() {
+    return g_dimSplit ? levelSourceFor(LevelStorage::getActiveWorldType()) : activeLevelSource();
+}
+
 static bool postProcessPhase(World* w, int cx, int cz, int phase) {
     LevelChunk* c = worldSlot(w, cx, cz);
     if (!c->isAt(cx, cz)) return true;
+    if (g_dimSplit && dimHasCeilingAt(cx * 16)) return true;
 
-    if (phase > 0) return activeLevelSource().postProcessPhase(w, cx, cz, phase);
+    if (phase > 0) return chunkSource().postProcessPhase(w, cx, cz, phase);
     if (c->terrainPopulated) return true;
 
-    if (!activeLevelSource().supportsGenFeatures()) {
+    if (!chunkSource().supportsGenFeatures()) {
         c->terrainPopulated = true;
         c->unsaved = true;
-        return activeLevelSource().postProcessPhase(w, cx, cz, 0);
+        return chunkSource().postProcessPhase(w, cx, cz, 0);
     }
 
     if (!worldNeighbourSettled(w, cx + 1, cz) || !worldNeighbourSettled(w, cx, cz + 1) ||
@@ -93,11 +101,40 @@ static bool postProcessPhase(World* w, int cx, int cz, int phase) {
             if (worldChunkReady(w, cx + dx, cz + dz)) {
                 worldSlot(w, cx + dx, cz + dz)->unsaved = true;
             }
-    return activeLevelSource().postProcessPhase(w, cx, cz, 0);
+    return chunkSource().postProcessPhase(w, cx, cz, 0);
+}
+
+static void buildChunk(World* w, int cx, int cz) {
+
+    if (g_dimSplit && dimHasCeilingAt(cx * 16)) { return; }
+    chunkSource().buildChunk(w, cx, cz);
+}
+
+static int s_viewers = 0, s_viewer[2][2];
+static int viewerDist(int cx, int cz) {
+    int best = 1 << 30;
+    for (int i = 0; i < s_viewers; i++) {
+        const int dx = abs(cx - s_viewer[i][0]), dz = abs(cz - s_viewer[i][1]), d = dx > dz ? dx : dz;
+        if (d < best) best = d;
+    }
+    return best;
+}
+
+static int slotForNew(const World* w, int cx, int cz) {
+    int i = worldSlotIndex(w, cx, cz);
+#if MAX_LOCAL_PLAYERS > 1
+    if (w->twoWay && !w->slots[i].isAt(cx, cz)) {
+        const int a = i & ~1, b = i | 1;
+        const LevelChunk &A = w->slots[a], &B = w->slots[b];
+        i = !A.resident ? a : !B.resident ? b : worldSlotBusy(&A) ? b : worldSlotBusy(&B) ? a
+          : viewerDist(A.x, A.z) > viewerDist(B.x, B.z) ? a : b;
+    }
+#endif
+    return i;
 }
 
 static void claim(World* w, int cx, int cz) {
-    int slot = worldSlotIndex(w, cx, cz);
+    int slot = slotForNew(w, cx, cz);
     evict(w, slot);
 
     lightSlotRelease(w, slot);
@@ -236,7 +273,7 @@ static bool finishStep(World* w) {
         {
             ProfScope p(PROF_SAFTER);
             s_miscCx = cx; s_miscCz = cz; s_miscRelight = false;
-            g_genLitCapture = true; activeLevelSource().afterLight(w); g_genLitCapture = false;
+            g_genLitCapture = true; if (!g_dimSplit || !dimHasCeilingAt(cx * 16)) chunkSource().afterLight(w); g_genLitCapture = false;
             s_miscCx = s_miscCz = 1 << 30;
         }
         if (s_miscRelight) {
@@ -293,7 +330,7 @@ void worldGetChunk(World* w, int cx, int cz) {
             worldSlot(w, cx, cz)->terrainPopulated = populated;
         } else {
             profBegin(PROF_SGEN);
-            activeLevelSource().buildChunk(w, cx, cz);
+            buildChunk(w, cx, cz);
             profEnd(PROF_SGEN);
 
         }
@@ -352,7 +389,7 @@ static int genWorker(unsigned int, void*) {
         sysBarrier();
         bool populated = true, litOre = false;
         const bool fromDisk = chunkStorageLoad(s_genWorld, g_jobX, g_jobZ, &populated, &litOre);
-        if (!fromDisk) activeLevelSource().buildChunk(s_genWorld, g_jobX, g_jobZ);
+        if (!fromDisk) buildChunk(s_genWorld, g_jobX, g_jobZ);
         g_jobFromDisk = fromDisk; g_jobPopulated = populated; g_jobLitOre = litOre;
 #if PROF
         g_profWorkerUs += sysTimeUs() - t0;
@@ -397,15 +434,74 @@ static int loadRadius(const World* w) {
     int r = (int)(d / 16.0f) + 2;
 
     int cap = (w->slotN - 1) / 2;
+#if MAX_LOCAL_PLAYERS > 1
+    if (w->twoWay) cap = w->slotN >= 16 ? 5 : 2;
+#endif
     return r > cap ? cap : r;
 }
 int worldLoadRadius(const World* w) { return loadRadius(w); }
+
+#if MAX_LOCAL_PLAYERS > 1
+static void slotSwap(World* w, int a, int b) {
+    std::swap(w->slots[a], w->slots[b]);
+    std::swap(w->chunks[a], w->chunks[b]);
+    std::swap_ranges(&w->bsec[a * N_SECTIONS], &w->bsec[(a + 1) * N_SECTIONS], &w->bsec[b * N_SECTIONS]);
+    std::swap_ranges(&w->dataCol[a << 8], &w->dataCol[(a + 1) << 8], &w->dataCol[b << 8]);
+    std::swap_ranges(&w->lightIdx[a << 8], &w->lightIdx[(a + 1) << 8], &w->lightIdx[b << 8]);
+    std::swap_ranges(&w->heightmap[a << 8], &w->heightmap[(a + 1) << 8], &w->heightmap[b << 8]);
+    if (w->rainHeight) std::swap_ranges(&w->rainHeight[a << 8], &w->rainHeight[(a + 1) << 8], &w->rainHeight[b << 8]);
+    std::swap_ranges(&w->biomes[a << 8], &w->biomes[(a + 1) << 8], &w->biomes[b << 8]);
+}
+void worldSetTwoWay(World* w, bool two, float px, float pz) {
+    if (two == (w->twoWay != 0) || (two && worldFitsInWindow(w))) return;
+
+    const bool worker = s_workerThid >= 0;
+    chunkMeshWorkerStop();
+    while (g_jobPending) sysSleepUs(500);
+    if (g_jobDone && !s_pend) {
+        g_jobDone = false;
+        sysBarrier();
+        LevelChunk* c = worldSlot(w, g_jobX, g_jobZ);
+        if (c->isAt(g_jobX, g_jobZ)) {
+            if (g_jobFromDisk) {
+                c->terrainPopulated = g_jobPopulated;
+                if (g_jobLitOre) chunkStorageScheduleLitOre(w, g_jobX, g_jobZ);
+            }
+            finishBegin(w, g_jobX, g_jobZ);
+        }
+    }
+    while (finishStep(w)) {}
+    while (!w->lightQueue.empty()) worldUpdateLights(w);
+    const int n = w->slotN * w->slotN, bits = __builtin_ctz(w->slotN);
+    for (int i = 0; i < n; i++) worldEditQueueDropSlot(i);
+
+    s_viewers = 1; s_viewer[0][0] = (int)floorf(px) >> 4; s_viewer[0][1] = (int)floorf(pz) >> 4;
+    static short order[WORLD_CHUNKS_X * WORLD_CHUNKS_Z], home[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
+    int m = 0;
+    for (int i = 0; i < n; i++) { home[i] = -1; if (w->slots[i].resident) order[m++] = (short)i; }
+    std::sort(order, order + m, [w](short a, short b) { return viewerDist(w->slots[a].x, w->slots[a].z) < viewerDist(w->slots[b].x, w->slots[b].z); });
+    static bool taken[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
+    memset(taken, 0, sizeof taken);
+    for (int k = 0; k < m; k++) {
+        const LevelChunk& c = w->slots[order[k]];
+        const int i = two ? ((c.x + c.z * w->twoStep) & (n / 2 - 1)) << 1 : ((c.z & w->slotMask) << bits) | (c.x & w->slotMask);
+        const int to = !taken[i] ? i : two && !taken[i | 1] ? i | 1 : -1;
+        if (to >= 0) { taken[to] = true; home[order[k]] = (short)to; }
+    }
+    for (int i = 0; i < n; i++) if (w->slots[i].resident && home[i] < 0) evict(w, i);
+    w->twoWay = two ? n / 2 : 0;
+    w->slotBits = two ? ~bits : bits;
+    for (int i = 0; i < n; i++)
+        while (home[i] >= 0 && home[i] != i) { const int to = home[i]; slotSwap(w, i, to); std::swap(home[i], home[to]); }
+    if (worker) chunkMeshWorkerStart();
+}
+#endif
 
 static bool evictWouldBlock(World* w, const LevelChunk* c) {
     return !chunkStorageCanQueue() && chunkStorageNeedsWrite(w, c);
 }
 
-int worldStream(World* w, float px, float pz, int budgetMs) {
+int worldStream(World* w, float px, float pz, int budgetMs, const float* other) {
 
     struct SimScope {
         World* w; bool prev;
@@ -415,6 +511,9 @@ int worldStream(World* w, float px, float pz, int budgetMs) {
 
     if (worldFitsInWindow(w)) return 0;
     const int pcx = (int)floorf(px) >> 4, pcz = (int)floorf(pz) >> 4;
+    s_viewers = other ? 2 : 1;
+    s_viewer[0][0] = pcx; s_viewer[0][1] = pcz;
+    if (other) { s_viewer[1][0] = (int)floorf(other[0]) >> 4; s_viewer[1][1] = (int)floorf(other[1]) >> 4; }
     const int R = loadRadius(w);
     const int E = R + 1;
     const unsigned int tStart = sysTimeUs();
@@ -428,6 +527,7 @@ int worldStream(World* w, float px, float pz, int budgetMs) {
         LevelChunk* c = &w->slots[i];
         if (!c->resident) continue;
         if (c->x >= pcx - E && c->x <= pcx + E && c->z >= pcz - E && c->z <= pcz + E) continue;
+        if (other && viewerDist(c->x, c->z) <= E) continue;
         if (worldSlotBusy(c)) continue;
         if (chunkMeshAsyncPins(c->x, c->z)) continue;
         if (evictWouldBlock(w, c)) continue;
@@ -467,9 +567,11 @@ int worldStream(World* w, float px, float pz, int budgetMs) {
         g_profMissing = 0;
 #endif
         int bestX = 0, bestZ = 0, bestD = 0x7FFFFFFF;
+        for (int v = 0; v < s_viewers; v++) {
+        const int vx = s_viewer[v][0], vz = s_viewer[v][1];
         for (int dz = -R; dz <= R; dz++)
             for (int dx = -R; dx <= R; dx++) {
-                int cx = pcx + dx, cz = pcz + dz;
+                int cx = vx + dx, cz = vz + dz;
                 if (!worldChunkInBounds(cx, cz)) continue;
                 if (worldChunkReady(w, cx, cz)) continue;
 #if PROF
@@ -478,12 +580,13 @@ int worldStream(World* w, float px, float pz, int budgetMs) {
                 int d = dx * dx + dz * dz;
                 if (d < bestD) { bestD = d; bestX = cx; bestZ = cz; }
             }
+        }
         if (bestD == 0x7FFFFFFF) return brought;
 
         if (chunkStorageUnreachable()) return brought;
 
         {
-            const LevelChunk* old = worldSlot(w, bestX, bestZ);
+            const LevelChunk* old = &w->slots[slotForNew(w, bestX, bestZ)];
             if (old->resident && (chunkMeshAsyncPins(old->x, old->z) || evictWouldBlock(w, old))) return brought;
         }
         claim(w, bestX, bestZ);
@@ -502,7 +605,7 @@ int worldStream(World* w, float px, float pz, int budgetMs) {
         if (s_workerThid < 0) {
             GenScope gen(w);
             profBegin(PROF_SGEN);
-            activeLevelSource().buildChunk(w, bestX, bestZ);
+            buildChunk(w, bestX, bestZ);
             profEnd(PROF_SGEN);
             finishBegin(w, bestX, bestZ);
             return brought;

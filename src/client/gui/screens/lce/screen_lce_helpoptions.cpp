@@ -8,6 +8,7 @@
 #include "client/gui/screens/control_scheme.h"
 
 #include "platform/input.h"
+#include "world/level/local_players.h"
 
 namespace {
 
@@ -17,7 +18,8 @@ const char* kItems[] = {
     "Controls",
     "Settings",
 };
-const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
+
+#define kCount (currentPlayerSlot() > 0 ? 3 : 4)
 
 class HelpOptionsScreen : public LceScreen {
 public:

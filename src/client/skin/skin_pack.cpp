@@ -1,6 +1,7 @@
 #include "platform/path.h"
 #define PACK_FILE(rel) assetPath(rel)
 #include "client/skin/skin_pack.h"
+#include "world/level/local_players.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -410,84 +411,102 @@ void skinFavoritesOptionGet(char* out, int cap) {
         n += snprintf(out + n, n < cap ? cap - n : 0, "%s%s", i ? "|" : "", s_favs[i]);
 }
 
-static char      s_option[96];
-static bool      s_loaded = false;
-static bool      s_haveTex = false;
-static Texture   s_tex;
-static SkinPack  s_pack;
-static int       s_index = -1;
-static Texture   s_capeTex;
-static bool      s_haveCape = false;
-static unsigned  s_generation = 1;
+struct WornSkin {
+    char      option[96];
+    bool      loaded;
+    bool      haveTex;
+    Texture   tex;
+    SkinPack  pack;
+    int       index;
+    Texture   capeTex;
+    bool      haveCape;
+    unsigned  generation;
+};
+
+static WornSkin s_worn[MAX_LOCAL_PLAYERS] = {
+    { "", false, false, {}, {}, -1, {}, false, 1 },
+#if MAX_LOCAL_PLAYERS > 1
+    { "default:1", false, false, {}, {}, -1, {}, false, 1 },
+#endif
+};
+#define WORN s_worn[currentPlayerSlot()]
+#if MAX_LOCAL_PLAYERS > 1
+void skinGuestOptionSet(const char* value) {
+    copyStr(s_worn[1].option, sizeof(s_worn[1].option), value);
+    s_worn[1].option[strcspn(s_worn[1].option, "\r\n")] = 0;
+    s_worn[1].loaded = false;
+}
+const char* skinGuestOptionGet(void) { return s_worn[1].option; }
+#endif
 
 void skinOptionSet(const char* value) {
-    char v[sizeof(s_option)];
+    char v[sizeof(WORN.option)];
     copyStr(v, sizeof(v), value);
     v[strcspn(v, "\r\n")] = 0;
-    if (s_loaded && strcmp(v, s_option) == 0) return;
-    copyStr(s_option, sizeof(s_option), v);
-    s_loaded = false;
+    if (WORN.loaded && strcmp(v, WORN.option) == 0) return;
+    copyStr(WORN.option, sizeof(WORN.option), v);
+    WORN.loaded = false;
 }
 
-const char* skinOptionGet(void) { return s_option; }
+const char* skinOptionGet(void) { return WORN.option; }
 
 static void loadChosen(void) {
-    s_loaded = true;
-    s_generation++;
-    if (s_haveTex) textureFree(&s_tex);
-    s_haveTex = false;
-    if (s_haveCape) textureFree(&s_capeTex);
-    s_haveCape = false;
-    skinPackClose(&s_pack);
-    s_index = -1;
+    WORN.loaded = true;
+    WORN.generation++;
+    if (WORN.haveTex) textureFree(&WORN.tex);
+    WORN.haveTex = false;
+    if (WORN.haveCape) textureFree(&WORN.capeTex);
+    WORN.haveCape = false;
+    skinPackClose(&WORN.pack);
+    WORN.index = -1;
 
-    if (strncmp(s_option, "default:", 8) == 0) {
-        s_haveTex = skinDefaultLoadTexture(atoi(s_option + 8), &s_tex);
-        if (s_haveTex) return;
+    if (strncmp(WORN.option, "default:", 8) == 0) {
+        WORN.haveTex = skinDefaultLoadTexture(atoi(WORN.option + 8), &WORN.tex);
+        if (WORN.haveTex) return;
     }
-    const char* colon = strrchr(s_option, ':');
-    if (s_option[0] && colon && strncmp(s_option, "default:", 8) != 0) {
+    const char* colon = strrchr(WORN.option, ':');
+    if (WORN.option[0] && colon && strncmp(WORN.option, "default:", 8) != 0) {
         char path[160];
-        snprintf(path, sizeof(path), "data/skinpacks/%.*s", (int)(colon - s_option), s_option);
+        snprintf(path, sizeof(path), "data/skinpacks/%.*s", (int)(colon - WORN.option), WORN.option);
         int idx = atoi(colon + 1);
-        if (skinPackOpen(path, &s_pack) && skinPackLoadTexture(s_pack, idx, &s_tex)) {
-            s_index = idx;
-            s_haveTex = true;
+        if (skinPackOpen(path, &WORN.pack) && skinPackLoadTexture(WORN.pack, idx, &WORN.tex)) {
+            WORN.index = idx;
+            WORN.haveTex = true;
 
-            s_haveCape = skinPackLoadCape(s_pack, idx, &s_capeTex);
-            if (s_pack.file) { fclose(s_pack.file); s_pack.file = 0; }
+            WORN.haveCape = skinPackLoadCape(WORN.pack, idx, &WORN.capeTex);
+            if (WORN.pack.file) { fclose(WORN.pack.file); WORN.pack.file = 0; }
             return;
         }
-        printf("skin %s not usable, falling back to the default skin\n", s_option);
-        skinPackClose(&s_pack);
+        printf("skin %s not usable, falling back to the default skin\n", WORN.option);
+        skinPackClose(&WORN.pack);
     }
 
-    s_haveTex = textureLoad16("data/images/skins/skin.png", &s_tex, TEX_FMT_5551) ||
-                textureLoad16("data/images/skins/char.png", &s_tex, TEX_FMT_5551);
+    WORN.haveTex = textureLoad16("data/images/skins/skin.png", &WORN.tex, TEX_FMT_5551) ||
+                textureLoad16("data/images/skins/char.png", &WORN.tex, TEX_FMT_5551);
 }
 
 Texture* skinTexture(void) {
-    if (!s_loaded) loadChosen();
-    return s_haveTex ? &s_tex : 0;
+    if (!WORN.loaded) loadChosen();
+    return WORN.haveTex ? &WORN.tex : 0;
 }
 
 Texture* skinCapeTexture(void) {
-    if (!s_loaded) loadChosen();
-    return s_haveCape ? &s_capeTex : 0;
+    if (!WORN.loaded) loadChosen();
+    return WORN.haveCape ? &WORN.capeTex : 0;
 }
 
 const SkinEntry* skinCurrent(void) {
-    if (!s_loaded) loadChosen();
-    return s_index >= 0 ? &s_pack.skins[s_index] : 0;
+    if (!WORN.loaded) loadChosen();
+    return WORN.index >= 0 ? &WORN.pack.skins[WORN.index] : 0;
 }
 
 int skinCurrentPackSize(void) {
-    return skinCurrent() ? s_pack.skinCount : 0;
+    return skinCurrent() ? WORN.pack.skinCount : 0;
 }
 
 const SkinBox* skinBoxes(void) {
     const SkinEntry* e = skinCurrent();
-    return e && s_pack.boxes ? s_pack.boxes + e->boxFirst : 0;
+    return e && WORN.pack.boxes ? WORN.pack.boxes + e->boxFirst : 0;
 }
 
 unsigned int skinAnim(void) {
@@ -496,6 +515,6 @@ unsigned int skinAnim(void) {
 }
 
 unsigned int skinGeneration(void) {
-    if (!s_loaded) loadChosen();
-    return s_generation;
+    if (!WORN.loaded) loadChosen();
+    return WORN.generation;
 }

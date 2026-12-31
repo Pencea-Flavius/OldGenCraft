@@ -1,6 +1,7 @@
 
 #include "render/render_manager.h"
 #include "platform/input.h"
+#include "world/level/level.h"
 #include "client/gui/hud.h"
 #include <cstdio>
 #include <cmath>
@@ -24,6 +25,7 @@ extern int g_southpaw;
 extern int g_fineAim;
 
 int g_controlScheme = 0;
+PLAYER_STATE(g_controlScheme)
 
 static bool s_open = false;
 bool controlsPageIsOpen() { return s_open; }
@@ -947,8 +949,9 @@ void controlsPageRender(MenuState& s) {
         snprintf(caption, sizeof(caption), "Layout %d : Classic or GameCube Controller", curPos + 1);
 #endif
 #endif
-    float cw = fontTextWidth(&s.font, caption) * CTL_TEXT;
-    (void)cw;
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount > 1) snprintf(caption, sizeof(caption), "Player %d : Layout %d", currentPlayerSlot() + 1, curPos + 1);
+#endif
     lceTextFlatCentered(panelCx * UI_SCALE, CTL_CAPTION_Y * UI_SCALE, caption,
                         LCE_PANEL_TEXT, CTL_TEXT);
 

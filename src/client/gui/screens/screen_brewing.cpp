@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "client/achievements.h"
 #include <cmath>
 
@@ -67,7 +68,9 @@ static const int BOTTLE3_SLOT_UP_OFFSET = 5, BOTTLE3_SLOT_DOWN_OFFSET = 5;
 static const int INGREDIENT_SLOT_DOWN_OFFSET = 5;
 
 static BrewingStandTileEntity* s_stand = nullptr;
+PLAYER_STATE(s_stand)
 static int s_bx, s_by, s_bz;
+PLAYER_STATE(s_bx) PLAYER_STATE(s_by) PLAYER_STATE(s_bz)
 
 static Texture s_art;
 static signed char s_artState = 0;
@@ -208,6 +211,7 @@ struct LceBrewingScreen : LceContainerScreen {
 };
 
 static LceBrewingScreen s_screen;
+PLAYER_STATE(s_screen)
 
 void guiOpenBrewingStand(BrewingStandTileEntity* te) {
     if (!te) return;

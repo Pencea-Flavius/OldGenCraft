@@ -103,6 +103,9 @@ const Row kRows[] = {
 #if defined(PLATFORM_ANDROID) || defined(PLATFORM_TV)
     { LCE_SET_UI,       "GUI Size",              "GUI Size" },
 #endif
+#if MAX_LOCAL_PLAYERS > 1
+    { LCE_SET_UI,       "Vertical Split Screen", "Vertical Split Screen" },
+#endif
 #if !defined(PLATFORM_3DS)
     { LCE_SET_UI,       "HUD Size",              "HUD Size" },
 #endif

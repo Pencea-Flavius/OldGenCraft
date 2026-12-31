@@ -558,7 +558,7 @@ void Entity::positionRider(bool dying) {
     if (!rider) return;
     float h = (removed || dying) ? 0.01f : getRideHeight();
 
-    if (rider != (Entity*)level->player) {
+    if (!level->isLocalPlayer(rider)) {
         rider->xOld = xOld;
         rider->yOld = yOld + h + rider->getRidingHeight();
         rider->zOld = zOld;
@@ -657,9 +657,9 @@ bool Entity::load(CompoundTag* tag) {
     const float padding = bbWidth * 0.5f + 0.001f;
 #if WORLD_SIZE_CHUNKS
 
-    const float lo = (float)WORLD_MIN_BLOCK, hi = (float)WORLD_MAX_BLOCK;
-    xx = Mth::clamp(xx, lo + padding, hi - padding);
-    zz = Mth::clamp(zz, lo + padding, hi - padding);
+    const WorldBox in = worldBoxAt((int)xx);
+    xx = Mth::clamp(xx, in.x0 + padding, in.x1 - padding);
+    zz = Mth::clamp(zz, in.z0 + padding, in.z1 - padding);
 #endif
 
     xo = xOld = x = xx;

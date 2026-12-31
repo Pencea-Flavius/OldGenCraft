@@ -80,11 +80,11 @@ MapItemSavedData::HoldingPlayer* MapItemSavedData::findHolder(Player* p) {
 
 static int levelPlayers(Player** out, int cap) {
     int n = 0;
-    if (g_level.player && n < cap) out[n++] = g_level.player;
+    for (int i = 0; i < g_level.playerCount && n < cap; i++) out[n++] = g_level.players[i];
     return n;
 }
 
-static int dimensionOf(const Player*) { return g_dimension; }
+static int dimensionOf(const Player* p) { return dimAtX((int)p->x); }
 
 void MapItemSavedData::tickCarriedBy(Player* player, ItemInstance* item) {
     if (!findHolder(player)) carriedBy.push_back(new HoldingPlayer(player));
@@ -111,7 +111,7 @@ void MapItemSavedData::tickCarriedBy(Player* player, ItemInstance* item) {
             for (int k = 0; k < n; k++) {
                 Player* decorationPlayer = players[k];
                 if (!decorationPlayer || dimensionOf(decorationPlayer) != dimension) continue;
-                float xd = (float)(decorationPlayer->x - x) / (1 << scale);
+                float xd = (float)(decorationPlayer->x - dimShiftX(dimension) - x) / (1 << scale);
                 float yd = (float)(decorationPlayer->z - z) / (1 << scale);
 
                 signed char dx = (signed char)(int)(xd * 2);
@@ -135,7 +135,7 @@ void MapItemSavedData::tickCarriedBy(Player* player, ItemInstance* item) {
 void MapItemSavedData::addItemFrameDecoration(int frameEntityId, int xTile, int zTile, int dir) {
     for (size_t i = 0; i < nonPlayerDecorations.size(); i++)
         if (nonPlayerDecorations[i].entityId == frameEntityId) return;
-    float xd = (float)(xTile - x) / (1 << scale);
+    float xd = (float)(xTile - dimShiftX(dimension) - x) / (1 << scale);
     float yd = (float)(zTile - z) / (1 << scale);
     signed char dx = (signed char)(int)(xd * 2 + 0.5f);
     signed char dy = (signed char)(int)(yd * 2 + 0.5f);

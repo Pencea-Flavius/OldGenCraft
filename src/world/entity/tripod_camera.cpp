@@ -113,7 +113,7 @@ void TripodCamera::tick() {
         yd *= -0.5f;
     }
 
-    if (activated) {
+    if (activated && !(life == 9 && g_photoPending)) {
         --life;
         if (life == 0) {
 

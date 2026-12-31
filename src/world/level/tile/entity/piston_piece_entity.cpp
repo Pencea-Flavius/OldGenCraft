@@ -39,8 +39,10 @@ void PistonPieceEntity::moveCollidedEntities(float p, float amount) {
     static EntityList entities;
     level->getEntities(0, box, entities);
 
-    Entity* pl = (Entity*)level->player;
-    if (pl && !pl->removed && pl->bb.intersects(box)) entities.push_back(pl);
+    for (int i = 0; i < level->playerCount; i++) {
+        Entity* pl = (Entity*)level->players[i];
+        if (!pl->removed && pl->bb.intersects(box)) entities.push_back(pl);
+    }
     std::vector<Entity*> collisionHolder(entities.begin(), entities.end());
     for (size_t i = 0; i < collisionHolder.size(); i++)
         collisionHolder[i]->move(amount * STEP_X[facing], amount * STEP_Y[facing], amount * STEP_Z[facing]);

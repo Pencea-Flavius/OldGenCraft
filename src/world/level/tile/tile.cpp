@@ -252,6 +252,14 @@ struct BedTile : Tile { BedTile(unsigned char i) : Tile(i, Material::cloth, fals
             return true;
         }
 
+        for (int i = 0; i < g_level.playerCount && (bdata & 4); i++) {
+            const Player* q = (Player*)g_level.players[i];
+            if (q != p && q->isSleeping() && q->bedX == bx && q->bedY == by && q->bedZ == bz) {
+                guiChatMessage("This bed is occupied");
+                return true;
+            }
+        }
+
         if ((bdata & 4) && !p->isSleeping())
             worldSetData(w, bx, by, bz, (unsigned char)(bdata & ~4));
         int r = p->startSleepInBed(bx, by, bz);
@@ -1514,8 +1522,8 @@ struct AnvilTile : HeavyTile {
 struct WorkbenchTile : Tile { WorkbenchTile(unsigned char i) : Tile(i, Material::wood) {}
     void getTexture(unsigned char data, int f, int* col, int* row, unsigned int* tint) {
         *tint = 0xFFFFFFFFu; tileCraftingTable(data, f, col, row); }
-    bool use(World*, int, int, int, Player*) {
-        guiOpenCrafting();
+    bool use(World*, int x, int y, int z, Player*) {
+        guiOpenCrafting(x, y, z);
         return true;
     } };
 

@@ -1,3 +1,4 @@
+#include "world/level/dimension.h"
 #include "platform/fs.h"
 #include "platform/sys.h"
 #include "util/sleep_trace.h"
@@ -137,8 +138,16 @@ std::string chunkScratchDir(const std::string& dimDir) {
 }
 
 static void regionPath(char* out, size_t n, int rx, int rz, bool scratch) {
-    if (scratch) snprintf(out, n, "%s/r.%d.%d.dat", chunkScratchDir(s_dir).c_str(), rx, rz);
-    else snprintf(out, n, "%s/region/r.%d.%d.dat", s_dir, rx, rz);
+    const char* dir = s_dir;
+    char sub[300];
+    if (g_dimSplit) {
+        const int dim = dimAtX(rx * 512 + 256);
+        dimensionChunkDir(sub, sizeof sub, s_dir, dim);
+        dir = sub;
+        rx -= dimShiftX(dim) / 512;
+    }
+    if (scratch) snprintf(out, n, "%s/r.%d.%d.dat", chunkScratchDir(dir).c_str(), rx, rz);
+    else snprintf(out, n, "%s/region/r.%d.%d.dat", dir, rx, rz);
 }
 
 static bool s_toMain = false;

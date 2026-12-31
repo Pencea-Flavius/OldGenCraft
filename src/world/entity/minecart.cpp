@@ -61,6 +61,7 @@ bool Minecart::interact() {
 
         Entity* p = (Entity*)player;
         if (rider == p) { p->ride(0); return true; }
+        if (rider && rider != p && rider->isPlayer()) return true;
 
         if (rider) rider->riding = 0;
         p->ride(this);
@@ -202,7 +203,7 @@ void Minecart::remove() {
 void Minecart::push(Entity* e) {
     if (!e || e == rider) return;
 
-    if (e->isMob() && e != (Entity*)level->player &&
+    if (e->isMob() && !level->isLocalPlayer(e) &&
         e->getEntityTypeId() != EntityTypes::IdVillagerGolem &&
         type == RIDEABLE && xd * xd + zd * zd > 0.01f) {
         if (!rider && !e->riding) e->ride(this);
@@ -339,12 +340,13 @@ static void cartSound(Minecart* c, Level* level) {
     if (speed < 0.01f) { c->rumblePitch = 0.0f; return; }
     c->rumblePitch += 0.0025f;
     if (c->rumblePitch > 1.0f) c->rumblePitch = 1.0f;
-    if (!level->player) return;
+    const LocalPlayer* p = level->nearestPlayer(c->x, c->y, c->z);
+    if (!p) return;
     const float v = (speed > 4.0f ? 4.0f : speed) / 4.0f;
-    const float dx = c->x - level->player->x, dy = c->y - level->player->y, dz = c->z - level->player->z;
+    const float dx = c->x - p->x, dy = c->y - p->y, dz = c->z - p->z;
     const float near = soundAttenuate(dx * dx + dy * dy + dz * dz, (v * 2.0f > 1.0f ? 1.0f : v * 2.0f) * 0.7f);
     if (near > s_rumble) { s_rumble = near; s_rumblePitch = c->rumblePitch; }
-    if (c->rider && c->rider == (Entity*)level->player) s_rush = v * 0.75f;
+    if (c->rider && level->isLocalPlayer(c->rider)) s_rush = v * 0.75f;
 }
 
 void Minecart::soundTick() {

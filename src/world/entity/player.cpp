@@ -40,7 +40,7 @@ Player::Player(Level* level)
 Player::~Player() { delete inventory; delete enderChestInventory; }
 
 int  Player::getEntityTypeId() const { return EntityTypes::IdLocalPlayer; }
-const char* Player::getName() const { return guiPlayerName(); }
+const char* Player::getName() const { return guiPlayerName(this); }
 
 bool Player::hurt(const DamageSource& source, int dmg) {
     const bool creative = g_gameMode && g_gameMode->isCreative();
@@ -400,7 +400,11 @@ void Player::sleepTick() {
         sleepCounter++;
         if (sleepCounter > SLEEP_DURATION) sleepCounter = SLEEP_DURATION;
         if (!checkBed()) { stopSleepInBed(true, false); return; }
-        if (isSleepingLongEnough()) {
+
+        bool all = isSleepingLongEnough();
+        for (int i = 0; i < level->playerCount; i++)
+            all = all && (((Player*)level->players[i])->isSleepingLongEnough() || dimAtX((int)((Player*)level->players[i])->x) != g_dimension);
+        if (all) {
             World* w = level->w;
 
             if (gameRule(RULE_DAYLIGHT_CYCLE)) {
@@ -408,6 +412,7 @@ void Player::sleepTick() {
                 w->dayTime = nt - (nt % TICKS_PER_DAY);
             }
             if (!gameRule(RULE_WEATHER_FIXED)) weatherStop(w);
+            for (int i = 0; i < level->playerCount; i++) ((Player*)level->players[i])->stopSleepInBed(false, true);
             stopSleepInBed(false, true);
             return;
         }
@@ -464,7 +469,7 @@ void Player::attack(Entity* entity) {
     }
     bool wasHurt = entity->hurt(DamageSource::playerAttack(this), dmg);
     if (wasHurt) {
-        if (dmg >= 18 && this == (Player*)g_level.player) achievementAward(ACH_OVERKILL);
+        if (dmg >= 18 && g_level.isLocalPlayer(this)) achievementAward(ACH_OVERKILL);
         if (knockback > 0) {
             entity->push(-sinf(yRot * Mth::PI / 180) * knockback * .5f, 0.1f,
                           cosf(yRot * Mth::PI / 180) * knockback * .5f);
@@ -524,8 +529,8 @@ void Player::releaseUsingItem() {
 
 void Player::completeUsingItem() {
     if (item.isNull()) return;
-    if (this == (Player*)g_level.player) hintsCompleteUsingItem(item.id);
-    if (this == (Player*)g_level.player) achievementsOnFoodEaten(item.id, item.data, foodData.getFoodLevel());
+    if (g_level.isLocalPlayer(this)) hintsCompleteUsingItem(item.id);
+    if (g_level.isLocalPlayer(this)) achievementsOnFoodEaten(item.id, item.data, foodData.getFoodLevel());
     spawnEatParticles(&item, 10);
 
     ItemInstance* selected = inventory->getSelected();

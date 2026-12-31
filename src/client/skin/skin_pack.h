@@ -82,6 +82,8 @@ void        skinFavoritesOptionGet(char* out, int cap);
 
 void        skinOptionSet(const char* value);
 const char* skinOptionGet(void);
+void        skinGuestOptionSet(const char* value);
+const char* skinGuestOptionGet(void);
 
 Texture*         skinTexture(void);
 Texture*         skinCapeTexture(void);

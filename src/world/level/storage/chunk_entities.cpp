@@ -67,9 +67,9 @@ static inline bool inChunk(float x, float z, int cx, int cz) {
 }
 
 static bool staysInLevel(Entity* e) {
-    if (e == (Entity*)g_level.player || e->shouldAlwaysRender() || e->isLevelGlobal()) return true;
-    for (Entity* p = e; p; p = p->riding) if (p == (Entity*)g_level.player) return true;
-    for (Entity* p = e; p; p = p->rider)  if (p == (Entity*)g_level.player) return true;
+    if (g_level.isLocalPlayer(e) || e->shouldAlwaysRender() || e->isLevelGlobal()) return true;
+    for (Entity* p = e; p; p = p->riding) if (g_level.isLocalPlayer(p)) return true;
+    for (Entity* p = e; p; p = p->rider)  if (g_level.isLocalPlayer(p)) return true;
     return false;
 }
 
@@ -82,6 +82,30 @@ static bool teLivesIn(TileEntity* te, int cx, int cz) {
 
 static bool savedUnderRider(Entity* e, int cx, int cz) {
     return e->rider && livesIn(e->rider, cx, cz);
+}
+
+void entityTagShift(CompoundTag* t, int dx) {
+    if (ListTag* pos = t->contains("Pos", Tag::TAG_List) ? t->getList("Pos") : 0)
+        if (pos->size() && pos->get(0)->getId() == Tag::TAG_Float) ((FloatTag*)pos->get(0))->data += dx;
+    if (t->contains("xTile", Tag::TAG_Short)) t->putShort("xTile", (short)(t->getShort("xTile") + dx));
+    if (t->contains("TileX", Tag::TAG_Int)) t->putInt("TileX", t->getInt("TileX") + dx);
+    if (t->contains("Riding", Tag::TAG_Compound)) entityTagShift(t->getCompound("Riding"), dx);
+}
+static void tailShift(CompoundTag* root, int dx) {
+    if (!dx) return;
+    static const char* const LISTS[3] = { "Entities", "TileEntities", "TileTicks" };
+    for (int k = 0; k < 3; k++) {
+        if (!root->contains(LISTS[k], Tag::TAG_List)) continue;
+        ListTag* list = root->getList(LISTS[k]);
+        for (int i = 0; i < list->size(); i++) {
+            Tag* et = list->get(i);
+            if (!et || et->getId() != Tag::TAG_Compound) continue;
+            CompoundTag* c = (CompoundTag*)et;
+            if (k == 0) { entityTagShift(c, dx); continue; }
+            c->putInt("x", c->getInt("x") + dx);
+            if (c->contains("pairx", Tag::TAG_Int)) c->putInt("pairx", c->getInt("pairx") + dx);
+        }
+    }
 }
 
 static bool redstoneTickIn(const TickNextTickData& t, int cx, int cz) {
@@ -165,6 +189,7 @@ static void buildTail(World* w, int cx, int cz, int keep, MemWriter& out) {
     root.put("TileEntities", tes);
     if (ticks->size()) root.put("TileTicks", ticks); else delete ticks;
     root.putLong("SavedAt", (long long)w->time);
+    tailShift(&root, -dimShiftX(dimAtX(cx * 16)));
     NbtIo::write(&root, &out);
     root.deleteChildren();
 }
@@ -235,7 +260,7 @@ void censusImport(const void* in) {
 }
 
 static int censusCell(int cx, int cz) {
-    if (WORLD_SIZE_CHUNKS <= 0 || !worldChunkInBounds(cx, cz)) return -1;
+    if (WORLD_SIZE_CHUNKS <= 0 || !worldChunkInBounds(cx, cz) || (g_dimSplit && dimHasCeilingAt(cx * 16))) return -1;
     const int x = cx + CENSUS_SIDE / 2, z = cz + CENSUS_SIDE / 2;
     if (x < 0 || z < 0 || x >= CENSUS_SIDE || z >= CENSUS_SIDE) return -1;
     return x * CENSUS_SIDE + z;
@@ -302,6 +327,7 @@ void chunkEntitiesSpawn(World* w, int cx, int cz, const unsigned char* tail, int
     MemReader mr(tail, len);
     CompoundTag* root = NbtIo::read(&mr);
     if (!root) return;
+    tailShift(root, dimShiftX(dimAtX(cx * 16)));
     long long elapsed = (long long)w->time - root->getLong("SavedAt");
     if (elapsed < 0) elapsed = 0;
     if (root->contains("Entities", Tag::TAG_List)) {

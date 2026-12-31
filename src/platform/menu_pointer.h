@@ -1,6 +1,11 @@
 
 #pragma once
 #include "platform/input.h"
+#include "world/level/local_players.h"
+#if MAX_LOCAL_PLAYERS > 1
+#include "world/level/level.h"
+extern Level g_level;
+#endif
 #include <cmath>
 
 unsigned int menuFaceSwap(unsigned int buttons);
@@ -69,8 +74,13 @@ void menuMouse(const Widget* w, int n, bool leftDown, bool leftEdge, bool rightE
 }
 
 void inputPcWidget(float x, float y, float w, float h, bool focused, int kind, float value) {
+#if MAX_LOCAL_PLAYERS > 1
+#if !defined(REMOTE_POINTER)
+    if (g_level.currentPlayerIdx()) return;
+#endif
+#endif
 #if defined(PLATFORM_TV)
-    if (g_uiBigNow) { x = 240 + (x - 240) * 2; y = 136 + (y - 136) * 2; w *= 2; h *= 2; }
+    if (g_uiBigNow) { const float k = guiLargeScale(); x = 240 + (x - 240) * k; y = 136 + (y - 136) * k; w *= k; h *= k; }
 #endif
     int& n = s_drawnN[s_cur];
     if (n < 128) s_drawn[s_cur][n++] = { x, y - s_cutUp, w, h, focused, kind, value, s_cutT, s_cutB };

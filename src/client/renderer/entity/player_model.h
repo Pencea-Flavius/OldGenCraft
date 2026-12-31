@@ -2,6 +2,8 @@
 #ifndef MCPSP_CLIENT_PLAYER_MODEL_H
 #define MCPSP_CLIENT_PLAYER_MODEL_H
 
+class LocalPlayer;
+void playerNameTagRender(const LocalPlayer* p, const char* name, unsigned int colour, float a);
 void playerModelRender(float a);
 
 void playerModelRenderPreview(float sx, float sy, float scale);

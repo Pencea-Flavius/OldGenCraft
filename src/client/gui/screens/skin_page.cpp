@@ -17,6 +17,7 @@
 #include "gpu/sprite.h"
 #include "gpu/texture.h"
 #include "platform/path.h"
+#include "world/level/level.h"
 
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
@@ -835,6 +836,10 @@ void skinPageRender(MenuState& s) {
     textureBind(&s.guiAtlas);
     if (onPacks) slice9(s, LA_SKIN_BAND_F, 0, 0, 0, 0, X0, SK_BASE_BAND_Y + lift, X1 - X0, 7);
     else         slice9(s, LA_SKIN_BAND,   0, 0, 0, 0, X0, SK_BASE_BAND_Y + lift, X1 - X0, 7);
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount > 1)
+        label(s, 240.0f, SK_BASE_BAND_Y + lift + 11.0f, currentPlayerSlot() ? "Player 2" : "Player 1", 0xFFFFFFFFu, 200.0f, true);
+#endif
 #endif
 
 #if defined(PLATFORM_3DS)

@@ -70,7 +70,10 @@ void resetIop(Disk disk) {
     int ret;
 #define LOAD(n) SifExecModuleBuffer(n##_irx, size_##n##_irx, 0, 0, &ret)
     LOAD(iomanX); LOAD(fileXio);
-    LOAD(sio2man); LOAD(padman);
+    LOAD(sio2man);
+
+    static const char padArgs[] = "thpri=14,15";
+    SifExecModuleBuffer(padman_irx, size_padman_irx, sizeof padArgs, padArgs, &ret);
     if (disk == MMCE) {
         LOAD(mmceman);
         fileXioInit();

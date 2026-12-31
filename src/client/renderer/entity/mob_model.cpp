@@ -145,6 +145,21 @@ static bool partNear(const MobVertex* base, float vm[16], float* minEdge, float*
     return partBoxNear(vm, partBox(base), *safePerEdge);
 }
 
+#if defined(PLATFORM_PS2)
+
+struct Ps2Lit { float u, v; unsigned int c; float x, y, z; };
+static Ps2Lit* s_mobBatch = 0;
+static int     s_mobBatchN = 0;
+static void mobBatchDraw() {
+    if (s_mobBatch && s_mobBatchN) {
+        g_renderer.MatrixPush();
+        g_renderer.MatrixSetIdentity();
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, s_mobBatchN, s_mobBatch, Renderer::VERTEX_TYPE_PCT);
+        g_renderer.MatrixPop();
+    }
+    s_mobBatch = 0; s_mobBatchN = 0;
+}
+#endif
 bool g_mobLightsLoaded = false;
 
 void mobDrawPartLit(const MobVertex* base, unsigned int brCol, const float* toWorld) {
@@ -266,6 +281,25 @@ void mobDrawPartLit(const MobVertex* base, unsigned int brCol, const float* toWo
             drawFace(base + f * 6, vm, minEdge, safePerEdge);
         }
     } else {
+#if defined(PLATFORM_PS2)
+
+        Ps2Lit* out = s_mobBatch ? s_mobBatch + s_mobBatchN : (Ps2Lit*)g_renderer.FrameAlloc(36 * (int)sizeof(Ps2Lit));
+        if (out) {
+            const float* mm = m.m;
+            for (int i = 0; i < 36; i++) {
+                const MobVertex& v = base[i];
+                out[i] = { v.u, v.v, col[i / 6], v.x, v.y, v.z };
+                if (!s_mobBatch) continue;
+                out[i].x = mm[0] * v.x + mm[4] * v.y + mm[8]  * v.z + mm[12];
+                out[i].y = mm[1] * v.x + mm[5] * v.y + mm[9]  * v.z + mm[13];
+                out[i].z = mm[2] * v.x + mm[6] * v.y + mm[10] * v.z + mm[14];
+            }
+            if (s_mobBatch) s_mobBatchN += 36;
+            else g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, 36, out, Renderer::VERTEX_TYPE_PCT);
+            profRenderPart(PMR_PDRAW, profNow() - profT);
+            return;
+        }
+#endif
 
         for (int f = 0; f < 5; f++) {
             g_renderer.StateSetColour(col[f]);
@@ -445,6 +479,11 @@ void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
     g_renderer.StateSetColour(skinCol);
     stamp(PMR_SETUP);
 
+#if defined(PLATFORM_PS2)
+
+    if (!mob->invisible && !translucent && !armor && !darkHurt && overlayWhite <= 0.01f)
+        s_mobBatch = (Ps2Lit*)g_renderer.FrameAlloc(count * 36 * (int)sizeof(Ps2Lit));
+#endif
     for (int i = 0; i < count && !mob->invisible; i++) {
         g_renderer.MatrixPush();
         MOB_BABY_XFORM(i);
@@ -453,6 +492,9 @@ void mobRenderParts(Mob* mob, MobPart* parts, int count, Texture* tex,
         mobDrawPartLit(parts[i].base, skinCol);
         g_renderer.MatrixPop();
     }
+#if defined(PLATFORM_PS2)
+    mobBatchDraw();
+#endif
     if (darkHurt) g_renderer.StateSetTextureFunc(Renderer::TEXFUNC_MODULATE, true);
     g_renderer.StateSetColour(brCol);
     stamp(PMR_PARTS);

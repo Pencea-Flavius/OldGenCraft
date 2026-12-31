@@ -11,7 +11,7 @@ class BeaconTileEntity;
 void guiOpenSignEditor(SignTileEntity* te);
 void guiOpenFurnace(FurnaceTileEntity* te);
 void guiOpenContainer(Container* c);
-void guiOpenCrafting();
+void guiOpenCrafting(int x, int y, int z);
 void guiChatMessage(const char* msg);
 
 void guiPlayRecord(int disc, int x, int y, int z);
@@ -30,6 +30,6 @@ void guiOpenTrading(Villager* v);
 
 bool guiContainerMenuOpen();
 
-const char* guiPlayerName();
+const char* guiPlayerName(const void* who);
 
 #endif

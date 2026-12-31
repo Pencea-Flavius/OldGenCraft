@@ -92,7 +92,7 @@ void worldMarkAllDirty(World* w) {
 
 void worldMarkDirty(World* w, int x, int y, int z) {
 
-    if (g_onEdgeBlockChanged && (x <= WORLD_MIN_BLOCK || z <= WORLD_MIN_BLOCK || x >= WORLD_MAX_BLOCK - 1 || z >= WORLD_MAX_BLOCK - 1) &&
+    if (g_onEdgeBlockChanged && worldAtEdge(x, z) &&
         worldChunkSettled(w, x >> 4, z >> 4))
         g_onEdgeBlockChanged(x, y, z);
 

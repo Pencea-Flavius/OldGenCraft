@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include <cmath>
 
@@ -46,6 +47,7 @@ LARGE_GRIDS(kGridsLarge,
 #endif
 
 static ItemInstance s_grid[9], s_result;
+PLAYER_STATE(s_grid) PLAYER_STATE(s_result)
 
 static bool quickMove(ContainerMenu& m, int s) {
     ItemInstance& stack = m.slots[s];
@@ -61,6 +63,7 @@ static bool quickMove(ContainerMenu& m, int s) {
 struct FireworksScreen : LceContainerScreen {
     FireworksScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 4, G_INV, G_USE, G_GRID) { LARGE(176.0f, 166.0f, kGridsLarge); }
 
+    bool valid() { return craftTableStillThere(); }
     void initMenu(ContainerMenu& m) {
         m.count = 0;
         for (int i = 0; i < S_END; i++) m.addSlot(i == S_RESULT ? ContainerMenu::RULE_OUTPUT : ContainerMenu::RULE_ANY);
@@ -136,6 +139,7 @@ struct FireworksScreen : LceContainerScreen {
 };
 
 static FireworksScreen s_screen;
+PLAYER_STATE(s_screen)
 void guiOpenFireworks() {
     s_result.setNull();
     s_screen.openAsBlockScreen();

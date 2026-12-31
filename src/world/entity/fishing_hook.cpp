@@ -58,7 +58,7 @@ FishingHook::FishingHook(Level* level, Player* mob) : super(level) {
 }
 
 FishingHook::~FishingHook() {
-    if (owner && level && level->player == owner && owner->fishing == this) owner->fishing = 0;
+    if (owner && level && level->isLocalPlayer(owner) && owner->fishing == this) owner->fishing = 0;
 }
 
 int FishingHook::getEntityTypeId() const { return EntityTypes::IdFishingHook; }
@@ -160,7 +160,7 @@ void FishingHook::tick() {
     }
 
     if (hitEntity) {
-        if (hitEntity->hurt(DamageSource::thrown(this, (Entity*)level->player), 0)) {
+        if (hitEntity->hurt(DamageSource::thrown(this, (Entity*)owner), 0)) {
             hookedInId = hitEntity->entityId;
         }
     } else if (res.hit) {

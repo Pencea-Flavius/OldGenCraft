@@ -17,6 +17,7 @@ void itemHandDraw(float a, float bs, float bc);
 
 extern bool  g_rodTipValid;
 extern float g_rodTipEye[3];
+float handFov();
 
 struct ChunkVertex;
 struct Texture;

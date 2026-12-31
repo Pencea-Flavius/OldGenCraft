@@ -41,7 +41,7 @@ body:
     attributes:
       label: Version
       description: The last line of the README.txt that came with the game
-      placeholder: v2.1.4
+      placeholder: v2.2.0
     validations:
       required: true
 

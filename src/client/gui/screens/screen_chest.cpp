@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "client/achievements.h"
 #include <cmath>
 
@@ -67,15 +68,21 @@ LARGE_GRIDS(kHopperLarge,
 #endif
 
 static Container* s_container = nullptr;
+PLAYER_STATE(s_container)
 static int s_size;
+PLAYER_STATE(s_size)
 static std::string s_title;
+PLAYER_STATE(s_title)
 
 static void containerDestroyed(Container* c) {
     if (c == s_container) s_container = nullptr;
+#if MAX_LOCAL_PLAYERS > 1
+    if (c == s_container_theirs.other) s_container_theirs.other = nullptr;
+#endif
 }
 
 struct LceChestScreen : LceContainerScreen {
-    const int size;
+    int size;
 
     LceChestScreen(const LceGrid* g, float w, float h, int n)
         : LceContainerScreen(w, h, g, 3, G_INV, G_USE, G_USE),
@@ -151,6 +158,7 @@ static LceChestScreen s_small(kSmall, 218.0f, 220.0f, 27);
 static LceChestScreen s_large(kLarge, 180.0f, 239.0f, 54);
 static LceChestScreen s_trap(kTrap, 220.0f, 237.0f, 9);
 static LceChestScreen s_hopper(kHopper, 220.0f, 193.0f, 5);
+PLAYER_STATE(s_small) PLAYER_STATE(s_large) PLAYER_STATE(s_trap) PLAYER_STATE(s_hopper)
 #if defined(PLATFORM_TV)
 static const struct ChestsLarge {
     ChestsLarge() {
@@ -180,6 +188,7 @@ void lceChestOpen(Container* c) {
 }
 
 bool g_chestOpen = false;
+PLAYER_STATE(g_chestOpen)
 
 void chestClose() {
     lceChestRemoved();

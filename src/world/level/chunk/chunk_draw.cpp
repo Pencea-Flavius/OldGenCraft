@@ -12,16 +12,16 @@ extern World g_world;
 #include "util/fast_memcpy.h"
 #include <malloc.h>
 
-static inline __attribute__((always_inline)) void packOne(DrawVertex* o, const ChunkVertex& v,
+static inline __attribute__((always_inline)) void packOne(DrawVertex* o, const ChunkVertex& v, const signed char (*key)[3],
         float fox, float foy, float foz, int& lo, int& hi) {
     o->u = uvQ(v.u); o->v = uvQ(v.v);
 #if defined(PLATFORM_XBOX)
-    const signed char* kn = g_keyNormal[v.color >> 24];
+    const signed char* kn = key[v.color >> 24];
     o->color = (v.color & 0x00FFFFFFu) | (unsigned int)kn[0] << 24;
     o->ny = kn[1];
 #else
     o->color = color8888To5650(v.color);
-    const signed char* kn = g_keyNormal[v.color >> 24];
+    const signed char* kn = key[v.color >> 24];
     o->nx = kn[0]; o->ny = kn[1]; o->nz = kn[2]; o->npad = 0;
 #endif
 
@@ -34,25 +34,26 @@ static inline __attribute__((always_inline)) void packOne(DrawVertex* o, const C
 static void packRun(DrawVertex* d, const ChunkVertex* s, int n, int ox, int oy, int oz, int* qlo, int* qhi) {
     int lo = *qlo, hi = *qhi;
     const float fox = (float)ox, foy = (float)oy, foz = (float)oz;
+    const signed char (*key)[3] = keyNormalsAt(ox);
     int i = 0;
 #if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     for (; i + 6 <= n; i += 6, d += 4, s += 6) {
-        packOne(d + 0, s[0], fox, foy, foz, lo, hi);
-        packOne(d + 1, s[1], fox, foy, foz, lo, hi);
-        packOne(d + 2, s[2], fox, foy, foz, lo, hi);
-        packOne(d + 3, s[4], fox, foy, foz, lo, hi);
+        packOne(d + 0, s[0], key, fox, foy, foz, lo, hi);
+        packOne(d + 1, s[1], key, fox, foy, foz, lo, hi);
+        packOne(d + 2, s[2], key, fox, foy, foz, lo, hi);
+        packOne(d + 3, s[4], key, fox, foy, foz, lo, hi);
     }
     *qlo = lo; *qhi = hi;
     return;
 #endif
     for (; i + 6 <= n; i += 6, d += 6, s += 6) {
-        packOne(d + 0, s[0], fox, foy, foz, lo, hi);
-        packOne(d + 1, s[1], fox, foy, foz, lo, hi);
-        packOne(d + 2, s[2], fox, foy, foz, lo, hi);
-        packOne(d + 4, s[4], fox, foy, foz, lo, hi);
+        packOne(d + 0, s[0], key, fox, foy, foz, lo, hi);
+        packOne(d + 1, s[1], key, fox, foy, foz, lo, hi);
+        packOne(d + 2, s[2], key, fox, foy, foz, lo, hi);
+        packOne(d + 4, s[4], key, fox, foy, foz, lo, hi);
         d[3] = d[2]; d[5] = d[0];
     }
-    for (; i < n; i++, d++, s++) packOne(d, *s, fox, foy, foz, lo, hi);
+    for (; i < n; i++, d++, s++) packOne(d, *s, key, fox, foy, foz, lo, hi);
     *qlo = lo; *qhi = hi;
 }
 void chunkPackInto(DrawVertex* d, const ChunkVertex* s, int n,
@@ -310,6 +311,7 @@ void lightSkyTerm(bool flash, float out[3]) {
 
 unsigned int lightKeyRGB(int key, float floorMin) {
     if (key == LIGHT_KEY_LIT) return g_brightColor[15];
+    if (g_nightVision) return 0xFFFFFFFFu;
     float sky[3];
     lightSkyTerm(g_world.lightningBoltTime > 0, sky);
     const float floorB = g_brightRamp[0];
@@ -327,7 +329,7 @@ unsigned int lightKeyRGB(int key, float floorMin) {
 extern bool g_mobLightsLoaded;
 void chunkLightBegin(bool flash) {
     g_mobLightsLoaded = false;
-    const float floorB = g_brightRamp[0];
+    const float floorB = g_nightVision ? 1.0f : g_brightRamp[0];
     float sky[3];
     lightSkyTerm(flash, sky);
     const unsigned int skyCol = 0xFF000000u | ((unsigned)(sky[2] * 255.0f + 0.5f) << 16) |
@@ -340,12 +342,13 @@ void chunkLightBegin(bool flash) {
     g_renderer.StateSetLightMaterialFromVertex();
     g_renderer.StateSetLightDirection(0, &kLightSky);
     g_renderer.StateSetLightDirection(1, &kLightSky);
-    g_renderer.StateSetLightColour(0, skyCol);
-    g_renderer.StateSetLightColour(1, skyCol);
+    const unsigned int skyLit = g_nightVision ? 0xFF000000u : skyCol, blockLit = g_nightVision ? 0xFF000000u : skyCol ^ 0x00FFFFFFu;
+    g_renderer.StateSetLightColour(0, skyLit);
+    g_renderer.StateSetLightColour(1, skyLit);
     s_lightQuarter = -1;
     chunkLightQuarter(0);
-    g_renderer.StateSetLightColour(2, skyCol ^ 0x00FFFFFFu);
-    g_renderer.StateSetLightColour(3, skyCol ^ 0x00FFFFFFu);
+    g_renderer.StateSetLightColour(2, blockLit);
+    g_renderer.StateSetLightColour(3, blockLit);
 }
 
 void chunkLightEnd(void) {

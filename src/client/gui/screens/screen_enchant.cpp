@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include <cmath>
 #include <cstring>
@@ -85,7 +86,9 @@ enum { ENCHANT_SCENE_ENCHANT_BUTTONS_UP_OFFSET = 3, ENCHANT_SCENE_ENCHANT_BUTTON
        ENCHANT_SCENE_INGREDIENT_SLOT_DOWN_OFFSET = 0 };
 
 static EnchantmentMenu s_menu;
+PLAYER_STATE(s_menu)
 static ItemInstance s_item;
+PLAYER_STATE(s_item)
 static Font s_altFont;
 static signed char s_altState = 0;
 
@@ -98,6 +101,7 @@ static const char* const kWords[] = {
     "beast", "humanoid", "undead", "fresh", "stale",
 };
 static Random s_nameRandom;
+PLAYER_STATE(s_nameRandom)
 static std::string randomName() {
     const int nWords = (int)(sizeof(kWords) / sizeof(kWords[0]));
     int wordCount = s_nameRandom.nextInt(2) + 3;
@@ -379,6 +383,7 @@ struct LceEnchantScreen : LceContainerScreen {
 };
 
 static LceEnchantScreen s_screen;
+PLAYER_STATE(s_screen)
 
 void guiOpenEnchanting(int x, int y, int z) {
     s_menu = EnchantmentMenu();

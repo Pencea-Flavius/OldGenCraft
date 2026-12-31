@@ -199,13 +199,13 @@ bool take(ItemEntity* e) {
 
 void settle() {
     for (int i = 0; i < s_n; ) if (now() - s_q[i].born >= LIFETIME) removeAt(i); else i++;
-    const Entity* p = (const Entity*)g_level.player;
     while (s_n && Entity::freeDropSlots() > KEEP) {
         int best = 0;
         bool bestRubble = true;
         float bestD = 0;
         for (int i = 0; i < s_n; i++) {
             const bool r = rubble(s_q[i].item);
+            const LocalPlayer* p = g_level.nearestPlayer(s_q[i].x, s_q[i].y, s_q[i].z);
             const float d = p ? dist2(s_q[i].x, s_q[i].y, s_q[i].z, p->x, p->y, p->z) : 0;
             if (i && (r != bestRubble ? r : d >= bestD)) continue;
             best = i; bestRubble = r; bestD = d;
@@ -238,9 +238,10 @@ void clear() { while (s_n) removeAt(s_n - 1); }
 class TakeAnimationEntity : public ItemEntity {
     int life;
     float startX, startY, startZ;
+    LocalPlayer* taker;
 public:
-    TakeAnimationEntity(Level* level, ItemEntity* srcItem)
-        : ItemEntity(level) {
+    TakeAnimationEntity(Level* level, ItemEntity* srcItem, LocalPlayer* taker)
+        : ItemEntity(level), taker(taker) {
         item = srcItem->item;
 
         setPos(srcItem->x, srcItem->y, srcItem->z);
@@ -264,7 +265,7 @@ public:
             return;
         }
 
-        if (!g_level.player) {
+        if (!g_level.isLocalPlayer(taker)) {
             remove();
             return;
         }
@@ -272,9 +273,9 @@ public:
         float time = (float)life / 3.0f;
         time = time * time;
 
-        setPos(startX + (g_level.player->x - startX) * time,
-               startY + ((g_level.player->y - 0.5f) - startY) * time,
-               startZ + (g_level.player->z - startZ) * time);
+        setPos(startX + (taker->x - startX) * time,
+               startY + ((taker->y - 0.5f) - startY) * time,
+               startZ + (taker->z - startZ) * time);
         age++;
     }
 
@@ -283,15 +284,18 @@ public:
 };
 
 void ItemEntity::tryPlayerPickup() {
+    for (int i = 0; i < g_level.playerCount && !removed; i++) tryPickupBy(g_level.players[i]);
+}
 
-    if (!g_level.player || g_level.player->health <= 0) return;
-    float feet = g_level.player->y - PLAYER_EYE;
+void ItemEntity::tryPickupBy(LocalPlayer* p) {
+    if (p->health <= 0) return;
+    float feet = p->y - PLAYER_EYE;
     float r    = PLAYER_W * 0.5f + 1.0f;
-    if (x >= g_level.player->x - r && x <= g_level.player->x + r &&
-        z >= g_level.player->z - r && z <= g_level.player->z + r &&
+    if (x >= p->x - r && x <= p->x + r &&
+        z >= p->z - r && z <= p->z + r &&
         y >= feet && y <= feet + PLAYER_H) {
 
-        Inventory* inv = g_level.player->inventory;
+        Inventory* inv = p->inventory;
         ItemInstance stack(item);
         const int before = stack.count;
         bool taken = inv->add(stack) || stack.count < before;
@@ -311,7 +315,7 @@ void ItemEntity::tryPlayerPickup() {
         achievementsOnPickup(item.id, item.data);
         level->playSound(this, "random.pop", 0.3f,
                          ((sharedRandom.nextFloat() - sharedRandom.nextFloat()) * 0.7f + 1.0f) * 2.0f);
-        level->addEntity(new TakeAnimationEntity(level, this));
+        level->addEntity(new TakeAnimationEntity(level, this, p));
         item.count = stack.count;
         if (item.count <= 0) remove();
     }

@@ -220,6 +220,7 @@ bool Boat::interact() {
     Entity* player = level ? (Entity*)level->player : 0;
     if (!player) return false;
     if (rider == player) { player->ride(0); return true; }
+    if (rider && rider != player && rider->isPlayer()) return true;
 
     if (rider) rider->riding = 0;
     player->ride(this);

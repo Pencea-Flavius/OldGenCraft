@@ -7,6 +7,8 @@
 struct World;
 class CompoundTag;
 
+class LocalPlayer;
+
 namespace LevelStorage {
 
 bool hasSave(const char* absDir);
@@ -22,6 +24,12 @@ bool saveCutShort(const char* absDir);
 bool load(World* w, const char* absDir, long long* outSeed, int* outGameType);
 
 bool loadDimension(World* w, const char* absDir);
+
+enum GuestLoad { GUEST_NEW, GUEST_HERE, GUEST_ELSEWHERE };
+GuestLoad guestLoad(LocalPlayer* p);
+int guestDimension();
+void guestKeep(LocalPlayer* p);
+void guestForget();
 
 void applyLoadedHotbar();
 

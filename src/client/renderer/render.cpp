@@ -1,3 +1,4 @@
+#include "world/level/local_players.h"
 #if defined(PLATFORM_GC)
 #include "platform/gc/gc.h"
 #endif
@@ -10,6 +11,7 @@
 #include "world/level/dimension.h"
 #include "client/gui/screens/lce/lce_screen.h"
 #include "world/level/weather.h"
+#include "client/renderer/level/frustum.h"
 #include "client/renderer/weather_render.h"
 #include "client/skin/skin_pack.h"
 #include "client/renderer/render.h"
@@ -99,9 +101,9 @@ static const char* hopTitle(int to, int from) {
     if (to == DIM_END)      return "Entering The END";
     return "Leaving The END";
 }
-static const char* hopTitle() { return hopTitle(g_dimension, g_dimHopFrom); }
+static const char* hopTitle() { return hopTitle(g_dimHopTo, g_dimHopFrom); }
 static const char* saveTitle() {
-    if (g_dimHopTarget != DIM_NO_HOP) return hopTitle(g_dimHopTarget, g_dimension);
+    if (g_dimHopTarget != DIM_NO_HOP) return hopTitle(g_dimHopTarget, g_dimHopFrom);
     extern bool g_saveIsAuto;
     return g_saveIsAuto ? "Preparing to Autosave Level" : "Preparing to Save Level";
 }
@@ -195,6 +197,7 @@ static const float SKY_RING_R[] = { 0.0f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8
 unsigned int g_skyColorNow = SKY_COLOR;
 
 unsigned int g_clearColorNow = SKY_COLOR;
+PLAYER_STATE(g_clearColorNow)
 static unsigned int g_skyDomeColorNow = SKY_DOME_COLOR;
 static unsigned int g_voidColorNow    = 0xFF201008u;
 static unsigned int g_cloudColorNow = 0xCCFFFFFFu;
@@ -892,12 +895,32 @@ static bool  g_lastWasNearLayer = false;
 static unsigned int g_lastCloudColor = 0xFFFFFFFFu;
 static int s_cloudTexGen = 0;
 
+#define CLOUD_CELLS_TWO 22
+static int cloudCells() { return g_level.playerCount > 1 ? CLOUD_CELLS_TWO : CLOUD_CELLS; }
+static int s_cloudShared = 0, s_cloudGen = 1;
+static int s_cloudBuilt = 0;
+PLAYER_STATE(s_cloudBuilt)
+PLAYER_STATE(g_numCloudVertices)
+PLAYER_STATE(g_lastCloudPx)
+PLAYER_STATE(g_lastCloudPz)
+PLAYER_STATE(g_lastCloudSnappedOffset)
+PLAYER_STATE(g_lastWasInClouds)
+PLAYER_STATE(g_lastCloudY)
+PLAYER_STATE(g_lastWasNearLayer)
+PLAYER_STATE(g_lastCloudColor)
+PLAYER_STATE(s_cloudTexGen)
+
 static void renderCloudsFancy(float alpha, float px, float py, float pz) {
     if (!g_haveClouds || !g_clouds.data) return;
     if (!g_cloudVertices) {
         g_cloudVertices = (CloudVertex*)memalign(16, CLOUD_MAX_VERTS * sizeof(CloudVertex));
         if (!g_cloudVertices) return;
     }
+    const int cells = cloudCells();
+    const bool two = cells != CLOUD_CELLS;
+    if (cells != s_cloudShared) { s_cloudShared = cells; s_cloudGen++; }
+    const int maxVerts = two ? CLOUD_MAX_VERTS / 2 : CLOUD_MAX_VERTS;
+    CloudVertex* const verts = g_cloudVertices + (two ? g_level.currentPlayerIdx() * maxVerts : 0);
 
     const float qS = CLOUD_CELL;
     const int   texW = g_clouds.texW, texH = g_clouds.texH;
@@ -924,10 +947,11 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
     float snappedOffset = floorf(cloudOffset / qS) * qS;
     float slideOffset   = cloudOffset - snappedOffset;
 
-    if (gridPx != g_lastCloudPx || gridPz != g_lastCloudPz ||
+    if (s_cloudBuilt != s_cloudGen || gridPx != g_lastCloudPx || gridPz != g_lastCloudPz ||
         snappedOffset != g_lastCloudSnappedOffset || inClouds != g_lastWasInClouds ||
         nearLayer != g_lastWasNearLayer || CLOUD_HEIGHT != g_lastCloudY ||
         CLOUD_TINT_KEY(g_cloudColorNow) != g_lastCloudColor || textureGeneration() != s_cloudTexGen) {
+        s_cloudBuilt = s_cloudGen;
         s_cloudTexGen = textureGeneration();
         g_lastCloudPx = gridPx; g_lastCloudPz = gridPz;
         g_lastCloudSnappedOffset = snappedOffset; g_lastWasInClouds = inClouds;
@@ -947,12 +971,12 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
         } isSolid = { px16, texW, texH, qS, snappedOffset };
 
         int n = 0;
-        CloudVertex* v = g_cloudVertices;
-        for (int cx = -CLOUD_CELLS / 2; cx < CLOUD_CELLS / 2; cx++) {
-            for (int cz = -CLOUD_CELLS / 2; cz < CLOUD_CELLS / 2; cz++) {
+        CloudVertex* v = verts;
+        for (int cx = -cells / 2; cx < cells / 2; cx++) {
+            for (int cz = -cells / 2; cz < cells / 2; cz++) {
                 float x0 = gridPx + cx * qS, z0 = gridPz + cz * qS;
                 if (!isSolid(x0, z0)) continue;
-                if (n + CLOUD_SUB_VERTS > CLOUD_MAX_VERTS) break;
+                if (n + CLOUD_SUB_VERTS > maxVerts) break;
 
                 float x1 = gridPx + (cx + 1) * qS, z1 = gridPz + (cz + 1) * qS;
                 float y0 = CLOUD_HEIGHT - CLOUD_THICKNESS, y1 = CLOUD_HEIGHT;
@@ -978,7 +1002,7 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
 
                 bool inner = (cx >= -1 && cx <= 1 && cz >= -1 && cz <= 1);
                 bool ring  = (cx >= -2 && cx <= 2 && cz >= -2 && cz <= 2);
-                int sub  = (inClouds && inner) ? CLOUD_SUB
+                int sub  = (inClouds && inner && !two) ? CLOUD_SUB
                          : (nearLayer && ring) ? CLOUD_SUB_NEAR : 1;
                 int vsub = (sub == 1) ? 1 : (int)CLOUD_THICKNESS;
                 float sx = qS / sub, sy = CLOUD_THICKNESS / vsub;
@@ -1017,10 +1041,10 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
         }
         g_numCloudVertices = n;
 
-        if (n) dcacheFlush(g_cloudVertices, n * sizeof(CloudVertex));
+        if (n) dcacheFlush(verts, n * sizeof(CloudVertex));
     }
     if (!g_numCloudVertices) return;
-    renderC3dKeep(g_cloudVertices);
+    renderC3dKeep(verts);
 
     textureBind(&g_clouds);
     g_renderer.StateSetFaceCull(true);
@@ -1041,19 +1065,19 @@ static void renderCloudsFancy(float alpha, float px, float py, float pz) {
 
     g_renderer.StateSetDepthWrite(true);
     g_renderer.StateSetBlendFunc(Renderer::BLEND_FIX, Renderer::BLEND_FIX, 0x00000000, 0xFFFFFFFF);
-    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, verts, fmt);
     if (inClouds) {
         g_renderer.StateSetFrontFaceCCW(false);
-        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, verts, fmt);
         g_renderer.StateSetFrontFaceCCW(true);
     }
 
     g_renderer.StateSetDepthWrite(false);
     g_renderer.StateSetBlendFunc(Renderer::BLEND_SRC_ALPHA, Renderer::BLEND_ONE_MINUS_SRC_ALPHA);
-    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
+    g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, verts, fmt);
     if (inClouds) {
         g_renderer.StateSetFrontFaceCCW(false);
-        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, g_cloudVertices, fmt);
+        g_renderer.DrawVertices(Renderer::PRIMITIVE_TYPE_TRIANGLE_LIST, g_numCloudVertices, verts, fmt);
     }
 
     g_renderer.MatrixPop();
@@ -1070,7 +1094,7 @@ static void renderCloudPass(float a, float px, float py, float pz) {
     float cloudFogNear = distToCloud * 0.8f;
     if (cloudFogNear < 32.0f) cloudFogNear = 32.0f;
 
-    g_renderer.StateSetFog(cloudFogNear, fancy ? 280.0f : distToCloud + 64.0f, g_clearColorNow);
+    g_renderer.StateSetFog(cloudFogNear, fancy ? 280.0f * cloudCells() / CLOUD_CELLS : distToCloud + 64.0f, g_clearColorNow);
 
     if (fancy) renderCloudsFancy(a, px, py, pz);
     else       renderCloudsFast(a, px, py, pz);
@@ -1095,6 +1119,7 @@ void cloudFreeMesh(void) {
     free(g_cloudVertices);
     g_cloudVertices = 0;
     g_numCloudVertices = 0;
+    s_cloudGen++;
     free(g_cloudFastMesh);
     g_cloudFastMesh = 0;
     g_cloudFastVerts = 0;
@@ -1169,7 +1194,7 @@ static void drawPumpkinOverlay() {
 static void fireScreenEffect() {
     if (!g_level.player || !g_level.player->isOnFire()) return;
 
-    g_renderer.SetupPerspective(70.0f, 0.02f, 4.0f);
+    g_renderer.SetupPerspective(handFov(), 0.02f, 4.0f);
     g_renderer.StateSetDepthTestEnable(false);
     g_renderer.StateSetFaceCull(false);
     g_renderer.StateSetFogEnable(false);
@@ -1399,6 +1424,10 @@ static void renderCrack(float ex, float ey, float ez, int bx, int by, int bz, fl
 static void renderMiningCrack(float ex, float ey, float ez) {
     if (g_mining.active)
         renderCrack(ex, ey, ez, g_mining.x, g_mining.y, g_mining.z, g_mining.progress);
+#if MAX_LOCAL_PLAYERS > 1
+    const MiningState& t = miningOfOther();
+    if (g_level.playerCount > 1 && t.active) renderCrack(ex, ey, ez, t.x, t.y, t.z, t.progress);
+#endif
     for (int i = 0; i < Level::MAX_TILE_CRACKS; i++) {
         Level::TileCrack& c = g_level.tileCracks[i];
         if (!c.id) continue;
@@ -1620,6 +1649,12 @@ void gameRender(MenuState& s) {
         if (saveStage == 0) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); saveStage = 1; return; }
         if (saveStage == 1 && g_powerSuspended) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); return; }
         if (saveStage == 1) {
+
+            for (int me = g_level.currentPlayerIdx(), p = 0; (g_quitAfterSave || g_dimHopTarget != DIM_NO_HOP) && p < g_level.playerCount; p++) {
+                g_level.setCurrentPlayer(p);
+                closeGameScreens();
+                g_level.setCurrentPlayer(me);
+            }
             sArgs.w = &g_world;
 
             sArgs.commit = g_dimHopTarget == DIM_NO_HOP;
@@ -1809,7 +1844,7 @@ void gameRender(MenuState& s) {
                 if (g_dimHopEntry) {
 
                     if (!LevelStorage::loadDimension(a->w, a->dir)) g_worldAllocFailed = true;
-                    else if (!g_dimHopRespawn) portalForce(a->w, g_level.player);
+                    else if (!g_dimHopRespawn && !g_dimHopExact) { dimensionSet(g_dimHopTo); portalForce(a->w, dimHopper()); }
                     g_loadedFromDisk = true;
                 } else if (LevelStorage::hasSave(a->dir)) {
                     long long s2; int gt;
@@ -1965,9 +2000,7 @@ void gameRender(MenuState& s) {
                 }
 
                 if (g_dimHopEntry) {
-                    g_dimHopEntry = false;
-                    if (g_dimHopRespawn) { g_dimHopRespawn = false; playerRespawnPlace(); }
-                    else playerSpawnAt(g_level.player->y);
+                    dimensionHopArrive();
                     return;
                 }
                 bool freshWorld = !(g_loadedFromDisk && LevelStorage::loadedValidPlayerPos());
@@ -2051,6 +2084,7 @@ void gameRender(MenuState& s) {
 
     {
         static float s_down = 0.0f;
+        PLAYER_STATE(s_down)
         float tgt = g_level.player->isSleeping() ? 1.0f : 0.0f;
         if (!gameFrozen()) s_down += (tgt - s_down) * 0.15f;
         if (s_down > 0.002f)
@@ -2197,6 +2231,7 @@ void gameRender(MenuState& s) {
         }
     }
     if (isWaterId(eyeBlk)) fov = fov * 60.0f / 70.0f;
+    if (g_renderer.ViewAspect() > 2.5f) fov *= 0.7f;
     g_worldFov = fov;
 
     s_eyeBlk = eyeBlk;
@@ -2240,6 +2275,7 @@ void gameRender(MenuState& s) {
     if (nearPatchOk) targetNearZ = NEAR_PATCH_Z;
 
     static float s_targetNearZ = 0.25f;
+    PLAYER_STATE(s_targetNearZ)
 
     if (fabsf(targetNearZ - s_targetNearZ) > 0.025f ||
         targetNearZ == nearFloor || targetNearZ == 0.25f || nearPatchOk) {
@@ -2247,6 +2283,7 @@ void gameRender(MenuState& s) {
     }
 
     static float s_nearZ = 0.25f;
+    PLAYER_STATE(s_nearZ)
     if (gameFrozen()) {
 
     } else if (s_targetNearZ < s_nearZ) {
@@ -2285,12 +2322,12 @@ void gameRender(MenuState& s) {
     loadWorldView(ex, ey, ez, ctrX, ctrY, ctrZ, roll, 0.0f, 0.0f, 0.0f);
 
     worldSetFrustumCamera(ex, ey, ez, ifx, ify, ifz, iyaw, fov,
-                          (float)Renderer::SCREEN_WIDTH / (float)Renderer::SCREEN_HEIGHT, NEAR_Z, g_viewDist);
+                          g_renderer.ViewAspect(), NEAR_Z, g_viewDist);
 
     if (g_cloudMode && dimIsNatural()) {
         g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION);
         g_renderer.MatrixSetIdentity();
-        g_renderer.MatrixPerspective(fov, (float)Renderer::SCREEN_WIDTH / (float)Renderer::SCREEN_HEIGHT, NEAR_Z, CLOUD_FAR);
+        g_renderer.MatrixPerspective(fov, g_renderer.ViewAspect(), NEAR_Z, CLOUD_FAR);
         g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     }
 
@@ -2304,7 +2341,7 @@ void gameRender(MenuState& s) {
         g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION);
         g_renderer.MatrixPush();
         g_renderer.MatrixSetIdentity();
-        g_renderer.MatrixPerspective(fov, (float)Renderer::SCREEN_WIDTH / (float)Renderer::SCREEN_HEIGHT, 0.15f, 400.0f);
+        g_renderer.MatrixPerspective(fov, g_renderer.ViewAspect(), 0.15f, 400.0f);
         g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
         g_renderer.MatrixSetIdentity();
         g_renderer.StateSetFogEnable(true);
@@ -2426,6 +2463,19 @@ void gameRender(MenuState& s) {
     if ((g_photoPending && !g_photoIsIcon) ||
         (g_thirdPerson && !g_photoPending && !(g_level.player && g_level.player->isSleeping())))
         playerModelRender(a);
+    for (int me = g_level.currentPlayerIdx(), p = 0; p < g_level.playerCount; p++) {
+        LocalPlayer* o = g_level.players[p];
+        const AABB& b = o->bb;
+        if (p == me || !boxInFrustum(b.x0 - 1, b.y0 - 1, b.z0 - 1, b.x1 + 1, b.y1 + 1, b.z1 + 1) ||
+            !o->shouldRender(px0, py0, pz0)) continue;
+        g_level.setCurrentPlayer(p);
+        playerModelRender(a);
+        g_level.setCurrentPlayer(me);
+#if MAX_LOCAL_PLAYERS > 1
+        const char* playerShownName(int slot);
+        if (!g_photoPending && !o->hasInvisiblePrivilege() && !o->invisible) playerNameTagRender(o, playerShownName(p), p ? 0xFF33CC33u : 0xFF000000u, a);
+#endif
+    }
     profEnd(PROF_XEBODY);
 
     g_renderer.ListSync();

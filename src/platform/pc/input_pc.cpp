@@ -3,10 +3,18 @@
 #include "platform/menu_pointer.h"
 #include "platform/pc/pc_window.h"
 #include "render/render_manager.h"
+#include "world/level/level.h"
+#include <algorithm>
 #include <cmath>
 #include <SDL2/SDL.h>
 
 static SDL_GameController* s_pad = 0;
+static SDL_GameController* s_pad2 = 0;
+
+static bool s_keysLast = false, s_lent = false;
+extern Level g_level;
+
+static bool theirs() { return g_level.currentPlayerIdx() != 0; }
 static bool s_gameplay = false, s_taken = false;
 unsigned int menuFaceSwap(unsigned int buttons);
 static unsigned int s_escBit = 0;
@@ -21,10 +29,11 @@ bool s_ownCursor = false, s_ownCursorAsked = false;
 bool s_leftWas = false, s_rightWas = false;
 }
 
-void inputPcOwnCursor() { s_ownCursorAsked = true; }
-void inputPcModal() { s_drawnN[s_cur] = 0; }
+void inputPcOwnCursor() { if (!theirs()) s_ownCursorAsked = true; }
+void inputPcModal() { if (!theirs()) s_drawnN[s_cur] = 0; }
 
 int inputPcWheel() {
+    if (theirs()) return 0;
     s_wheelOwnAsked = true;
     const int n = s_ownWheel;
     s_ownWheel = 0;
@@ -32,6 +41,7 @@ int inputPcWheel() {
 }
 
 bool inputPcPointer(float* x, float* y) {
+    if (theirs()) { *x = *y = -100.0f; return false; }
     s_containerAsked = true;
     *x = s_mx; *y = s_my;
     return s_moved;
@@ -71,8 +81,15 @@ static void perFrame() {
     int wx, wy, ww, wh;
     const Uint32 m = SDL_GetMouseState(&wx, &wy);
     SDL_GetWindowSize(pcWindow(), &ww, &wh);
-    const float mx = ww > 0 ? wx * (float)Renderer::SCREEN_WIDTH / ww : 0;
-    const float my = wh > 0 ? wy * (float)Renderer::SCREEN_HEIGHT / wh : 0;
+    float mx = ww > 0 ? wx * (float)Renderer::SCREEN_WIDTH / ww : 0;
+    float my = wh > 0 ? wy * (float)Renderer::SCREEN_HEIGHT / wh : 0;
+    if (g_level.playerCount > 1 && ww > 0 && wh > 0) {
+        extern int g_splitVertical;
+        const float vw = g_splitVertical ? ww / 2.0f : ww, vh = g_splitVertical ? wh : wh / 2.0f;
+        const float k = std::min(vw / Renderer::SCREEN_WIDTH, vh / Renderer::SCREEN_HEIGHT);
+        mx = (wx - (vw - Renderer::SCREEN_WIDTH * k) / 2) / k;
+        my = (wy - (vh - Renderer::SCREEN_HEIGHT * k) / 2) / k;
+    }
     s_moved = mx != s_mx || my != s_my;
     s_mx = mx; s_my = my;
     const bool left = m & SDL_BUTTON(SDL_BUTTON_LEFT), right = m & SDL_BUTTON(SDL_BUTTON_RIGHT);
@@ -92,6 +109,28 @@ static void perFrame() {
 
 static unsigned char axis(Sint16 v) { return (unsigned char)((v + 32768) >> 8); }
 
+static void padRead(SDL_GameController* c, InputPad* pad) {
+    static const struct { SDL_GameControllerButton sdl; unsigned int bit; } kMap[] = {
+        { SDL_CONTROLLER_BUTTON_A, BTN_CROSS },     { SDL_CONTROLLER_BUTTON_B, BTN_CIRCLE },
+        { SDL_CONTROLLER_BUTTON_X, BTN_SQUARE },    { SDL_CONTROLLER_BUTTON_Y, BTN_TRIANGLE },
+        { SDL_CONTROLLER_BUTTON_START, BTN_START }, { SDL_CONTROLLER_BUTTON_BACK, BTN_SELECT },
+        { SDL_CONTROLLER_BUTTON_DPAD_UP, BTN_UP },  { SDL_CONTROLLER_BUTTON_DPAD_DOWN, BTN_DOWN },
+        { SDL_CONTROLLER_BUTTON_DPAD_LEFT, BTN_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, BTN_RIGHT },
+        { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, BTN_L1 }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, BTN_R1 },
+        { SDL_CONTROLLER_BUTTON_LEFTSTICK, BTN_L3 },    { SDL_CONTROLLER_BUTTON_RIGHTSTICK, BTN_R3 },
+    };
+    for (const auto& m : kMap) if (SDL_GameControllerGetButton(c, m.sdl)) pad->buttons |= m.bit;
+
+    if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) pad->buttons |= BTN_LTRIGGER;
+    if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) pad->buttons |= BTN_RTRIGGER;
+    pad->lx = axis(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX));
+    pad->ly = axis(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
+    pad->rx = axis(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX));
+    pad->ry = axis(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
+
+    if (!pad->rx && !pad->ry) pad->rx = 1;
+}
+
 void inputPeek(InputPad* pad) {
     if (g_renderer.FrameId() != s_frame) { s_frame = g_renderer.FrameId(); perFrame(); }
     if (!s_pad || !SDL_GameControllerGetAttached(s_pad)) {
@@ -101,27 +140,13 @@ void inputPeek(InputPad* pad) {
     }
     unsigned int b = 0;
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
-    if (s_pad) {
-        static const struct { SDL_GameControllerButton sdl; unsigned int bit; } kMap[] = {
-            { SDL_CONTROLLER_BUTTON_A, BTN_CROSS },     { SDL_CONTROLLER_BUTTON_B, BTN_CIRCLE },
-            { SDL_CONTROLLER_BUTTON_X, BTN_SQUARE },    { SDL_CONTROLLER_BUTTON_Y, BTN_TRIANGLE },
-            { SDL_CONTROLLER_BUTTON_START, BTN_START }, { SDL_CONTROLLER_BUTTON_BACK, BTN_SELECT },
-            { SDL_CONTROLLER_BUTTON_DPAD_UP, BTN_UP },  { SDL_CONTROLLER_BUTTON_DPAD_DOWN, BTN_DOWN },
-            { SDL_CONTROLLER_BUTTON_DPAD_LEFT, BTN_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, BTN_RIGHT },
-            { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, BTN_L1 }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, BTN_R1 },
-            { SDL_CONTROLLER_BUTTON_LEFTSTICK, BTN_L3 },    { SDL_CONTROLLER_BUTTON_RIGHTSTICK, BTN_R3 },
-        };
-        for (const auto& m : kMap) if (SDL_GameControllerGetButton(s_pad, m.sdl)) b |= m.bit;
-
-        if (SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) b |= BTN_LTRIGGER;
-        if (SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) b |= BTN_RTRIGGER;
-        pad->lx = axis(SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_LEFTX));
-        pad->ly = axis(SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_LEFTY));
-        pad->rx = axis(SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_RIGHTX));
-        pad->ry = axis(SDL_GameControllerGetAxis(s_pad, SDL_CONTROLLER_AXIS_RIGHTY));
-
-        if (!pad->rx && !pad->ry) pad->rx = 1;
-    }
+    pad->buttons = 0;
+    if (g_level.playerCount < 2) s_lent = false;
+    if (s_pad && !s_lent) padRead(s_pad, pad);
+    if ((pad->buttons & ~BTN_START) || abs(pad->lx - 128) > 40 || abs(pad->ly - 128) > 40 || abs(pad->rx - 128) > 40 || abs(pad->ry - 128) > 40) s_keysLast = false;
+    if (s_keysLast && !s_pad2 && s_gameplay) pad->buttons &= ~BTN_START;
+    const unsigned int padB = pad->buttons;
+    b = padB;
     const Uint8* k = SDL_GetKeyboardState(0);
     static const struct { SDL_Scancode sc; unsigned int bit; } kKeys[] = {
         { SDL_SCANCODE_UP, BTN_UP }, { SDL_SCANCODE_DOWN, BTN_DOWN },
@@ -160,6 +185,7 @@ void inputPeek(InputPad* pad) {
         b &= ~BTN_R3;
     }
     b |= s_synth;
+    if ((b & ~padB) || k[SDL_SCANCODE_W] || k[SDL_SCANCODE_A] || k[SDL_SCANCODE_S] || k[SDL_SCANCODE_D]) s_keysLast = true;
 
     extern int g_southpaw;
     const bool right = g_southpaw && s_gameplay;
@@ -173,6 +199,7 @@ void inputPeek(InputPad* pad) {
 }
 
 void inputPcTake(InputPcExtra* out) {
+    if (theirs()) { *out = InputPcExtra(); out->slotSet = -1; return; }
     s_taken = true;
     const Uint8* k = SDL_GetKeyboardState(0);
     static Uint8 was[SDL_NUM_SCANCODES];
@@ -191,6 +218,27 @@ void inputPcTake(InputPcExtra* out) {
 void inputRead(InputPad* pad) {
     SDL_PumpEvents();
     inputPeek(pad);
+}
+
+bool inputSecondPad() { return s_pad2 || (s_pad && (s_keysLast || s_lent)); }
+void inputPeekPlayer(int slot, InputPad* pad) {
+    if (!slot) { inputPeek(pad); return; }
+    if (!s_pad2 || !SDL_GameControllerGetAttached(s_pad2)) {
+        s_pad2 = 0;
+        for (int i = 0; i < SDL_NumJoysticks() && !s_pad2; i++) {
+            SDL_GameController* c = SDL_IsGameController(i) ? SDL_GameControllerOpen(i) : 0;
+            if (c && c != s_pad) s_pad2 = c;
+        }
+    }
+    pad->buttons = 0;
+    pad->lx = pad->ly = pad->rx = pad->ry = 128;
+    if (s_pad2) padRead(s_pad2, pad);
+    else if (s_pad && s_lent) padRead(s_pad, pad);
+    else if (s_pad && s_keysLast && s_gameplay && g_level.playerCount < 2) {
+        padRead(s_pad, pad);
+        pad->buttons &= BTN_START;
+        if (pad->buttons) s_lent = true;
+    }
 }
 
 bool inputStripSystem(InputPad*) { return false; }

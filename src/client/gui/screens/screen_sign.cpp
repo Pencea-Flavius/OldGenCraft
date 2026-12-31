@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
 #include <cmath>
@@ -27,8 +28,10 @@ static const float DONE_Y = CTR_Y0 + 192, DONE_H = 38;
 #endif
 
 SignTileEntity* g_signEditing = 0;
+PLAYER_STATE(g_signEditing)
 
 static int s_signX = 0, s_signY = 0, s_signZ = 0;
+PLAYER_STATE(s_signX) PLAYER_STATE(s_signY) PLAYER_STATE(s_signZ)
 
 void signEditRemember(int x, int y, int z) { s_signX = x; s_signY = y; s_signZ = z; }
 
@@ -49,7 +52,12 @@ static const float SIGN_SCALE = ((272.0f / 2.0f) / 32.0f) * 0.9f;
 #if defined(PLATFORM_3DS)
 static float boardY() { return 61; }
 #else
-static float boardY() { return floorf((keyboardTop() - 32.0f * SIGN_SCALE) / 2.0f); }
+static float boardY() {
+    int x, y;
+    g_renderer.UiSpare(&x, &y);
+
+    return floorf(((y < 0 ? 272 : keyboardTop()) - 32.0f * SIGN_SCALE) / 2.0f);
+}
 #endif
 #if defined(PLATFORM_ANDROID)
 void signTouchBoard(float* top, float* bottom) { *top = boardY(); *bottom = *top + 32.0f * SIGN_SCALE; }

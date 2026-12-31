@@ -27,8 +27,12 @@ int g_vcLast, g_vcMin, g_vcMax, g_listBadFinishRet;
 
 namespace {
 const int SW = Renderer::SCREEN_WIDTH, SH = Renderer::SCREEN_HEIGHT;
-const int FBW = 640, FBH = 480;
+const int FRAME_W = 640, FRAME_H = 480;
+
+int FBW = FRAME_W, FBH = FRAME_H, VIEW_X = 0, VIEW_Y = 0;
 float s_aspectK = (480.0f / 272.0f) / (4.0f / 3.0f);
+float s_tvK = s_aspectK;
+float s_viewAspect = 480.0f / 272.0f;
 int s_uiShift[2] = { 0, 0 };
 bool s_uiFill = false;
 float s_uiK = 1;
@@ -588,7 +592,7 @@ void applyMatrices(bool through, bool lit, bool chunk, bool fogOn) {
         float sx, sy, ox, oy;
         uiPlace(sx, sy, ox, oy);
 
-        const float r[16] = { sx, 0, 0, ox,  0, sy, 0, oy,  0, 0, -Z_MAX * 0.998f / 65535.0f, Z_MAX * 0.999f,  0, 0, 0, 1 };
+        const float r[16] = { sx, 0, 0, VIEW_X + ox,  0, sy, 0, VIEW_Y + oy,  0, 0, -Z_MAX * 0.998f / 65535.0f, Z_MAX * 0.999f,  0, 0, 0, 1 };
         constant(0, r, 4);
         clipDepth(0, 1);
         set(NV097_SET_FOG_ENABLE, 0);
@@ -604,7 +608,7 @@ void applyMatrices(bool through, bool lit, bool chunk, bool fogOn) {
     float v[16];
     memset(v, 0, sizeof v);
     v[0] = hw * kx; v[5] = -hh; v[10] = (zf - zn) * 0.5f * Z_MAX;
-    v[12] = cx; v[13] = cy; v[14] = (zf + zn) * 0.5f * Z_MAX; v[15] = 1;
+    v[12] = VIEW_X + cx; v[13] = VIEW_Y + cy; v[14] = (zf + zn) * 0.5f * Z_MAX; v[15] = 1;
     mul(s_screen, v, p);
     mul(s_screen, s_screen, top(Renderer::MATRIX_MODE_VIEW));
     clipDepth(zn - 0.0005f, zf + 0.0005f);
@@ -801,7 +805,7 @@ void draw(Renderer::ePrimitiveType prim, int count, const void* data, int vType)
     drawStream(prim, count, (const unsigned char*)data, L, lit, fullRect);
 }
 
-int s_clip[4] = { 0, 0, FBW, FBH };
+int s_clip[4] = { 0, 0, FRAME_W, FRAME_H };
 void applyClip() {
     for (int i = 0; i < 8; i++) {
         set(NV097_SET_WINDOW_CLIP_HORIZONTAL + i * 4, (s_clip[2] - 1) << 16 | s_clip[0]);
@@ -891,7 +895,10 @@ static int s_margin = 0;
 void renderGxSetMargins(bool on) { s_margin = on ? 24 : 0; }
 int renderGxMargins() { return s_margin; }
 
-void renderGxSetWidescreen(bool wide) { s_aspectK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f); }
+void renderGxSetWidescreen(bool wide) {
+    s_tvK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f);
+    if (FBW == FRAME_W && FBH == FRAME_H) s_aspectK = s_tvK;
+}
 bool renderGxTvIsWide() { return (XVideoGetEncoderSettings() & VIDEO_WIDESCREEN) != 0; }
 
 static float s_gammaExp = 1;
@@ -909,7 +916,7 @@ void renderGxSetGamma(float slider) { s_gammaExp = 1.0f / (slider * 1.5f + 0.5f)
 
 void Renderer::Initialise() {
 
-    if (!XVideoSetMode(FBW, FBH, 32, REFRESH_DEFAULT) && !XVideoSetMode(FBW, FBH, 32, 60) && !XVideoSetMode(FBW, FBH, 32, 50))
+    if (!XVideoSetMode(FRAME_W, FRAME_H, 32, REFRESH_DEFAULT) && !XVideoSetMode(FRAME_W, FRAME_H, 32, 60) && !XVideoSetMode(FRAME_W, FRAME_H, 32, 50))
         printf("render: no 640x480 mode for this cable (%lx)\n", (unsigned long)XVideoGetEncoderSettings());
     s_videoUp = true;
     XVideoSetFlickerFilter(s_flicker);
@@ -928,7 +935,7 @@ void Renderer::Initialise() {
     kick();
     pb_target_back_buffer();
     s_head = s_p = s_kicked = pb_begin();
-    printf("render: NV2A up, %dx%d, ring %s\n", FBW, FBH, s_ring ? "ok" : "MISSING");
+    printf("render: NV2A up, %dx%d, ring %s\n", FRAME_W, FRAME_H, s_ring ? "ok" : "MISSING");
 }
 void Renderer::Terminate() { waitIdle(); }
 bool Renderer::StartFrame(unsigned int clearAbgr) {
@@ -1004,11 +1011,11 @@ void Renderer::EndFrame() {
 void Renderer::FinishFrame() { waitIdle(); }
 void Renderer::ListSync() {}
 void Renderer::DeferFree(void* p) { if (p) s_freeLater.push_back(p); }
-int  Renderer::FrameSteps() { return 1; }
+int  Renderer::FrameSteps() { return g_fpsCap30 ? 2 : 1; }
 void Renderer::SetupPerspective(float fovDeg, float zNear, float zFar) {
     MatrixMode(MATRIX_MODE_PROJECTION);
     MatrixSetIdentity();
-    MatrixPerspective(fovDeg, (float)SW / (float)SH, zNear, zFar);
+    MatrixPerspective(fovDeg, s_viewAspect, zNear, zFar);
     MatrixMode(MATRIX_MODE_VIEW);
     MatrixSetIdentity();
     MatrixMode(MATRIX_MODE_MODEL);
@@ -1035,11 +1042,11 @@ void Renderer::WaitDrawBufferHidden() {}
 
 bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     if (shrink < 1) shrink = 1;
-    if (outW <= 0) outW = shrink == 1 ? FBW : SW / shrink;
-    if (outH <= 0) outH = shrink == 1 ? FBH : SH / shrink;
-    shrink = FBH / outH < FBW / outW ? FBH / outH : FBW / outW;
+    if (outW <= 0) outW = shrink == 1 ? FRAME_W : SW / shrink;
+    if (outH <= 0) outH = shrink == 1 ? FRAME_H : SH / shrink;
+    shrink = FRAME_H / outH < FRAME_W / outW ? FRAME_H / outH : FRAME_W / outW;
     if (shrink < 1) return false;
-    const int x0 = (FBW - outW * shrink) / 2, y0 = (FBH - outH * shrink) / 2;
+    const int x0 = (FRAME_W - outW * shrink) / 2, y0 = (FRAME_H - outH * shrink) / 2;
     waitIdle();
     const unsigned int* fb = (const unsigned int*)pb_back_buffer();
     const int pitch = (int)pb_back_buffer_pitch() / 4;
@@ -1176,11 +1183,12 @@ void Renderer::StateSetScissor(int x, int y, int w, int h) {
         if (c[3] > FBH) c[3] = FBH;
         if (c[2] <= c[0] || c[3] <= c[1]) { c[0] = c[1] = 0; c[2] = c[3] = 1; }
     }
-    memcpy(s_clip, c, sizeof c);
+    for (int i = 0; i < 4; i++) s_clip[i] = c[i] + (i & 1 ? VIEW_Y : VIEW_X);
     room();
     applyClip();
 }
 void Renderer::StateSetClearDepth(unsigned int depth) { s_clearDepth = depth; }
+void Renderer::StateSetClearColour(unsigned int abgr) { s_clearColour = abgr; }
 void Renderer::Clear(int flags) {
     unsigned int what = 0;
     if (flags & CLEAR_COLOUR) what |= NV097_CLEAR_SURFACE_COLOR;
@@ -1240,3 +1248,19 @@ void Renderer::UiSpare(int* x, int* y) { *x = (int)((FBW / s_uiK - SW) / 2) - (i
 void Renderer::UiScale(float k) { s_uiK = k; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }
+#if MAX_LOCAL_PLAYERS > 1
+void Renderer::ViewSet(int slot, int count, bool side) {
+    const bool split = count > 1;
+    const float tv = (480.0f / 272.0f) / s_tvK;
+    FBW = split && side ? FRAME_W / 2 : FRAME_W;
+    FBH = split && !side ? FRAME_H / 2 : FRAME_H;
+    VIEW_X = side ? FBW * slot : 0;
+    VIEW_Y = side ? 0 : FBH * slot;
+    s_aspectK = split ? 1.0f : s_tvK;
+    s_viewAspect = !split ? 480.0f / 272.0f : side ? tv / 2 : tv * 2;
+    s_uiShift[0] = s_uiShift[1] = 0;
+    s_lastValid = false;
+    StateSetScissor(0, 0, SW, SH);
+}
+float Renderer::ViewAspect() { return s_viewAspect; }
+#endif

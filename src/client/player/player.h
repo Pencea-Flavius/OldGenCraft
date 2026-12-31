@@ -5,6 +5,13 @@
 #include "client/gui/screens/menu.h"
 #include "platform/input.h"
 
+#if MAX_LOCAL_PLAYERS > 1
+bool playerCanJoin();
+void playerJoinCancel();
+void playerJoin();
+void playerLeave();
+extern bool g_leaveRequested;
+#endif
 void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& pad);
 
 void playerSpawnAt(float eyeY);
@@ -34,10 +41,15 @@ extern bool g_quitAfterSave;
 enum { DIM_NO_HOP = 2 };
 extern int  g_dimHopTarget;
 extern int  g_dimHopFrom;
+extern int  g_dimHopTo;
 extern bool g_dimHopEntry;
+extern bool g_dimHopExact;
 extern bool g_dimHopRespawn;
 void playerRequestDimensionChange(int target);
 void dimensionHopTeardown();
+void dimensionHopArrive();
+class LocalPlayer;
+LocalPlayer* dimHopper();
 
 void playerRespawn();
 

@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include <cmath>
 #include <cstdio>
 
@@ -73,9 +74,13 @@ LARGE_GRIDS(kGridsLarge,
 #endif
 
 static BeaconTileEntity* s_beacon = nullptr;
+PLAYER_STATE(s_beacon)
 static int s_x, s_y, s_z;
+PLAYER_STATE(s_x) PLAYER_STATE(s_y) PLAYER_STATE(s_z)
 static ItemInstance s_pay;
+PLAYER_STATE(s_pay)
 static int s_primary, s_secondary;
+PLAYER_STATE(s_primary) PLAYER_STATE(s_secondary)
 static Texture s_art;
 static signed char s_artState = 0;
 
@@ -258,6 +263,7 @@ struct LceBeaconScreen : LceContainerScreen {
 };
 
 static LceBeaconScreen s_screen;
+PLAYER_STATE(s_screen)
 void guiOpenBeacon(BeaconTileEntity* te) {
     if (!te) return;
     s_beacon = te;

@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include <cmath>
 #include <cstring>
@@ -69,10 +70,14 @@ enum { ANVIL_SCENE_RESULT_SLOT_UP_OFFSET = 5, ANVIL_SCENE_RESULT_SLOT_DOWN_OFFSE
        ANVIL_SCENE_ITEM2_SLOT_UP_OFFSET = 4, ANVIL_SCENE_ITEM2_SLOT_DOWN_OFFSET = 4 };
 
 static RepairMenu s_menu;
+PLAYER_STATE(s_menu)
 static ItemInstance s_input, s_addition;
+PLAYER_STATE(s_input) PLAYER_STATE(s_addition)
 static unsigned short s_itemName[ItemInstance::MAX_NAME + 1];
+PLAYER_STATE(s_itemName)
 
 static unsigned short s_editText[ItemInstance::MAX_NAME + 1];
+PLAYER_STATE(s_editText)
 
 static bool creative() { return g_gameMode && g_gameMode->isCreative(); }
 
@@ -346,6 +351,7 @@ struct LceAnvilScreen : LceContainerScreen {
 };
 
 static LceAnvilScreen s_screen;
+PLAYER_STATE(s_screen)
 
 void guiOpenRepairing(int x, int y, int z) {
     s_menu = RepairMenu();

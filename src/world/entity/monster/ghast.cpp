@@ -78,7 +78,7 @@ void Ghast::updateAi() {
         }
     }
 
-    if (target && (target != level->player || !target->isAlive())) target = 0;
+    if (target && (!level->isLocalPlayer(target) || !target->isAlive())) target = 0;
     if (!target || retargetTime-- <= 0) {
         target = level->getNearestAttackablePlayer(this, 100);
         if (target) retargetTime = 20;

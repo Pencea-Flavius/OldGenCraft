@@ -94,8 +94,8 @@ void Pig::thunderHit() {
 }
 
 bool Pig::canBeControlledByRider() const {
-    LocalPlayer* p = level->player;
-    if (!p || rider != (Entity*)p) return false;
+    if (!rider || !level->isLocalPlayer(rider)) return false;
+    LocalPlayer* p = (LocalPlayer*)rider;
     ItemInstance* item = p->inventory->getSelected();
     return item && !item->isNull() && item->id == ITEM_CARROT_ON_A_STICK;
 }

@@ -92,22 +92,25 @@ void Arrow::tick() {
 
     if (inGround) {
 
-        const bool creative = g_level.player->inventory->isCreative();
+        for (int pi = 0; pi < level->playerCount; pi++) {
+        LocalPlayer* p = level->players[pi];
+        const bool creative = p->inventory->isCreative();
         if (shakeTime <= 0 && (pickup == PICKUP_ALLOWED || (pickup == PICKUP_CREATIVE_ONLY && creative))) {
-            float feet = g_level.player->y - PLAYER_EYE;
+            float feet = p->y - PLAYER_EYE;
             float r    = PLAYER_W * 0.5f + 1.0f;
-            if (x >= g_level.player->x - r && x <= g_level.player->x + r &&
-                z >= g_level.player->z - r && z <= g_level.player->z + r &&
+            if (x >= p->x - r && x <= p->x + r &&
+                z >= p->z - r && z <= p->z + r &&
                 y >= feet     && y <= feet + PLAYER_H) {
                 if (pickup == PICKUP_ALLOWED) {
                     ItemInstance stack(ITEM_ARROW, 1, 0);
-                    if (!g_level.player->inventory->add(stack)) return;
+                    if (!p->inventory->add(stack)) continue;
                 }
                 level->playSound(this, "random.pop", 0.2f,
                                  (((rand() / (float)RAND_MAX) - (rand() / (float)RAND_MAX)) * 0.7f + 1.0f) * 2.0f);
                 remove();
                 return;
             }
+        }
         }
 
         if (worldBlock(level->w, xTile, yTile, zTile) != lastTile ||
@@ -154,9 +157,9 @@ void Arrow::tick() {
                 (!hitEntity || t < nearest)) { hitEntity = e; nearest = t; }
         }
 
-        if (level->player && level->player->isAlive() &&
-            !(level->player->entityId == ownerId && flightTime < 5)) {
-            LocalPlayer* p = level->player;
+        for (int pi = 0; pi < level->playerCount; pi++) {
+            LocalPlayer* p = level->players[pi];
+            if (!p->isAlive() || (p->entityId == ownerId && flightTime < 5)) continue;
             float pf = p->y - PLAYER_EYE;
             AABB pbb(p->x - PLAYER_W * 0.5f, pf, p->z - PLAYER_W * 0.5f,
                      p->x + PLAYER_W * 0.5f, pf + PLAYER_H, p->z + PLAYER_W * 0.5f);

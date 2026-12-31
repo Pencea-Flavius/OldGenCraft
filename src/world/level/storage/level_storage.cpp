@@ -31,6 +31,10 @@
 #include "world/inventory/inventory.h"
 #include "world/item/item_instance.h"
 #include "client/player/player_state.h"
+#if MAX_LOCAL_PLAYERS > 1
+extern int g_dimOf[MAX_LOCAL_PLAYERS];
+#endif
+LocalPlayer* dimHopper();
 extern bool g_dimHopRespawn;
 
 #include "nbt/nbt_io.h"
@@ -194,20 +198,19 @@ static bool writeDatFile(const char* absDir, const char* name,
     return fsRename(tmp.c_str(), dat.c_str()) == 0;
 }
 
-static CompoundTag* buildPlayerTag(World* w) {
-    (void)w;
+static CompoundTag* buildPlayerTag(LocalPlayer* lp) {
     CompoundTag* p = new CompoundTag();
 
-    float px = g_level.player->x, py = g_level.player->bb.y0 + PLAYER_EYE, pz = g_level.player->z;
+    float px = lp->x, py = lp->bb.y0 + PLAYER_EYE, pz = lp->z;
     if (!(px == px) || !(py == py) || !(pz == pz) || py < 0.0f) {
-        int fx, fz, feetY; worldFindSpawn(w, &fx, &fz, &feetY);
+        int fx, fz, feetY; extern World g_world; worldFindSpawn(&g_world, &fx, &fz, &feetY);
         px = fx + 0.5f; py = feetY + PLAYER_EYE; pz = fz + 0.5f;
     }
 
-    int dim = g_dimension;
+    int dim = dimAtX((int)lp->x);
+    px -= dimShiftX(dim);
 
-    if (g_dimHopRespawn) {
-        LocalPlayer* lp = g_level.player;
+    if (g_dimHopRespawn && lp == dimHopper()) {
         bool bed = lp->hasRespawnPosition();
         px = (bed ? lp->respawnX : g_level.spawnX) + 0.5f;
         py = (bed ? lp->respawnY : g_level.spawnY) + 1.0f + PLAYER_EYE;
@@ -216,31 +219,31 @@ static CompoundTag* buildPlayerTag(World* w) {
     }
     p->put("Pos",      floatList(px, py, pz));
     p->put("Motion",   floatList(0.0f, 0.0f, 0.0f));
-    p->put("Rotation", floatList(g_level.player->yRot, g_level.player->xRot));
+    p->put("Rotation", floatList(lp->yRot, lp->xRot));
     p->putInt("Dimension", dim);
-    p->putShort("Health", (short)g_level.player->health);
-    g_level.player->foodData.addAdditonalSaveData(p);
-    p->putFloat("XpP",     g_level.player->experienceProgress);
-    p->putInt("XpLevel",   g_level.player->experienceLevel);
-    p->putInt("XpTotal",   g_level.player->totalExperience);
-    p->putInt("GamePrivileges", (int)g_level.player->m_uiGamePrivileges);
+    p->putShort("Health", (short)lp->health);
+    lp->foodData.addAdditonalSaveData(p);
+    p->putFloat("XpP",     lp->experienceProgress);
+    p->putInt("XpLevel",   lp->experienceLevel);
+    p->putInt("XpTotal",   lp->totalExperience);
+    p->putInt("GamePrivileges", (int)lp->m_uiGamePrivileges);
 
-    p->putBoolean("Sleeping", g_level.player->sleeping);
-    p->putShort("SleepTimer", g_level.player->sleepCounter);
-    p->putInt("BedPositionX", g_level.player->bedX);
-    p->putInt("BedPositionY", g_level.player->bedY);
-    p->putInt("BedPositionZ", g_level.player->bedZ);
+    p->putBoolean("Sleeping", lp->sleeping);
+    p->putShort("SleepTimer", lp->sleepCounter);
+    p->putInt("BedPositionX", lp->bedX);
+    p->putInt("BedPositionY", lp->bedY);
+    p->putInt("BedPositionZ", lp->bedZ);
 
-    p->putInt("SpawnX", g_level.player->respawnX);
-    p->putInt("SpawnY", g_level.player->respawnY);
-    p->putInt("SpawnZ", g_level.player->respawnZ);
+    p->putInt("SpawnX", lp->respawnX);
+    p->putInt("SpawnY", lp->respawnY);
+    p->putInt("SpawnZ", lp->respawnZ);
 
     ListTag* inv = new ListTag();
     {
 
         const int LINKS = 9;
         for (int i = 0; i < LINKS; i++) {
-            int link = (i < Inventory::HOTBAR) ? g_level.player->inventory->linkedSlots[i].inventorySlot : -1;
+            int link = (i < Inventory::HOTBAR) ? lp->inventory->linkedSlots[i].inventorySlot : -1;
             CompoundTag* slot = new CompoundTag();
             slot->putByte("Slot", (char)i);
             slot->putShort("id", 255);
@@ -249,7 +252,7 @@ static CompoundTag* buildPlayerTag(World* w) {
             inv->add(slot);
         }
         for (int s = 0; s < Inventory::SURVIVAL_SLOTS; s++) {
-            ItemInstance* it = g_level.player->inventory->gridItem(s);
+            ItemInstance* it = lp->inventory->gridItem(s);
             if (!it || it->isNull()) continue;
             CompoundTag* slot = new CompoundTag();
             slot->putByte("Slot", (char)(s + LINKS));
@@ -262,7 +265,7 @@ static CompoundTag* buildPlayerTag(World* w) {
     {
         ListTag* ar = new ListTag();
         for (int i = 0; i < Player::NUM_ARMOR; i++) {
-            ItemInstance& it = g_level.player->armor[i];
+            ItemInstance& it = lp->armor[i];
             CompoundTag* slot = new CompoundTag();
             it.save(slot);
             ar->add(slot);
@@ -270,8 +273,8 @@ static CompoundTag* buildPlayerTag(World* w) {
         p->put("Armor", ar);
     }
 
-    p->put("EnderItems", g_level.player->getEnderChestInventory()->createTag());
-    p->putBoolean("seenCredits", g_level.player->seenCredits);
+    p->put("EnderItems", lp->getEnderChestInventory()->createTag());
+    p->putBoolean("seenCredits", lp->seenCredits);
     return p;
 }
 
@@ -307,7 +310,7 @@ static bool saveLevelDat(World* w, const char* absDir, long long seed, int gameT
 
     root.putInt("HellScale", HELL_SCALE);
     root.putInt("Platform", 2);
-    CompoundTag* player = buildPlayerTag(w);
+    CompoundTag* player = buildPlayerTag(g_level.players[0]);
 
     if (newPlayer) player->putBoolean("NewPlayer", true);
     root.putCompound("Player", player);
@@ -342,6 +345,83 @@ static void clearLoadedHotbar() {
     s_movedFromNether = false;
 }
 
+static void readPlayerTag(CompoundTag* p, LocalPlayer* lp) {
+    g_loadedPlayerData = !p->getBoolean("NewPlayer");
+    ListTag* pos = p->getList("Pos");
+    ListTag* rot = p->getList("Rotation");
+    if (pos->size() >= 3) {
+        float px = pos->getFloat(0), py = pos->getFloat(1), pz = pos->getFloat(2);
+
+        if (px == px && py == py && pz == pz && py >= 0.0f) {
+            lp->x = px; lp->y = py; lp->z = pz;
+            g_loadedPlayerPos = true;
+        }
+    }
+    if (rot->size() >= 2) { lp->yRot = rot->getFloat(0); lp->xRot = rot->getFloat(1); }
+    {
+        const int d = p->getInt("Dimension");
+        s_loadedDimension = (d == DIM_NETHER || d == DIM_END) ? d : DIM_OVERWORLD;
+    }
+    if (p->contains("Health")) lp->health = p->getShort("Health");
+
+    lp->experienceProgress = p->getFloat("XpP");
+    lp->experienceLevel    = p->getInt("XpLevel");
+    lp->totalExperience    = p->getInt("XpTotal");
+    lp->m_uiGamePrivileges = (unsigned int)p->getInt("GamePrivileges");
+
+    lp->foodData = FoodData();
+    lp->foodData.readAdditionalSaveData(p);
+
+    if (p->getBoolean("Sleeping")) {
+        lp->sleeping = true;
+        lp->sleepCounter = p->getShort("SleepTimer");
+        lp->bedX = p->getInt("BedPositionX");
+        lp->bedY = p->getInt("BedPositionY");
+        lp->bedZ = p->getInt("BedPositionZ");
+    }
+
+    if (p->contains("SpawnY"))
+        lp->setRespawnPosition(p->getInt("SpawnX"),
+                                           p->getInt("SpawnY"),
+                                           p->getInt("SpawnZ"));
+
+    lp->getEnderChestInventory()->setItemsByTag(p->getList("EnderItems"));
+    lp->seenCredits = p->getBoolean("seenCredits");
+    ListTag* inv = p->getList("Inventory");
+
+    const int LINKS = 9;
+    for (int i = 0; i < inv->size(); i++) {
+        Tag* st = inv->get(i);
+        if (!st || st->getId() != Tag::TAG_Compound) continue;
+        CompoundTag* slot = (CompoundTag*)st;
+        int si = (unsigned char)slot->getByte("Slot");
+        short id  = slot->getShort("id");
+        int   cnt = (unsigned char)slot->getByte("Count");
+        if (si < LINKS) {
+            if (id == 255 && cnt == 255 && si < Inventory::HOTBAR) {
+                int link = (short)slot->getShort("Damage");
+                g_loadedLinks[si] = (link < 0) ? -1 : link - LINKS;
+            }
+            continue;
+        }
+        si -= LINKS;
+        if (si < 0 || si >= Inventory::SURVIVAL_SLOTS) continue;
+        g_loadedStorage[si].item = ItemInstance::fromTag(slot);
+        g_loadedStorage[si].used = true;
+    }
+
+    if (p->contains("Armor")) {
+        ListTag* ar = p->getList("Armor");
+        int na = ar->size(); if (na > Player::NUM_ARMOR) na = Player::NUM_ARMOR;
+        for (int i = 0; i < na; i++) {
+            Tag* st = ar->get(i);
+            if (!st || st->getId() != Tag::TAG_Compound) continue;
+            CompoundTag* slot = (CompoundTag*)st;
+            lp->armor[i] = ItemInstance::fromTag(slot);
+        }
+    }
+}
+
 static void loadLevelDat(World* w, const char* absDir, long long* outSeed, int* outGameType) {
     CompoundTag* tag = readDatFile(absDir, "level.dat", 8);
     if (tag) {
@@ -368,83 +448,7 @@ static void loadLevelDat(World* w, const char* absDir, long long* outSeed, int* 
         g_level.hasStrongholdEndPortal = tag->getBoolean("hasStrongholdEndPortal");
         g_level.xStrongholdEndPortal = g_level.hasStrongholdEndPortal ? tag->getInt("StrongholdEndPortalX") : 0;
         g_level.zStrongholdEndPortal = g_level.hasStrongholdEndPortal ? tag->getInt("StrongholdEndPortalZ") : 0;
-        CompoundTag* p = tag->getCompound("Player");
-        if (p) {
-            g_loadedPlayerData = !p->getBoolean("NewPlayer");
-            ListTag* pos = p->getList("Pos");
-            ListTag* rot = p->getList("Rotation");
-            if (pos->size() >= 3) {
-                float px = pos->getFloat(0), py = pos->getFloat(1), pz = pos->getFloat(2);
-
-                if (px == px && py == py && pz == pz && py >= 0.0f) {
-                    g_level.player->x = px; g_level.player->y = py; g_level.player->z = pz;
-                    g_loadedPlayerPos = true;
-                }
-            }
-            if (rot->size() >= 2) { g_level.player->yRot = rot->getFloat(0); g_level.player->xRot = rot->getFloat(1); }
-            {
-                const int d = p->getInt("Dimension");
-                s_loadedDimension = (d == DIM_NETHER || d == DIM_END) ? d : DIM_OVERWORLD;
-            }
-            if (p->contains("Health")) g_level.player->health = p->getShort("Health");
-
-            g_level.player->experienceProgress = p->getFloat("XpP");
-            g_level.player->experienceLevel    = p->getInt("XpLevel");
-            g_level.player->totalExperience    = p->getInt("XpTotal");
-            g_level.player->m_uiGamePrivileges = (unsigned int)p->getInt("GamePrivileges");
-
-            g_level.player->foodData = FoodData();
-            g_level.player->foodData.readAdditionalSaveData(p);
-
-            if (p->getBoolean("Sleeping")) {
-                g_level.player->sleeping = true;
-                g_level.player->sleepCounter = p->getShort("SleepTimer");
-                g_level.player->bedX = p->getInt("BedPositionX");
-                g_level.player->bedY = p->getInt("BedPositionY");
-                g_level.player->bedZ = p->getInt("BedPositionZ");
-            }
-
-            if (p->contains("SpawnY"))
-                g_level.player->setRespawnPosition(p->getInt("SpawnX"),
-                                                   p->getInt("SpawnY"),
-                                                   p->getInt("SpawnZ"));
-
-            g_level.player->getEnderChestInventory()->setItemsByTag(p->getList("EnderItems"));
-            g_level.player->seenCredits = p->getBoolean("seenCredits");
-            ListTag* inv = p->getList("Inventory");
-
-            const int LINKS = 9;
-            for (int i = 0; i < inv->size(); i++) {
-                Tag* st = inv->get(i);
-                if (!st || st->getId() != Tag::TAG_Compound) continue;
-                CompoundTag* slot = (CompoundTag*)st;
-                int si = (unsigned char)slot->getByte("Slot");
-                short id  = slot->getShort("id");
-                int   cnt = (unsigned char)slot->getByte("Count");
-                if (si < LINKS) {
-                    if (id == 255 && cnt == 255 && si < Inventory::HOTBAR) {
-                        int link = (short)slot->getShort("Damage");
-                        g_loadedLinks[si] = (link < 0) ? -1 : link - LINKS;
-                    }
-                    continue;
-                }
-                si -= LINKS;
-                if (si < 0 || si >= Inventory::SURVIVAL_SLOTS) continue;
-                g_loadedStorage[si].item = ItemInstance::fromTag(slot);
-                g_loadedStorage[si].used = true;
-            }
-
-            if (p->contains("Armor")) {
-                ListTag* ar = p->getList("Armor");
-                int na = ar->size(); if (na > Player::NUM_ARMOR) na = Player::NUM_ARMOR;
-                for (int i = 0; i < na; i++) {
-                    Tag* st = ar->get(i);
-                    if (!st || st->getId() != Tag::TAG_Compound) continue;
-                    CompoundTag* slot = (CompoundTag*)st;
-                    g_level.player->armor[i] = ItemInstance::fromTag(slot);
-                }
-            }
-        }
+        if (CompoundTag* p = tag->getCompound("Player")) readPlayerTag(p, g_level.player);
         tag->deleteChildren();
         delete tag;
     }
@@ -583,14 +587,14 @@ static void loadCensus(const char* dimDir) {
 
 static const char* kGlobalsFile = "globals.dat";
 
-static void saveGlobals(const char* dir) {
+static void saveGlobals(const char* dir, int dim) {
     CompoundTag root;
     ListTag* list = new ListTag();
     for (size_t i = 0; i < g_level.entities.size(); i++) {
         Entity* e = g_level.entities[i];
-        if (e->removed || !e->isLevelGlobal()) continue;
+        if (e->removed || !e->isLevelGlobal() || dimAtX((int)e->x) != dim) continue;
         CompoundTag* t = new CompoundTag();
-        if (e->save(t)) list->add(t);
+        if (e->save(t)) { entityTagShift(t, -dimShiftX(dim)); list->add(t); }
         else { t->deleteChildren(); delete t; }
     }
     root.put("Entities", list);
@@ -604,7 +608,9 @@ static void saveGlobals(const char* dir) {
     writeDatFile(dir, kGlobalsFile, head, 8, mw);
 }
 
-static void loadGlobals(const char* dimDir) {
+static void loadGlobals(const char* absDir, int dim) {
+    char dimDir[340];
+    dimensionChunkDir(dimDir, sizeof(dimDir), absDir, dim);
     CompoundTag* tag = readDatFile(chunkScratchDir(dimDir).c_str(), kGlobalsFile, 8);
     if (!tag) tag = readDatFile(dimDir, kGlobalsFile, 8);
     if (!tag) return;
@@ -612,11 +618,26 @@ static void loadGlobals(const char* dimDir) {
     for (int i = 0; list && i < list->size(); i++) {
         Tag* t = list->get(i);
         if (!t || t->getId() != Tag::TAG_Compound || !Entity::hasFreeSlot()) continue;
+        entityTagShift((CompoundTag*)t, dimShiftX(dim));
         Entity* e = EntityFactory::loadEntity((CompoundTag*)t, &g_level);
         if (e) g_level.addEntity(e);
     }
     tag->deleteChildren();
     delete tag;
+}
+
+static void saveTables(const char* absDir, bool scratch) {
+    for (int dim : DIM_ALL) {
+        if (!dimIsLive(dim)) continue;
+        char dimDir[340];
+        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, dim);
+        const std::string dir = scratch ? chunkScratchDir(dimDir) : std::string(dimDir);
+        if (!g_dimSplit || dim == DIM_OVERWORLD) {
+            saveGenWrites(dir.c_str());
+            saveCensus(dir.c_str());
+        }
+        saveGlobals(dir.c_str(), dim);
+    }
 }
 
 static void forEachDimDir(const char* absDir, void (*fn)(const char*)) {
@@ -663,6 +684,41 @@ void discardUnsaved(const char* absDir) {
     forEachDimDir(absDir, discardDim);
 }
 
+#if MAX_LOCAL_PLAYERS > 1
+
+static CompoundTag* s_guest = 0;
+static void guestSet(CompoundTag* tag) {
+    if (s_guest) { s_guest->deleteChildren(); delete s_guest; }
+    s_guest = tag;
+}
+void guestForget() { guestSet(0); }
+void guestKeep(LocalPlayer* p) { guestSet(buildPlayerTag(p)); }
+static int s_guestDim = DIM_OVERWORLD;
+GuestLoad guestLoad(LocalPlayer* p) {
+    CompoundTag* tag = s_guest;
+    const bool kept = tag != 0;
+    if (!kept) tag = readDataFile(getActiveDir(), "player2");
+    if (!tag) return GUEST_NEW;
+    clearLoadedHotbar();
+    readPlayerTag(tag, p);
+    const bool here = g_loadedPlayerPos && dimIsLive(s_loadedDimension);
+    s_guestDim = g_loadedPlayerPos ? s_loadedDimension : g_dimension;
+    if (here) p->x += dimShiftX(s_loadedDimension);
+    applyLoadedHotbar();
+    clearLoadedHotbar();
+    if (kept) guestSet(0);
+    else { tag->deleteChildren(); delete tag; }
+    return here ? GUEST_HERE : GUEST_ELSEWHERE;
+}
+int guestDimension() { return s_guestDim; }
+static void guestSave(const char* absDir) {
+    if (g_level.playerCount > 1) guestKeep(g_level.players[1]);
+    if (s_guest) writeDataFile(absDir, "player2", s_guest);
+}
+#else
+static void guestSave(const char*) {}
+#endif
+
 bool save(World* w, const char* absDir, long long seed, int gameType, const char* levelName,
           bool fullSave, bool commit) {
     ProfScope prof(PROF_LSAVE);
@@ -679,29 +735,21 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
     }
     {
         char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimension);
+        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimSplit ? DIM_OVERWORLD : g_dimension);
         chunkStorageInit(dimDir);
     }
 
     if (!commit) {
         saveChunks(w, !fullSave);
-        char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimension);
-        saveGenWrites(chunkScratchDir(dimDir).c_str());
-        saveCensus(chunkScratchDir(dimDir).c_str());
-        saveGlobals(chunkScratchDir(dimDir).c_str());
+        saveTables(absDir, true);
         return true;
     }
 #if defined(PLATFORM_PC)
     {
-        char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimension);
-        const std::string scratch = chunkScratchDir(dimDir), top = chunkScratchDir(absDir);
+        const std::string top = chunkScratchDir(absDir);
         s_journal = true;
         saveChunks(w, !fullSave);
-        saveGenWrites(scratch.c_str());
-        saveCensus(scratch.c_str());
-        saveGlobals(scratch.c_str());
+        saveTables(absDir, true);
         mkdir(top.c_str(), 0777);
         bool ok = saveLevelDat(w, top.c_str(), seed, gameType, levelName, fullSave);
         s_journal = false;
@@ -712,6 +760,7 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
         ok = ok && s_commitOk && fsWriteSmall(join(absDir, kJournal).c_str(), "1", 1) && journalCommit(absDir);
         mkdir(join(absDir, "data").c_str(), 0777);
         g_level.savedDataStorage.save(absDir);
+    guestSave(absDir);
         s_saveIncomplete = !ok;
         return ok;
     }
@@ -722,13 +771,7 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
     chunkStorageWriteToSave(true);
     saveChunks(w, !fullSave);
     chunkStorageWriteToSave(false);
-    {
-        char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimension);
-        saveGenWrites(dimDir);
-        saveCensus(dimDir);
-        saveGlobals(dimDir);
-    }
+    saveTables(absDir, false);
 #if defined(PLATFORM_GC)
     if (g_iconPng) {
         if (FILE* f = fopen(join(absDir, "icon.png").c_str(), "wb")) { fwrite(g_iconPng, 1, g_iconPngSize, f); fclose(f); }
@@ -738,6 +781,7 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
     bool ok = saveLevelDat(w, absDir, seed, gameType, levelName, fullSave);
 
     g_level.savedDataStorage.save(absDir);
+    guestSave(absDir);
 #if defined(PLATFORM_GC)
 
     if (!g_quitAfterSave) cardFlushSoon();
@@ -819,7 +863,7 @@ static void openDimensionStore(World* w, const char* absDir) {
         pregenerateDimension(w);
         g_saveShowProgress = show;
 
-        saveGlobals(dimDir);
+        saveGlobals(dimDir, g_dimension);
 
         for (size_t i = 0; i < g_level.entities.size(); i++)
             if (g_level.entities[i]->isLevelGlobal()) g_level.entities[i]->remove();
@@ -867,11 +911,7 @@ bool load(World* w, const char* absDir, long long* outSeed, int* outGameType) {
 
     loadChunks(w, Mth::floor(g_level.player->x) >> 4, Mth::floor(g_level.player->z) >> 4);
     g_terrainProgress = 60;
-    {
-        char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimension);
-        loadGlobals(dimDir);
-    }
+    loadGlobals(absDir, g_dimension);
 
     lightCompactAll(w);
     g_terrainProgress = 100;
@@ -888,6 +928,23 @@ bool loadDimension(World* w, const char* absDir) {
     const int rainTime = w->rainTime, thunderTime = w->thunderTime;
     const bool raining = w->raining, thundering = w->thundering;
     const float oRain = w->oRainLevel, rain = w->rainLevel, oThunder = w->oThunderLevel, thunder = w->thunderLevel;
+#if MAX_LOCAL_PLAYERS > 1
+    const bool two = g_level.playerCount > 1, split = two && g_dimOf[0] != g_dimOf[1];
+
+    for (int p = 0; split && p < 2; p++) {
+        char dimDir[340];
+        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimOf[p]);
+        if (g_dimOf[p] == DIM_OVERWORLD || fileExists(join(dimDir, kPregenMarker))) continue;
+        if (!worldAllocArrays(w)) return false;
+        g_level.removeAllEntities();
+        g_level.removeAllTileEntities();
+        dimensionApply(g_dimOf[p]);
+        activeLevelSource().genInit(s_activeSeed);
+        openDimensionStore(w, absDir);
+        chunkStorageShutdown();
+        worldFree(w);
+    }
+#endif
     if (!worldAllocArrays(w)) return false;
     w->time = time; w->dayTime = dayTime;
     w->rainTime = rainTime; w->thunderTime = thunderTime;
@@ -896,15 +953,42 @@ bool loadDimension(World* w, const char* absDir) {
     g_level.removeAllEntities();
     g_level.removeAllTileEntities();
 
-    activeLevelSource().genInit(s_activeSeed);
-    openDimensionStore(w, absDir);
-    loadChunks(w, Mth::floor(g_level.player->x) >> 4, Mth::floor(g_level.player->z) >> 4);
-    g_terrainProgress = 60;
+#if MAX_LOCAL_PLAYERS > 1
+    if (split) {
+        g_dimSplit = true;
+        g_dimLive = 0;
+
+        for (int dim : DIM_ALL) {
+            if (dim != g_dimOf[0] && dim != g_dimOf[1]) continue;
+            g_dimLive |= 1 << (dim + 1);
+            dimensionApply(dim);
+            activeLevelSource().genInit(s_activeSeed);
+        }
+        for (int p = 0; p < 2; p++) {
+            LocalPlayer* q = g_level.players[p];
+            const float v[3] = { q->xd, q->yd, q->zd };
+            q->moveTo(q->x + dimShiftX(g_dimOf[p]), q->y - q->heightOffset, q->z, q->yRot, q->xRot);
+            q->xd = v[0]; q->yd = v[1]; q->zd = v[2];
+        }
+        chunkStorageInit(absDir);
+        censusReset();
+        if (dimIsLive(DIM_OVERWORLD)) { loadGenWrites(absDir); loadCensus(absDir); }
+    } else
+#endif
     {
-        char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimension);
-        loadGlobals(dimDir);
+        activeLevelSource().genInit(s_activeSeed);
+        openDimensionStore(w, absDir);
     }
+#if MAX_LOCAL_PLAYERS > 1
+    if (two) {
+        worldSetTwoWay(w, true, g_level.players[0]->x, g_level.players[0]->z);
+        loadChunks(w, Mth::floor(g_level.players[1]->x) >> 4, Mth::floor(g_level.players[1]->z) >> 4);
+        s_loadProgBase = 50;
+    }
+#endif
+    loadChunks(w, Mth::floor(g_level.players[0]->x) >> 4, Mth::floor(g_level.players[0]->z) >> 4);
+    g_terrainProgress = 60;
+    for (int dim : DIM_ALL) if (dimIsLive(dim)) loadGlobals(absDir, dim);
     lightCompactAll(w);
     g_terrainProgress = 100;
     w->lightReady = true;

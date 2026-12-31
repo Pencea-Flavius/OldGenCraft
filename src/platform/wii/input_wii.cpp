@@ -1,5 +1,6 @@
 
 #include "platform/input.h"
+#include "world/level/level.h"
 #include <gccore.h>
 #if defined(REMOTE_POINTER)
 #include <wiiuse/wpad.h>
@@ -43,10 +44,17 @@ extern "C" int __wrap_wiiuse_read_data(wiimote_t* wm, unsigned char* buf, uint a
 int  g_wiiPad = 0;
 bool g_wiiPlaying = false;
 bool g_wiiNunchuk = false;
+PLAYER_STATE(g_wiiPad) PLAYER_STATE(g_wiiPlaying) PLAYER_STATE(g_wiiNunchuk)
 int  g_wiiRemoteMap = 0;
+PLAYER_STATE(g_wiiRemoteMap)
+
+extern int g_splitVertical;
+bool playerInHalf();
 
 namespace {
 bool s_taken = false;
+int s_which = -1;
+PLAYER_STATE(s_taken) PLAYER_STATE(s_which)
 
 unsigned char axis(int v, int range) {
     v = 128 + v * 127 / range;
@@ -80,24 +88,39 @@ bool s_seen = false;
 bool s_keys = false;
 float s_keysX = 0, s_keysY = 0, s_hovX = 0, s_hovY = 0;
 bool s_container = false, s_containerAsked = false, s_ownAsked = false;
+InputPad s_last;
+unsigned int s_lookUs = 0;
+float s_ease = 0;
 
-void askPointer(const WPADData* w) {
+PLAYER_STATE(s_frame) PLAYER_STATE(s_heldWas) PLAYER_STATE(s_mute) PLAYER_STATE(s_second) PLAYER_STATE(s_noneUs)
+PLAYER_STATE(s_ir) PLAYER_STATE(s_seen) PLAYER_STATE(s_keys) PLAYER_STATE(s_keysX) PLAYER_STATE(s_keysY)
+PLAYER_STATE(s_hovX) PLAYER_STATE(s_hovY) PLAYER_STATE(s_container) PLAYER_STATE(s_containerAsked) PLAYER_STATE(s_ownAsked)
+PLAYER_STATE(s_last) PLAYER_STATE(s_lookUs) PLAYER_STATE(s_ease)
+PLAYER_STATE(s_moved) PLAYER_STATE(s_drawn) PLAYER_STATE(s_drawnN) PLAYER_STATE(s_cur) PLAYER_STATE(s_mx) PLAYER_STATE(s_my)
+PLAYER_STATE(s_tx) PLAYER_STATE(s_ty) PLAYER_STATE(s_clickPending) PLAYER_STATE(s_dragging) PLAYER_STATE(s_tries)
+PLAYER_STATE(s_lastDir) PLAYER_STATE(s_synth) PLAYER_STATE(s_lastSynth)
+
+void askPointer(int port, const WPADData* w) {
     const unsigned int now = sysTimeUs();
     if (!w || w->exp.type != WPAD_EXP_NONE) s_noneUs = now;
     const bool want = w && (w->exp.type == WPAD_EXP_NUNCHUK || (w->exp.type == WPAD_EXP_NONE && now - s_noneUs > 3000000u));
     if (want == s_ir) return;
     s_ir = want;
-    WPAD_SetDataFormat(WPAD_CHAN_0, want ? WPAD_FMT_BTNS_ACC_IR : WPAD_FMT_BTNS);
-    if (want) WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
+    WPAD_SetDataFormat(port, want ? WPAD_FMT_BTNS_ACC_IR : WPAD_FMT_BTNS);
+    if (want) WPAD_SetVRes(port, 640, 480);
 }
 
 void movePointer(const WPADData* w) {
     const bool was = s_seen;
     s_seen = s_ir && w->ir.valid;
     if (!s_seen) { s_tx = -1; s_clickPending = false; return; }
-    int spareX, spareY;
-    g_renderer.UiSpare(&spareX, &spareY);
-    const float x = w->ir.x - spareX, y = w->ir.y - spareY;
+    float x = w->ir.x - (640 - 480) / 2, y = w->ir.y - (480 - 272) / 2;
+#if MAX_LOCAL_PLAYERS > 1
+    if (playerInHalf()) {
+        const float off = g_level.currentPlayerIdx() ? 0.25f : -0.25f;
+        if (g_splitVertical) x -= off * 640; else y -= off * 480;
+    }
+#endif
     if (!was) { s_mx = x; s_my = y; }
     const float d = fabsf(x - s_mx) + fabsf(y - s_my), k = d < 3 ? 0.25f : d > 12 ? 1.0f : d / 12.0f;
     s_mx += (x - s_mx) * k;
@@ -178,7 +201,7 @@ bool inputPcPointer(float* x, float* y) {
     const bool on = g_wiiPad >= 2 && s_seen && !s_keys;
     *x = on ? s_mx : -1000.0f;
     *y = on ? s_my : -1000.0f;
-    if (on && g_uiBig) { *x = 240 + (*x - 240) / 2; *y = 136 + (*y - 136) / 2; }
+    if (on && g_uiBig) { const float k = guiLargeScale(); *x = 240 + (*x - 240) / k; *y = 136 + (*y - 136) / k; }
     return on;
 }
 bool inputPointerShown(float* x, float* y, bool* playing) {
@@ -196,11 +219,9 @@ void inputPointerLook(float* x, float* y) {
     s_taken = true;
     *x = *y = 0;
 #if defined(REMOTE_POINTER)
-    static unsigned int s_was = 0;
-    static float s_ease = 0;
     const unsigned int now = sysTimeUs();
-    float dt = (now - s_was) * 1e-6f;
-    s_was = now;
+    float dt = (now - s_lookUs) * 1e-6f;
+    s_lookUs = now;
     if (dt > 0.1f) { dt = 0; s_ease = 0; }
     if (g_wiiPad < 2 || !s_seen || g_wiiRemoteMap) return;
     s_ease = fminf(1.0f, s_ease + dt * 2);
@@ -221,9 +242,8 @@ void inputInit() {
 #endif
 }
 
-void inputPeek(InputPad* pad) {
+static void peek(int port, InputPad* pad) {
 #if defined(REMOTE_POINTER)
-    static InputPad s_last;
     if (g_renderer.FrameId() == s_frame) { *pad = s_last; return; }
     s_frame = g_renderer.FrameId();
 #endif
@@ -234,10 +254,10 @@ void inputPeek(InputPad* pad) {
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
 
     PAD_ScanPads();
-    unsigned int gc = PAD_ButtonsHeld(0);
+    unsigned int gc = PAD_ButtonsHeld(port);
 
-    if (PAD_TriggerL(0) > 60) gc |= PAD_TRIGGER_L;
-    if (PAD_TriggerR(0) > 60) gc |= PAD_TRIGGER_R;
+    if (PAD_TriggerL(port) > 60) gc |= PAD_TRIGGER_L;
+    if (PAD_TriggerR(port) > 60) gc |= PAD_TRIGGER_R;
     static const Map kGc[] = {
         { PAD_BUTTON_A, BTN_CROSS }, { PAD_BUTTON_X, BTN_CIRCLE }, { PAD_BUTTON_B, BTN_SQUARE },
         { PAD_BUTTON_Y, BTN_TRIANGLE }, { PAD_TRIGGER_L, BTN_LTRIGGER }, { PAD_TRIGGER_R, BTN_RTRIGGER },
@@ -248,21 +268,20 @@ void inputPeek(InputPad* pad) {
     else if (gc & PAD_TRIGGER_Z) pad->buttons |= BTN_R1;
     if (g_wiiPlaying && (gc & PAD_BUTTON_LEFT))  pad->buttons |= BTN_L1;
     if (g_wiiPlaying && (gc & PAD_BUTTON_RIGHT)) pad->buttons |= BTN_R1;
-    pad->lx = axis(PAD_StickX(0), 72);
-    pad->ly = axis(-PAD_StickY(0), 72);
-    pad->rx = axis(PAD_SubStickX(0), 60);
-    pad->ry = axis(-PAD_SubStickY(0), 60);
+    pad->lx = axis(PAD_StickX(port), 72);
+    pad->ly = axis(-PAD_StickY(port), 72);
+    pad->rx = axis(PAD_SubStickX(port), 60);
+    pad->ry = axis(-PAD_SubStickY(port), 60);
 
-    static int s_which = -1;
     if (gc) s_which = 0;
 
 #if defined(REMOTE_POINTER)
     WPAD_ScanPads();
     unsigned int ext = 0;
-    const bool there = WPAD_Probe(WPAD_CHAN_0, &ext) == WPAD_ERR_NONE;
-    const WPADData* w = there ? WPAD_Data(0) : 0;
-    askPointer(w);
-    const unsigned int b = w ? WPAD_ButtonsHeld(0) : 0;
+    const bool there = WPAD_Probe(port, &ext) == WPAD_ERR_NONE;
+    const WPADData* w = there ? WPAD_Data(port) : 0;
+    askPointer(port, w);
+    const unsigned int b = w ? WPAD_ButtonsHeld(port) : 0;
     const bool classic = w && w->exp.type == WPAD_EXP_CLASSIC;
     g_wiiNunchuk = w && w->exp.type == WPAD_EXP_NUNCHUK;
     if (w && (b || s_which < 0)) s_which = classic ? 1 : 2;
@@ -306,5 +325,29 @@ void inputPeek(InputPad* pad) {
     s_last = *pad;
 #endif
 }
+void inputPeek(InputPad* pad) { peek(g_level.currentPlayerIdx(), pad); }
+#if MAX_LOCAL_PLAYERS > 1
+bool inputSecondPad() {
+#if defined(REMOTE_POINTER)
+    unsigned int ext;
+    if (WPAD_Probe(1, &ext) == WPAD_ERR_NONE) return true;
+#endif
+    return PAD_ScanPads() & 2;
+}
+void inputPeekPlayer(int port, InputPad* pad) {
+    if (port == g_level.currentPlayerIdx()) { peek(port, pad); return; }
+
+    pad->buttons = 0;
+    pad->lx = pad->ly = pad->rx = pad->ry = 128;
+    PAD_ScanPads();
+    bool start = PAD_ButtonsHeld(port) & PAD_BUTTON_START;
+#if defined(REMOTE_POINTER)
+    unsigned int ext;
+    WPAD_ScanPads();
+    if (WPAD_Probe(port, &ext) == WPAD_ERR_NONE) start |= (WPAD_ButtonsHeld(port) & (WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME | WPAD_CLASSIC_BUTTON_PLUS)) != 0;
+#endif
+    if (start) pad->buttons = BTN_START;
+}
+#endif
 void inputRead(InputPad* pad) { inputPeek(pad); }
 bool inputStripSystem(InputPad*) { return false; }

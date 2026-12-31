@@ -3,12 +3,15 @@
 #include "render/c3d/ctr_screens.h"
 #endif
 #include "render/render_manager.h"
+#include "world/level/level.h"
 #include "platform/sys.h"
 #include "world/item/item_instance.h"
 #include "platform/audio/sound.h"
+#include "client/gui/ui_large.h"
 #include "client/gui/screens/skin_page.h"
 #include "platform/input.h"
 #include "platform/dialog.h"
+#include "client/player/player.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -23,6 +26,7 @@
 #include "world/level/tile/entity/sign_tile_entity.h"
 
 unsigned int g_heldButtons = 0;
+PLAYER_STATE(g_heldButtons)
 
 unsigned int menuSelectionSig(const MenuState& s) {
     unsigned int h = 2166136261u;
@@ -193,13 +197,18 @@ static void utf16FromFontBytes(const char* in, unsigned short* out, int cap) {
     out[n] = 0;
 }
 
+extern Level g_level;
 static bool oskActive = false;
+static int s_oskPlayer = 0;
 static int oskTarget = 0;
 
 static SignTileEntity* g_oskSign = 0;
 static int g_oskSignLine = 0;
+
+static bool renameWindow() { return oskTarget == OSK_TARGET_GUEST || (oskTarget == OSK_TARGET_ANVIL && g_level.playerCount > 1); }
 bool (*keyboardFits)(const unsigned short* text) = 0;
 void startOsk(int target, const char* desc, const char* intext, int maxLen, int caret) {
+    if (oskActive) return;
     oskTarget = target;
 
     unsigned short title[128], text[KEYBOARD_MAX + 1];
@@ -211,7 +220,7 @@ void startOsk(int target, const char* desc, const char* intext, int maxLen, int 
     else                            utf16FromFontBytes(intext, text, KEYBOARD_MAX + 1);
 
 #if defined(PLATFORM_PC)
-    const bool inPlace = true;
+    const bool inPlace = !renameWindow();
     g_pcKeyboardKind = target == OSK_TARGET_SIGN ? KEYBOARD_LINES
                      : target == OSK_TARGET_BOOK && maxLen > 64 ? KEYBOARD_PAGE : KEYBOARD_FIELD;
 #else
@@ -227,6 +236,7 @@ void startOsk(int target, const char* desc, const char* intext, int maxLen, int 
 #endif
     if (!keyboardOpen(title, text, maxLen, inPlace, caret)) return;
     oskActive = true;
+    s_oskPlayer = g_level.currentPlayerIdx();
 
     g_renderer.SuspendForDialog();
 }
@@ -255,7 +265,8 @@ void signEditLine(int line) {
 }
 
 extern bool g_worldBuilt;
-bool menuOskUp() { return oskActive; }
+bool menuOskUp() { return oskActive && g_level.currentPlayerIdx() == s_oskPlayer; }
+int  menuOskPlayer() { return oskActive ? s_oskPlayer : -1; }
 
 static void oskTextOut(MenuState& s, const unsigned short* typed) {
     char text[KEYBOARD_MAX + 1];
@@ -283,6 +294,12 @@ static void oskTextOut(MenuState& s, const unsigned short* typed) {
             playerNameSet(text);
             break;
 #endif
+#if MAX_LOCAL_PLAYERS > 1
+        case OSK_TARGET_GUEST:
+            fontBytesFromUtf16(typed, text, PLAYER_NAME_MAX + 1);
+            guestNameSet(text);
+            break;
+#endif
 
         case OSK_TARGET_RENAME:
         case OSK_TARGET_WORLD_NAME: fontBytesFromUtf16(typed, s.newWorldName, sizeof s.newWorldName); break;
@@ -296,15 +313,22 @@ static void drawGameBehindOsk(MenuState& s) {
     extern bool g_photoPending;
     const bool photo = g_photoPending;
     g_photoPending = false;
+#if MAX_LOCAL_PLAYERS > 1
+
+    extern bool splitDrawAll(MenuState& s);
+    if (!splitDrawAll(s))
+#endif
     gameRender(s);
     g_photoPending = photo;
     g_renderer.SetupOrtho2D();
     g_renderer.StateSetDepthTestEnable(false);
+    if (renameWindow()) return;
+    guiLargeUpdate();
     if (Screen* over = overlayScreen()) over->render(s);
 }
 
 bool menuOskUpdate(MenuState& s) {
-    if (!oskActive) return false;
+    if (!oskActive || g_level.currentPlayerIdx() != s_oskPlayer) return false;
 
     int status = keyboardStatus();
 
@@ -318,12 +342,18 @@ bool menuOskUpdate(MenuState& s) {
 
         oskTextOut(s, oskOutText);
         g_oskSign = 0;
+#if MAX_LOCAL_PLAYERS > 1
+        if (oskTarget == OSK_TARGET_GUEST) {
+            if (keyboardGaveUp()) playerJoinCancel();
+            else optionsSaveLater();
+        }
+#endif
 #if defined(PLATFORM_PC)
         const int by = keyboardEndedBy();
         if (by == KEYBOARD_END_CLICK) return false;
         if (oskTarget == OSK_TARGET_BOOK) bookPcTypingEnded(by);
         if (oskTarget == OSK_TARGET_SIGN)
-            if (SignTileEntity* ste = signEditLive()) {
+            if (SignTileEntity* ste = by == KEYBOARD_END_PAD ? 0 : signEditLive()) {
                 if (by == KEYBOARD_END_ESC) { ste->selectedLine = -1; signStopEdit(); }
                 else {
                     ste->selectedLine = by >= KEYBOARD_END_LINE0 ? by - KEYBOARD_END_LINE0 : (g_oskSignLine + (by == KEYBOARD_END_UP ? 3 : 1)) & 3;
@@ -352,10 +382,15 @@ bool menuOskUpdate(MenuState& s) {
 #if !defined(PLATFORM_3DS)
     keyboardStep(status);
 #endif
-#if !defined(PLATFORM_PSP) && !defined(PLATFORM_PC) && !defined(PLATFORM_3DS)
+#if !defined(PLATFORM_PSP) && !defined(PLATFORM_ANDROID) && !defined(PLATFORM_3DS)
     extern ButtonHint keyboardCancelHint();
+#if defined(PLATFORM_PC)
+    if (keyboardOnPad())
+#endif
+    {
     const ButtonHint keys[] = { menuFaceHint(true, "Type"), keyboardCancelHint() };
     buttonHintsDraw(s, keys, 2);
+    }
 #endif
     g_renderer.DialogPresent();
 #if defined(PLATFORM_3DS)
@@ -443,7 +478,7 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
 
     int spareX, spareY;
     g_renderer.UiSpare(&spareX, &spareY);
-    g_renderer.UiShift(spareX > 10 ? -(spareX - 10) : 0, spareY > 8 ? spareY - 8 : 0);
+    g_renderer.UiShift(-g_renderer.UiEdge(spareX, 10), g_renderer.UiEdge(spareY, 8));
     float x = 6.0f;
     for (int i = 0; i < n; i++) {
 
@@ -536,7 +571,7 @@ extern Level g_level;
 void guiOpenSignEditor(SignTileEntity* te) { if (te) { signStartEdit(te); uiSound(UI_SFX_PRESS); } }
 void guiOpenFurnace(FurnaceTileEntity* te) { if (te) { lceFurnaceOpen(te); uiSound(UI_SFX_PRESS); } }
 void guiOpenContainer(Container* c)        { if (c) { lceChestOpen(c); uiSound(UI_SFX_PRESS); } }
-void guiOpenCrafting() { craftOpen(Recipe::SIZE_3X3); uiSound(UI_SFX_PRESS); }
+void guiOpenCrafting(int x, int y, int z) { craftOpen(Recipe::SIZE_3X3); craftAtTable(x, y, z); uiSound(UI_SFX_PRESS); }
 void guiChatMessage(const char* msg) { hudChatMessage(msg); }
 
 void guiPlayRecord(int disc, int x, int y, int z) {

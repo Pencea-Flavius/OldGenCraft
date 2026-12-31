@@ -20,7 +20,9 @@ void TamableAnimal::setOwnerUUID(const char* name) {
 
 Mob* TamableAnimal::getOwner() {
     if (!ownerName[0]) return 0;
-    LocalPlayer* p = level->player;
+
+    LocalPlayer* p = level->players[0];
+    if (!strcmp(ownerName, "Player2")) p = level->playerCount > 1 ? level->players[MAX_LOCAL_PLAYERS - 1] : 0;
     if (!p || p->removed || !p->isAlive()) return 0;
     return (Mob*)p;
 }

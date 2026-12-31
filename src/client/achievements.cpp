@@ -361,7 +361,7 @@ void achievementsToastDraw(MenuState& s) {
     g_uiAlpha = 255;
 
     struct UiTop {
-        UiTop() { int sx, sy; g_renderer.UiSpare(&sx, &sy); g_renderer.UiShift(0, sy > 16 ? -(sy - 16) : 0); }
+        UiTop() { int sx, sy; g_renderer.UiSpare(&sx, &sy); g_renderer.UiShift(0, -g_renderer.UiEdge(sy, 16)); }
         ~UiTop() { g_renderer.UiShift(0, 0); }
     } uiTop;
     lceTextPanel(x, y, w, h);

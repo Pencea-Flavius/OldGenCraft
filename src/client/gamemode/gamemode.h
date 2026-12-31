@@ -25,6 +25,7 @@ public:
 
 struct MiningState { bool active; int x, y, z; float progress; };
 extern MiningState g_mining;
+const MiningState& miningOfOther();
 
 void breakRefuse(const char* why);
 extern unsigned int g_breakRefuse, g_breakRefuseFirstMin;

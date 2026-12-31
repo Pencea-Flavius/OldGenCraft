@@ -166,20 +166,21 @@ void worldExplode(World* w, float x, float y, float z, float r, bool inWater, bo
         e->xd += dx * kb; e->yd += dy * kb; e->zd += dz * kb;
     }
 
-    if (g_level.player) {
-        float dx = g_level.player->x - x, dy = g_level.player->y - y, dz = g_level.player->z - z;
+    for (int pi = 0; pi < g_level.playerCount; pi++) {
+        LocalPlayer* p = g_level.players[pi];
+        float dx = p->x - x, dy = p->y - y, dz = p->z - z;
         float dd = sqrtf(dx * dx + dy * dy + dz * dz);
         float dist = dd / r2;
         if (dist <= 1.0f) {
-            float feet = g_level.player->y - PLAYER_EYE;
-            AABB pbb(g_level.player->x - PLAYER_W * 0.5f, feet, g_level.player->z - PLAYER_W * 0.5f,
-                     g_level.player->x + PLAYER_W * 0.5f, feet + PLAYER_H, g_level.player->z + PLAYER_W * 0.5f);
+            float feet = p->y - PLAYER_EYE;
+            AABB pbb(p->x - PLAYER_W * 0.5f, feet, p->z - PLAYER_W * 0.5f,
+                     p->x + PLAYER_W * 0.5f, feet + PLAYER_H, p->z + PLAYER_W * 0.5f);
             float seen = seenPercent(w, x, y, z, pbb);
             float inv = dd > 1e-4f ? 1.0f / dd : 0.0f;
             float pw = (1.0f - dist) * seen;
-            if (canDamage(pbb)) g_level.player->hurt(DamageSource::explosion, (int)((pw * pw + pw) / 2.0f * 8.0f * r2 + 1.0f));
-            float kb = ProtectionEnchantment::getExplosionKnockbackAfterDampener((Entity*)g_level.player, pw);
-            g_level.player->xd += dx * inv * kb; g_level.player->yd += dy * inv * kb; g_level.player->zd += dz * inv * kb;
+            if (canDamage(pbb)) p->hurt(DamageSource::explosion, (int)((pw * pw + pw) / 2.0f * 8.0f * r2 + 1.0f));
+            float kb = ProtectionEnchantment::getExplosionKnockbackAfterDampener((Entity*)p, pw);
+            p->xd += dx * inv * kb; p->yd += dy * inv * kb; p->zd += dz * inv * kb;
         }
     }
 

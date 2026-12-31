@@ -29,6 +29,7 @@
 #include <string>
 
 bool g_endPoemOpen = false;
+PLAYER_STATE(g_endPoemOpen)
 
 #if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
 int renderGxMargins();

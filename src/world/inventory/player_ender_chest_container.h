@@ -11,9 +11,9 @@ class PlayerEnderChestContainer : public FillingContainer {
 public:
     PlayerEnderChestContainer();
 
-    void setActiveChest(EnderChestTileEntity* chest) { activeChest = chest; }
+    void setActiveChest(EnderChestTileEntity* chest) { activeChest = chest; gone = false; }
 
-    void forgetChest(EnderChestTileEntity* chest) { if (activeChest == chest) activeChest = 0; }
+    void forgetChest(EnderChestTileEntity* chest) { if (activeChest == chest) { activeChest = 0; gone = true; } }
 
     void setItemsByTag(ListTag* enderItemsList);
     ListTag* createTag();
@@ -25,6 +25,7 @@ public:
 
 private:
     EnderChestTileEntity* activeChest;
+    bool gone = false;
 };
 
 #endif

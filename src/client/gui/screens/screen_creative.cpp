@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "world/item/enchanted_book_item.h"
 #include "platform/input.h"
 #include "platform/time.h"
@@ -295,7 +296,9 @@ struct LceCreativeScreen : LceContainerScreen {
 #endif
         extern unsigned char g_padRx, g_padRy;
         static int s_dir = 0;
+        PLAYER_STATE(s_dir)
         static float s_next = 0.0f;
+        PLAYER_STATE(s_next)
         const int ry = g_padRy, DZ = 48;
         const int dir = (g_padRx || g_padRy) ? (ry < 128 - DZ ? -1 : ry > 128 + DZ ? 1 : 0) : 0;
         const float now = nowSeconds();
@@ -429,6 +432,7 @@ struct LceCreativeScreen : LceContainerScreen {
 };
 
 static LceCreativeScreen s_screen;
+PLAYER_STATE(s_screen)
 Screen& lceCreativeScreen() { return s_screen; }
 
 void lceCreativeOpen() {

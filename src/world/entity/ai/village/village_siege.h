@@ -6,6 +6,7 @@
 
 class Level;
 class Village;
+class LocalPlayer;
 
 class VillageSiege {
 public:
@@ -14,6 +15,7 @@ public:
 
 private:
     bool tryToSetupSiege();
+    bool tryToSetupSiege(LocalPlayer* player);
     bool trySpawn();
     bool findRandomSpawnPos(int x, int y, int z, int* ox, int* oy, int* oz);
 

@@ -45,6 +45,7 @@ public:
 
     static void removeOpen() { if (s_open) { LceContainerScreen* o = s_open; o->removed(); o->setClosed(); s_open = 0; } }
 
+    void forgetCarried() { menu.carried.setNull(); }
 protected:
     LceContainerScreen(float panelW, float panelH, const LceGrid* grids, int ngrids,
                        int invGrid, int useGrid, int startGrid);
@@ -127,7 +128,7 @@ private:
 #if defined(PLATFORM_3DS)
     int  topOf(int grid) const { return grid < 2 ? gridTop[grid] : 0; }
 #endif
-    const int ngrids, invGrid, useGrid, startGrid;
+    int ngrids, invGrid, useGrid, startGrid;
     ItemInstance loaded[ContainerMenu::MAX_SLOTS];
     int  inputTicks, idleSteps;
     Tap  tap;

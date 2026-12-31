@@ -11,8 +11,16 @@ int g_edgeSkyFromY = 0;
 const unsigned char* g_seaColumn = 0;
 int g_remeshAll = 0;
 
-unsigned char worldBlockUnloaded(int x, int y, int z) {
+unsigned char worldBlockUnloaded(const World* w, int x, int y, int z) {
+    const int i = worldSlotElsewhere(w, x, z);
+    if (i >= 0) return worldBlockIn(w, i, x, y, z);
     return worldReadsSea(x, z) ? g_edgeColumn[y] : (unsigned char)BLOCK_AIR;
+}
+int lightKeyUnloaded(const World* w, int x, int y, int z) {
+    const int i = worldSlotElsewhere(w, x, z);
+    if (i >= 0) return (lightLayerGetIn(w, i, 0, x, y, z) << 4) | lightLayerGetIn(w, i, 1, x, y, z);
+    if (dimHasCeilingAt(x)) return 0;
+    return (worldReadsSea(x, z) && y < g_edgeSkyFromY ? 2 : 15) << 4;
 }
 int g_windowBits = WORLD_SLOT_BITS;
 void (*g_onEdgeBlockChanged)(int x, int y, int z) = 0;
@@ -149,7 +157,7 @@ void blockSpanGet(const World* w, int x, int y, int z, int n, unsigned char* out
     const bool ready = worldReady(w, x, z);
     while (n > 0) {
         if (y < 0 || y >= WORLD_H || !ready) {
-            *out++ = (y < 0 || y >= WORLD_H) ? (unsigned char)BLOCK_AIR : worldBlockUnloaded(x, y, z);
+            *out++ = (y < 0 || y >= WORLD_H) ? (unsigned char)BLOCK_AIR : worldBlockUnloaded(w, x, y, z);
             y++; n--;
             continue;
         }

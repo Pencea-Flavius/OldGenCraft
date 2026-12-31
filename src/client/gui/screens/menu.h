@@ -71,6 +71,7 @@ enum OskTarget {
     OSK_TARGET_BOOK       = 16,
     OSK_TARGET_PLAYER     = 32,
     OSK_TARGET_RENAME     = 64,
+    OSK_TARGET_GUEST      = 128,
 };
 void startOsk(int target, const char* desc, const char* intext, int maxLen = 64, int caret = -1);
 
@@ -140,6 +141,9 @@ unsigned int optionsValueSig();
 
 extern bool g_craftOpen;
 void craftOpen(int craftingSize);
+int  menuOskPlayer();
+void craftAtTable(int x, int y, int z);
+bool craftTableStillThere();
 
 extern bool g_uiParentIsInventory;
 

@@ -1,4 +1,7 @@
 
+#include "world/level/local_players.h"
+#include "platform/dialog.h"
+#include "client/gui/hud.h"
 #if defined(PLATFORM_3DS)
 #if PROF && defined(PLATFORM_3DS)
 #include <3ds.h>
@@ -45,6 +48,7 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "client/gui/screens/lce/lce_screen.h"
 #include "client/gui/screens/lce/lce_theme.h"
 #include "client/gui/screens/menu.h"
+#include "client/gui/screens/skin_page.h"
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/panorama.h"
@@ -151,7 +155,7 @@ static void uiTopLeft(bool on) {
 #if defined(PLATFORM_3DS)
     g_renderer.UiShift(32, 50); return;
 #endif
-    g_renderer.UiShift(sx > 16 ? -(sx - 16) : 0, sy > 16 ? -(sy - 16) : 0);
+    g_renderer.UiShift(-g_renderer.UiEdge(sx, 16), -g_renderer.UiEdge(sy, 16));
 }
 
 static float drawFaultCounters(MenuState& s, float ty) {
@@ -475,6 +479,182 @@ static void drawCardBusy() {
 bool minecraftFilesMissing();
 Screen& missingFilesScreen(MenuState& s);
 
+#if MAX_LOCAL_PLAYERS > 1
+extern int g_splitVertical;
+
+static bool splitNow() {
+    extern bool g_photoPending;
+    return g_level.playerCount > 1 && g_worldBuilt && !g_saveRequested && !g_photoPending &&
+           !gameProgressScreenUp() && !gameSettling();
+}
+
+void gameTimerReset();
+void optionsFpsCap(bool two);
+void optionsViewDist(bool two);
+static int s_wide = -1;
+static bool wideOpen() {
+    extern bool g_optionsOpen;
+    if (!splitNow()) return false;
+    if (g_endPoemOpen) return true;
+    return g_optionsOpen && (g_lce.screen == LCE_HOWTOPAGE || g_lce.screen == LCE_ACHIEVEMENTS ||
+                             skinPageIsOpen() || controlsPageIsOpen());
+}
+
+bool playerInHalf() { return splitNow() && menuOskPlayer() < 0 && s_wide < 0; }
+
+static float s_fps = 0.0f;
+static void splitDraw(MenuState& s, int slot, float fps) {
+    extern int g_showFps, g_showCoords, g_hideGui;
+    g_level.setCurrentPlayer(slot);
+    g_renderer.ViewSet(slot, g_level.playerCount, g_splitVertical != 0);
+    g_renderer.StateSetClearColour(g_clearColorNow);
+    g_renderer.Clear(Renderer::CLEAR_COLOUR);
+    gameRender(s);
+    g_renderer.SetupOrtho2D();
+    g_renderer.StateSetDepthTestEnable(false);
+    const bool typing = menuOskPlayer() == slot || slot == s_wide;
+    Screen* over = typing ? 0 : overlayScreen();
+    if (!g_hideGui && !over && !typing) {
+        float ty = 10.0f;
+        char buf[48];
+        uiTopLeft(true);
+        if (g_showFps && !slot) {
+            std::snprintf(buf, sizeof(buf), "FPS: %d", (int)(fps + 0.5f));
+            fontDrawTextShadow(&s.font, 10, ty, buf, 0xFFE0E0E0u, 1.0f);
+            ty += 12.0f;
+        }
+        if (g_showCoords) {
+            const LocalPlayer* p = g_level.player;
+            std::snprintf(buf, sizeof(buf), "X %d  Y %d  Z %d", (int)floorf(p->x) - dimShiftX(g_dimension), (int)floorf(p->y - 1.62f), (int)floorf(p->z));
+            fontDrawTextShadow(&s.font, 10, ty, buf, 0xFFE0E0E0u, 1.0f);
+        }
+        uiTopLeft(false);
+    }
+    if (over) { guiLargeUpdate(); guiLargeDraw(true); over->render(s); guiLargeDraw(false); }
+    if (s_wide < 0) gameHintsDraw(s);
+    if (!slot) {
+        guiLargeDraw(true);
+        hintsDraw(s);
+        guiLargeDraw(false);
+        achievementsToastDraw(s);
+    }
+#if defined(REMOTE_POINTER)
+    if (playerInHalf()) lcePointerDraw();
+#endif
+    g_renderer.StateSetDepthTestEnable(true);
+}
+
+bool splitDrawAll(MenuState& s) {
+    if (s.screen != SCREEN_GAME || !splitNow()) return false;
+    const int me = g_level.currentPlayerIdx();
+    extern int g_hideGui;
+    const int hidden = g_hideGui;
+    if (s_wide >= 0) g_hideGui = 1;
+    for (int p = 0; p < g_level.playerCount; p++) splitDraw(s, p, s_fps);
+    g_hideGui = hidden;
+    g_level.setCurrentPlayer(me);
+    g_renderer.ViewSet(0, 1, false);
+    return true;
+}
+#endif
+
+static unsigned int s_lastBtn = 0;
+PLAYER_STATE(s_lastBtn)
+static bool playerInputFrame(MenuState& s, int slot) {
+    InputPad pad;
+    inputPeekPlayer(slot, &pad);
+
+    {
+        const int scheme = controlSchemeActive();
+        if ((controlSchemeIsPad(scheme) || scheme == SCHEME_VITA) && !pad.rx && !pad.ry) pad.rx = 1;
+    }
+    { extern unsigned char g_padRx, g_padRy; g_padRx = pad.rx; g_padRy = pad.ry; }
+
+    controlSchemeNotePad(pad.buttons, pad.rx, pad.ry);
+    pad.buttons = controlSchemeStickFilter(pad.buttons, pad.rx, pad.ry);
+
+    inputStripSystem(&pad);
+    unsigned int currentBtn = pad.buttons;
+
+    extern bool g_invOpen, g_creativeOpen, g_chestOpen, g_furnaceOpen, g_craftOpen, g_tradingOpen;
+    extern bool g_paused, g_optionsOpen, g_gameInfoOpen;
+    bool inGameMenu = g_invOpen || g_creativeOpen || g_chestOpen || g_furnaceOpen || g_craftOpen ||
+                      g_tradingOpen || LceContainerScreen::s_open ||
+                      g_paused || g_optionsOpen || g_gameInfoOpen;
+
+    if (menuScreen(s.screen) || (inGameMenu && !lcePointerScreenUp())) {
+
+        const int DZ = 48;
+        if (pad.lx < 128 - DZ) currentBtn |= BTN_LEFT;
+        if (pad.lx > 128 + DZ) currentBtn |= BTN_RIGHT;
+        if (pad.ly < 128 - DZ) currentBtn |= BTN_UP;
+        if (pad.ly > 128 + DZ) currentBtn |= BTN_DOWN;
+    }
+
+    unsigned int pressed = currentBtn & ~s_lastBtn;
+
+    g_heldButtons = currentBtn;
+    s_lastBtn = currentBtn;
+#if defined(PLATFORM_3DS)
+    if (ctrMenuJump()) s_lastBtn &= ~(BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT);
+#endif
+
+    unsigned int repeat = 0;
+    {
+        static const unsigned int RDIRS = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT;
+        static unsigned int s_lastDirs = 0;
+        PLAYER_STATE(s_lastDirs)
+        static unsigned int s_holdUs[4] = {0,0,0,0}, s_repUs[4] = {0,0,0,0};
+        PLAYER_STATE(s_holdUs) PLAYER_STATE(s_repUs)
+        const unsigned int dirs[4] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
+        unsigned int nowUs = sysTimeUs();
+        for (int i = 0; i < 4; i++) {
+            if (currentBtn & dirs[i]) {
+                if (!(s_lastDirs & dirs[i])) { s_holdUs[i] = nowUs; s_repUs[i] = nowUs; }
+                else if (nowUs - s_holdUs[i] >= 350000 && nowUs - s_repUs[i] >= 80000) {
+                    repeat |= dirs[i]; s_repUs[i] = nowUs;
+                }
+            }
+        }
+        s_lastDirs = currentBtn & RDIRS;
+    }
+
+    if (menuOskUpdate(s)) return false;
+
+    const unsigned int NAV = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT
+                           | BTN_LTRIGGER | BTN_RTRIGGER;
+    bool navOnly = pressed && (pressed & ~NAV) == 0;
+    unsigned int sigBefore = menuSelectionSig(s);
+    unsigned int optBefore = optionsValueSig();
+    AppScreen screenBefore = s.screen;
+
+    unsigned int pMenu = pressed | repeat;
+    if (Screen* cur = menuScreen(s.screen)) {
+
+        cur->handleInput(s, menuFaceSwap(controlSchemeMenuAlias(pMenu)),
+                         menuFaceSwap(controlSchemeMenuAlias(pad.buttons)));
+    } else {
+
+        profBegin(PROF_XUPDATE);
+        gameUpdate(s, inGameMenu ? pMenu
+                   : (pressed | (repeat & (BTN_LEFT | BTN_RIGHT))), pad);
+        profEnd(PROF_XUPDATE);
+    }
+
+    if (pressed && (screenBefore != SCREEN_GAME || g_optionsOpen) &&
+        (!navOnly || menuSelectionSig(s) != sigBefore)) {
+        const unsigned int m = menuFaceSwap(controlSchemeMenuAlias(pressed));
+        const bool options = g_optionsOpen;
+        if (navOnly)
+            uiSound(options && optionsValueSig() != optBefore ? UI_SFX_SCROLL : UI_SFX_FOCUS);
+        else if (m & BTN_CIRCLE)
+            uiSound(UI_SFX_BACK);
+        else
+            uiSound(UI_SFX_PRESS);
+    }
+    return true;
+}
+
 int main(int argc, char* argv[]) {
     Item::initItems();
     Tile::staticCtor();
@@ -703,7 +883,7 @@ int main(int argc, char* argv[]) {
 
     InputPad initPad;
     inputRead(&initPad);
-    unsigned int lastBtn = initPad.buttons;
+    s_lastBtn = initPad.buttons;
 
     float fps = 0.0f;
     float fpsLastTime = nowSeconds();
@@ -744,101 +924,72 @@ int main(int argc, char* argv[]) {
 
         if (now - fpsLastTime >= 1.0f) {
             fps = fpsFrames / (now - fpsLastTime);
+#if MAX_LOCAL_PLAYERS > 1
+            s_fps = fps;
+#endif
             fpsFrames = 0;
             fpsLastTime = now;
         }
 
         platformKeepAwake();
 
-        InputPad pad;
-        inputPeek(&pad);
-
-        {
-            const int scheme = controlSchemeActive();
-            if ((controlSchemeIsPad(scheme) || scheme == SCHEME_VITA) && !pad.rx && !pad.ry) pad.rx = 1;
+        bool keyboard = false;
+        int typing = menuOskPlayer();
+#if MAX_LOCAL_PLAYERS > 1
+        const int wideWas = s_wide;
+        if (s_wide >= 0 && !splitNow()) s_wide = -1;
+        if (s_wide > 0 && !inputSecondPad()) {
+            g_level.setCurrentPlayer(s_wide);
+            if (Screen* over = overlayScreen()) over->handleInput(s, BTN_CIRCLE, 0);
+            if (!wideOpen()) s_wide = -1;
+            g_level.setCurrentPlayer(0);
         }
-        { extern unsigned char g_padRx, g_padRy; g_padRx = pad.rx; g_padRy = pad.ry; }
-
-        controlSchemeNotePad(pad.buttons, pad.rx, pad.ry);
-        pad.buttons = controlSchemeStickFilter(pad.buttons, pad.rx, pad.ry);
-
-        inputStripSystem(&pad);
-        unsigned int currentBtn = pad.buttons;
-
-        extern bool g_invOpen, g_creativeOpen, g_chestOpen, g_furnaceOpen, g_craftOpen, g_tradingOpen;
-        extern bool g_paused, g_optionsOpen, g_gameInfoOpen;
-        bool inGameMenu = g_invOpen || g_creativeOpen || g_chestOpen || g_furnaceOpen || g_craftOpen ||
-                          g_tradingOpen || LceContainerScreen::s_open ||
-                          g_paused || g_optionsOpen || g_gameInfoOpen;
-
-        if (menuScreen(s.screen) || (inGameMenu && !lcePointerScreenUp())) {
-
-            const int DZ = 48;
-            if (pad.lx < 128 - DZ) currentBtn |= BTN_LEFT;
-            if (pad.lx > 128 + DZ) currentBtn |= BTN_RIGHT;
-            if (pad.ly < 128 - DZ) currentBtn |= BTN_UP;
-            if (pad.ly > 128 + DZ) currentBtn |= BTN_DOWN;
-        }
-
-        unsigned int pressed = currentBtn & ~lastBtn;
-
-        g_heldButtons = currentBtn;
-        lastBtn = currentBtn;
-#if defined(PLATFORM_3DS)
-        if (ctrMenuJump()) lastBtn &= ~(BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT);
+        if (s_wide >= 0) { typing = s_wide; gameTimerReset(); }
+        optionsFpsCap(g_worldBuilt && g_level.playerCount > 1);
+        optionsViewDist(g_level.playerCount > 1);
 #endif
-
-        unsigned int repeat = 0;
+        for (int slot = 0; !keyboard && (slot == 0 || slot < g_level.playerCount); slot++) {
+            if (typing >= 0 && slot != typing) continue;
+            g_level.setCurrentPlayer(slot);
+            keyboard = !playerInputFrame(s, slot);
+#if MAX_LOCAL_PLAYERS > 1
+            const bool wide = g_level.playerCount > 1 && wideOpen();
+            if (wide) { s_wide = typing = slot; }
+            else if (s_wide == slot) s_wide = -1;
+#endif
+        }
+        g_level.setCurrentPlayer(0);
+#if MAX_LOCAL_PLAYERS > 1
+        if (wideWas > 0 && s_wide < 0) optionsFlush();
+#endif
+#if MAX_LOCAL_PLAYERS > 1
+        if (g_leaveRequested) playerLeave();
         {
-            static const unsigned int RDIRS = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT;
-            static unsigned int s_lastDirs = 0;
-            static unsigned int s_holdUs[4] = {0,0,0,0}, s_repUs[4] = {0,0,0,0};
-            const unsigned int dirs[4] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
-            unsigned int nowUs = sysTimeUs();
-            for (int i = 0; i < 4; i++) {
-                if (currentBtn & dirs[i]) {
-                    if (!(s_lastDirs & dirs[i])) { s_holdUs[i] = nowUs; s_repUs[i] = nowUs; }
-                    else if (nowUs - s_holdUs[i] >= 350000 && nowUs - s_repUs[i] >= 80000) {
-                        repeat |= dirs[i]; s_repUs[i] = nowUs;
-                    }
-                }
+            static bool s_startWas = false;
+            InputPad pad2;
+            inputPeekPlayer(1, &pad2);
+            const bool start = (pad2.buttons & BTN_START) != 0;
+            if (start && !s_startWas && s.screen == SCREEN_GAME && playerCanJoin()) {
+                playerJoin();
+                g_level.setCurrentPlayer(1);
+                s_lastBtn = g_heldButtons = pad2.buttons;
+                startOsk(OSK_TARGET_GUEST, "Player 2 Name:", g_guestName, PLAYER_NAME_MAX);
+                g_level.setCurrentPlayer(0);
             }
-            s_lastDirs = currentBtn & RDIRS;
+            s_startWas = start;
+            static bool s_told = false;
+            if (s.screen != SCREEN_GAME || !inputSecondPad()) s_told = false;
+            else if (!s_told && s.screen == SCREEN_GAME && playerCanJoin()) {
+                s_told = true;
+#if defined(REMOTE_POINTER)
+                hudChatMessage("Player 2: press START or HOME to join");
+#else
+                hudChatMessage("Player 2: press START to join");
+#endif
+            }
         }
-
-        if (menuOskUpdate(s)) continue;
-
-        const unsigned int NAV = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT
-                               | BTN_LTRIGGER | BTN_RTRIGGER;
-        bool navOnly = pressed && (pressed & ~NAV) == 0;
-        unsigned int sigBefore = menuSelectionSig(s);
-        unsigned int optBefore = optionsValueSig();
-        AppScreen screenBefore = s.screen;
-
-        unsigned int pMenu = pressed | repeat;
-        if (Screen* cur = menuScreen(s.screen)) {
-
-            cur->handleInput(s, menuFaceSwap(controlSchemeMenuAlias(pMenu)),
-                             menuFaceSwap(controlSchemeMenuAlias(pad.buttons)));
-        } else {
-
-            profBegin(PROF_XUPDATE);
-            gameUpdate(s, inGameMenu ? pMenu
-                       : (pressed | (repeat & (BTN_LEFT | BTN_RIGHT))), pad);
-            profEnd(PROF_XUPDATE);
-        }
-
-        if (pressed && (screenBefore != SCREEN_GAME || g_optionsOpen) &&
-            (!navOnly || menuSelectionSig(s) != sigBefore)) {
-            const unsigned int m = menuFaceSwap(controlSchemeMenuAlias(pressed));
-            const bool options = g_optionsOpen;
-            if (navOnly)
-                uiSound(options && optionsValueSig() != optBefore ? UI_SFX_SCROLL : UI_SFX_FOCUS);
-            else if (m & BTN_CIRCLE)
-                uiSound(UI_SFX_BACK);
-            else
-                uiSound(UI_SFX_PRESS);
-        }
+#endif
+        if (keyboard) continue;
 
         panoramaSetLoaded(!g_worldBuilt || g_saveRequested || gameSettling());
         if (!g_worldBuilt || g_saveRequested) optionsFlush();
@@ -857,6 +1008,24 @@ int main(int argc, char* argv[]) {
         if (!started) continue;
         fpsFrames++;
 
+#if MAX_LOCAL_PLAYERS > 1
+        if (splitDrawAll(s)) {
+            if (s_wide >= 0) {
+                g_level.setCurrentPlayer(s_wide);
+                g_renderer.SetupOrtho2D();
+                g_renderer.StateSetDepthTestEnable(false);
+                overlayScreen()->render(s);
+                gameHintsDraw(s);
+#if defined(REMOTE_POINTER)
+                lcePointerDraw();
+#endif
+                g_renderer.StateSetDepthTestEnable(true);
+                g_level.setCurrentPlayer(0);
+            }
+            g_renderer.EndFrame();
+            continue;
+        }
+#endif
         if (s.screen == SCREEN_GAME) {
             profBegin(PROF_XRENDER);
             const bool saving = g_saveRequested;
@@ -1014,7 +1183,7 @@ int main(int argc, char* argv[]) {
                 if (g_showCoords && g_worldBuilt && g_level.player) {
                     char posBuf[48];
                     std::snprintf(posBuf, sizeof(posBuf), "X %d  Y %d  Z %d",
-                                  (int)floorf(g_level.player->x),
+                                  (int)floorf(g_level.player->x) - dimShiftX(g_dimension),
                                   (int)floorf(g_level.player->y - 1.62f),
                                   (int)floorf(g_level.player->z));
                     fontDrawTextShadow(&s.font, 10, ty, posBuf, 0xFFE0E0E0u, 1.0f);

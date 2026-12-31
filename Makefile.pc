@@ -4,7 +4,7 @@ OUT      = build/pc
 BIN      = $(OUT)/mcpsp
 PC_SRCS  = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
            src/platform/pc/sys_pc.cpp src/platform/pc/input_pc.cpp src/platform/pc/boot_pc.cpp \
-           src/platform/pc/dialog_pc.cpp src/platform/pc/power_pc.cpp src/platform/pc/sound_pc.cpp \
+           src/platform/pc/dialog_pc.cpp src/platform/dialog_pad.cpp src/platform/pc/power_pc.cpp src/platform/pc/sound_pc.cpp \
            src/render/gl/render_gl.cpp
 
 CXX      ?= g++

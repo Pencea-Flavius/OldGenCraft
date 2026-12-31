@@ -39,12 +39,13 @@ void ControlledByPlayerGoal::stop() {
 }
 
 bool ControlledByPlayerGoal::canUse() {
-    LocalPlayer* player = mob->rider == (Entity*)mob->level->player ? mob->level->player : 0;
+    LocalPlayer* player = mob->level->isLocalPlayer(mob->rider) ? (LocalPlayer*)mob->rider : 0;
     return mob->isAlive() && player && (boosting || ((Pig*)mob)->canBeControlledByRider());
 }
 
 void ControlledByPlayerGoal::tick() {
-    LocalPlayer* player = mob->level->player;
+    LocalPlayer* player = (LocalPlayer*)mob->rider;
+    if (!mob->level->isLocalPlayer(player)) return;
     PathfinderMob* pig = (PathfinderMob*)mob;
 
     float yrd = Mth::wrapDegrees(player->yRot - mob->yRot) * 0.5f;

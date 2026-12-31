@@ -368,6 +368,25 @@ void setPointers(const Vtx* v) {
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), &v->u);
 }
 
+bool s_split = false;
+float s_view[4], s_canvas[4], s_canvasK = 1;
+int s_uiShift[2];
+bool s_canvasOrtho = false;
+
+void viewport(bool through) {
+    bool all = !through && top(Renderer::MATRIX_MODE_PROJECTION)[11] != 0;
+    if (through && s_verts.size() <= 6) {
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (const Vtx& v : s_verts) { x0 = std::min(x0, v.x); x1 = std::max(x1, v.x); y0 = std::min(y0, v.y); y1 = std::max(y1, v.y); }
+        all = x0 <= 0 && y0 <= 0 && x1 >= SW && y1 >= SH;
+    }
+
+    s_canvasOrtho = through && !all;
+    const float* r = all || through ? s_view : s_canvas;
+    const float dx = all || through ? 0 : s_uiShift[0] * s_canvasK, dy = all || through ? 0 : s_uiShift[1] * s_canvasK;
+    glViewport((int)lroundf(r[0] + dx), s_winH - (int)lroundf(r[1] + dy + r[3]), (int)lroundf(r[2]), (int)lroundf(r[3]));
+}
+
 void draw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer::eVertexType vType) {
     if (count <= 0 || !data) return;
     applyTouched();
@@ -401,9 +420,14 @@ void draw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer::
         default: break;
     }
     if (!vbo && s_verts.empty()) return;
+    if (s_split) viewport(through);
 
     glMatrixMode(GL_PROJECTION);
-    if (through) { glLoadIdentity(); glOrtho(0, SW, SH, 0, 0, -65535.0); }
+    if (through && s_split && s_canvasOrtho) {
+        const float l = (s_view[0] - s_canvas[0]) / s_canvasK - s_uiShift[0], t = (s_view[1] - s_canvas[1]) / s_canvasK - s_uiShift[1];
+        glLoadIdentity();
+        glOrtho(l, l + s_view[2] / s_canvasK, t + s_view[3] / s_canvasK, t, 0, -65535.0);
+    } else if (through) { glLoadIdentity(); glOrtho(0, SW, SH, 0, 0, -65535.0); }
     else glLoadMatrixf(top(Renderer::MATRIX_MODE_PROJECTION));
     glMatrixMode(GL_MODELVIEW);
     const float* view = top(Renderer::MATRIX_MODE_VIEW);
@@ -568,6 +592,7 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     s_arenaUsed = 0;
     vboSweep();
     SDL_GL_GetDrawableSize(pcWindow(), &s_winW, &s_winH);
+    ViewSet(0, 1, false);
     glViewport(0, 0, s_winW, s_winH);
 
     StateSetDepthFunc(CMP_GEQUAL);
@@ -660,7 +685,7 @@ int  Renderer::FrameSteps() { return 1; }
 void Renderer::SetupPerspective(float fovDeg, float zNear, float zFar) {
     MatrixMode(MATRIX_MODE_PROJECTION);
     MatrixSetIdentity();
-    MatrixPerspective(fovDeg, (float)SW / (float)SH, zNear, zFar);
+    MatrixPerspective(fovDeg, ViewAspect(), zNear, zFar);
     MatrixMode(MATRIX_MODE_VIEW);
     MatrixSetIdentity();
     MatrixMode(MATRIX_MODE_MODEL);
@@ -847,11 +872,21 @@ void Renderer::StateSetTextureEnvColour(unsigned int abgr) {
 
 void Renderer::StateSetScissor(int x0, int y0, int w, int h) {
     const int x1 = x0 + w, y1 = y0 + h;
+    if (s_split) {
+        const bool all = x0 <= 0 && y0 <= 0 && x1 >= SW && y1 >= SH;
+        const float ox = s_canvas[0] + s_uiShift[0] * s_canvasK, oy = s_canvas[1] + s_uiShift[1] * s_canvasK;
+        const float vx1 = s_view[0] + s_view[2], vy1 = s_view[1] + s_view[3];
+        const float a = all ? s_view[0] : std::max(s_view[0], ox + x0 * s_canvasK), c = all ? vx1 : std::min(vx1, ox + x1 * s_canvasK);
+        const float b = all ? s_view[1] : std::max(s_view[1], oy + y0 * s_canvasK), d = all ? vy1 : std::min(vy1, oy + y1 * s_canvasK);
+        glScissor((int)lroundf(a), s_winH - (int)lroundf(d), std::max(0, (int)lroundf(c) - (int)lroundf(a)), std::max(0, (int)lroundf(d) - (int)lroundf(b)));
+        return;
+    }
     const int wx0 = x0 * s_winW / SW, wx1 = x1 * s_winW / SW;
     const int wy0 = (SH - y1) * s_winH / SH, wy1 = (SH - y0) * s_winH / SH;
     glScissor(wx0, wy0, wx1 - wx0, wy1 - wy0);
 }
 void Renderer::StateSetClearDepth(unsigned int depth) { glClearDepth(depth / 65535.0); }
+void Renderer::StateSetClearColour(unsigned int abgr) { s_clearColour = abgr; }
 void Renderer::Clear(int flags) {
     glClearColor(channel(s_clearColour, 0), channel(s_clearColour, 8), channel(s_clearColour, 16), channel(s_clearColour, 24));
     GLbitfield b = 0;
@@ -906,6 +941,25 @@ void* Renderer::FrameAlloc(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::FrameAllocPriority(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::ListAlloc(int bytes) { return arenaAlloc(bytes); }
 unsigned int Renderer::FrameId() { return s_frameId; }
-void Renderer::UiSpare(int* x, int* y) { *x = 0; *y = 0; }
-void Renderer::UiShift(int, int) {}
+
+void Renderer::UiSpare(int* x, int* y) {
+    *x = s_split ? (int)((s_view[2] / s_canvasK - SW) / 2) : 0;
+    *y = s_split ? (int)((s_view[3] / s_canvasK - SH) / 2) : 0;
+}
+void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
+void Renderer::ViewSet(int slot, int count, bool side) {
+    if (s_split && count < 2) glViewport(0, 0, s_winW, s_winH);
+    s_split = count > 1;
+    s_uiShift[0] = s_uiShift[1] = 0;
+    s_view[2] = (float)(s_split && side ? s_winW / 2 : s_winW);
+    s_view[3] = (float)(s_split && !side ? s_winH / 2 : s_winH);
+    s_view[0] = side ? s_view[2] * slot : 0;
+    s_view[1] = side ? 0 : s_view[3] * slot;
+    s_canvasK = std::min(s_view[2] / SW, s_view[3] / SH);
+    s_canvas[2] = SW * s_canvasK; s_canvas[3] = SH * s_canvasK;
+    s_canvas[0] = s_view[0] + (s_view[2] - s_canvas[2]) / 2;
+    s_canvas[1] = s_view[1] + (s_view[3] - s_canvas[3]) / 2;
+    StateSetScissor(0, 0, SW, SH);
+}
+float Renderer::ViewAspect() { return s_split ? s_view[2] / s_view[3] : (float)SW / SH; }
 void Renderer::UiFill(bool) {}

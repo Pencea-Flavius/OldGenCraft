@@ -4,6 +4,7 @@
 
 #include <vector>
 #include "world/phys/aabb.h"
+#include "world/level/local_players.h"
 #include "world/level/world.h"
 #include "world/level/saveddata/saved_data_storage.h"
 #include <string>
@@ -33,6 +34,29 @@ public:
     Entity* chunkEntityHead[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
 
     LocalPlayer* player;
+    LocalPlayer* players[MAX_LOCAL_PLAYERS] = {};
+    int playerCount = 0;
+
+    void seatPlayer(int slot, LocalPlayer* p) {
+        players[slot] = p;
+        playerCount = 0;
+        for (int i = 0; i < MAX_LOCAL_PLAYERS; i++) if (players[i]) playerCount = i + 1;
+        if (!isLocalPlayer(player)) player = players[0];
+    }
+
+#if MAX_LOCAL_PLAYERS > 1
+    void setCurrentPlayer(int slot);
+    void forgetPlayerState();
+#else
+    void setCurrentPlayer(int) {}
+    void forgetPlayerState() {}
+#endif
+    int  currentPlayerIdx() const { for (int i = 1; i < playerCount; i++) if (players[i] == player) return i; return 0; }
+    bool isLocalPlayer(const void* e) const { for (int i = 0; i < playerCount; i++) if ((const void*)players[i] == e) return true; return false; }
+
+    const char* currentPlayerName() const { return currentPlayerIdx() ? "Player2" : "Player"; }
+
+    inline LocalPlayer* nearestPlayer(float x, float y, float z) const;
     bool isClientSide;
 
     int spawnX, spawnY, spawnZ;

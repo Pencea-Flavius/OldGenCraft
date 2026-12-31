@@ -50,4 +50,17 @@ public:
     virtual void doWaterSplashEffect();
 };
 
+#include "world/level/level.h"
+inline LocalPlayer* Level::nearestPlayer(float x, float y, float z) const {
+    LocalPlayer* best = players[0];
+    if (playerCount < 2) return best;
+    float bestD = 3.4028235e38f;
+    for (int i = 0; i < playerCount; i++) {
+        const float dx = players[i]->x - x, dy = players[i]->y - y, dz = players[i]->z - z;
+        const float d = dx * dx + dy * dy + dz * dz;
+        if (d < bestD) { bestD = d; best = players[i]; }
+    }
+    return best;
+}
+
 #endif

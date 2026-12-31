@@ -43,7 +43,7 @@ void FallingTile::init() {
 }
 
 static bool inSight(Level* level, float x, float y, float z) {
-    const Entity* p = level->player;
+    const Entity* p = level->nearestPlayer(x, y, z);
     return p && (p->x - x) * (p->x - x) + (p->y - y) * (p->y - y) + (p->z - z) * (p->z - z) < 16 * 16;
 }
 
@@ -110,7 +110,8 @@ void FallingTile::causeFallDamage(float distance) {
     if (dmg <= 0) return;
     static EntityList entities;
     level->getEntities(this, bb, entities);
-    if (level->player && level->player->bb.intersects(bb)) entities.push_back((Entity*)level->player);
+    for (int i = 0; i < level->playerCount; i++)
+        if (level->players[i]->bb.intersects(bb)) entities.push_back((Entity*)level->players[i]);
     const DamageSource& source = tile == BLOCK_ANVIL ? DamageSource::anvil : DamageSource::fallingBlock;
     int hurt = Mth::floor(dmg * fallDamageAmount);
     if (hurt > fallDamageMax) hurt = fallDamageMax;

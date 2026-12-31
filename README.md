@@ -78,8 +78,39 @@ care about.
 - The **console interface**: crafting by category, the tutorial world, 60 achievements, skin
   packs and texture packs.
 
-There is no multiplayer. You will have to show your house to people the old way, by handing
-them the console.
+- **Split screen for two**, on the same TV. More about it [below](#split-screen).
+
+There is no online multiplayer. You will have to show your house to people the old way, on the
+couch.
+
+## Split screen
+
+New in 2.2.0, on the **PlayStation 2, Wii, GameCube, Xbox and PC**.
+
+<table align="center">
+<tr>
+<td align="center" width="50%"><img src=".github/assets/split-ps2.png" alt="Two players looking at each other in a desert village"><br>PlayStation 2</td>
+<td align="center" width="50%"><img src=".github/assets/split-wii.png" alt="Two players back to back at dusk, with zombies and a skeleton around"><br>Wii</td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src=".github/assets/split-gamecube.png" alt="One player in a village, the other one in the Nether"><br>GameCube</td>
+<td align="center" width="50%"><img src=".github/assets/split-xbox.png" alt="One player in a village while the other one is in the inventory"><br>Xbox</td>
+</tr>
+</table>
+
+<div align="center"><sub>Taken in emulators.</sub></div>
+
+- **To join,** press START on the second controller while you are in a world, and pick a name. The
+  game remembers it for next time. To leave, use the second player's pause menu.
+- **Everyone has their own** inventory, health, experience, Ender Chest, bed, skin and controls, and
+  they are saved with the world.
+- **Go where you want.** One can be in the Nether while the other one stays home.
+- **It costs a bit:** with two players the consoles run at up to 30 FPS and the view distance is
+  shorter. The tutorial world is for one player.
+
+> [!NOTE]
+> **Split screen has not been tested enough on real consoles yet.** If you try it on yours, please
+> [tell us how it went](#reporting-a-bug).
 
 ## On Android
 

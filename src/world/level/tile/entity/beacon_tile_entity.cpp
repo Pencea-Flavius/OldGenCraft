@@ -30,7 +30,7 @@ void BeaconTileEntity::tick() {
     else active = levels > 0;
     applyEffects();
 
-    if (const Player* p = level->player)
+    if (const Player* p = level->nearestPlayer(x, y, z))
         if (levels == 4 && before < 4 && fabsf(p->x - x) <= 10.5f && fabsf(p->z - z) <= 10.5f && p->y >= y - 9 && p->y <= y + 7)
             achievementAward(ACH_BEACONATOR);
 }
@@ -53,8 +53,12 @@ done:
 }
 
 void BeaconTileEntity::applyEffects() {
-    Player* p = level->player;
-    if (!active || primary <= 0 || !p || !p->isAlive()) return;
+    if (!active || primary <= 0) return;
+    for (int i = 0; i < level->playerCount; i++) applyEffects(level->players[i]);
+}
+
+void BeaconTileEntity::applyEffects(Player* p) {
+    if (!p->isAlive()) return;
     const float r = (float)(levels * 10 + 10);
     if (p->bb.x1 <= x - r || p->bb.x0 >= x + 1 + r || p->bb.z1 <= z - r || p->bb.z0 >= z + 1 + r ||
         p->bb.y1 <= y - r) return;

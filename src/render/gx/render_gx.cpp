@@ -26,9 +26,12 @@ int g_vcLast, g_vcMin, g_vcMax, g_listBadFinishRet;
 
 namespace {
 const int SW = Renderer::SCREEN_WIDTH, SH = Renderer::SCREEN_HEIGHT;
-const int FBW = 640, FBH = 480;
-const int VX0 = (FBW - SW) / 2, VY0 = (FBH - SH) / 2;
+const int FRAME_W = 640, FRAME_H = 480;
+
+int FBW = FRAME_W, FBH = FRAME_H, VIEW_X = 0, VIEW_Y = 0;
 float s_aspectK = (480.0f / 272.0f) / (4.0f / 3.0f);
+float s_tvK = s_aspectK;
+float s_viewAspect = 480.0f / 272.0f;
 int s_uiShift[2] = { 0, 0 };
 bool s_uiFill = false;
 float s_uiK = 1;
@@ -636,7 +639,7 @@ void applyMatrices(bool through, bool lit, bool chunk, bool fogOn) {
         pm[2][3] = -0.001f;
         pm[3][3] = 1;
         GX_LoadProjectionMtx(pm, GX_ORTHOGRAPHIC);
-        GX_SetViewport(0, 0, FBW, FBH, 0, 1);
+        GX_SetViewport(VIEW_X, VIEW_Y, FBW, FBH, 0, 1);
         guMtxIdentity(mv);
         GX_LoadPosMtxImm(mv, GX_PNMTX0);
         GX_SetFog(GX_FOG_NONE, 0, 1, 0.1f, 1, gxColour(0));
@@ -655,8 +658,8 @@ void applyMatrices(bool through, bool lit, bool chunk, bool fogOn) {
     }
     GX_LoadProjectionMtx(pm, persp ? GX_PERSPECTIVE : GX_ORTHOGRAPHIC);
     const float zn = 1 - (Z_NEAR + s_depthBias) / 65535.0f, zf = 1 - (Z_FAR + s_depthBias) / 65535.0f;
-    if (persp) GX_SetViewport(0, 0, FBW, FBH, zn, zf);
-    else GX_SetViewport(UI_OX, UI_OY, SW * s_uiK, SH * s_uiK, zn, zf);
+    if (persp) GX_SetViewport(VIEW_X, VIEW_Y, FBW, FBH, zn, zf);
+    else GX_SetViewport(VIEW_X + UI_OX, VIEW_Y + UI_OY, SW * s_uiK, SH * s_uiK, zn, zf);
 
     mul(view, rest, top(Renderer::MATRIX_MODE_VIEW));
     loadModel(view, lit, chunk);
@@ -899,7 +902,10 @@ static int s_margin = 0;
 void renderGxSetMargins(bool on) { s_margin = on ? 24 : 0; }
 int renderGxMargins() { return s_margin; }
 
-void renderGxSetWidescreen(bool wide) { s_aspectK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f); }
+void renderGxSetWidescreen(bool wide) {
+    s_tvK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f);
+    if (FBW == FRAME_W && FBH == FRAME_H) s_aspectK = s_tvK;
+}
 
 #if defined(PLATFORM_GC)
 bool renderGxTvIsWide() { return false; }
@@ -929,8 +935,8 @@ void Renderer::Initialise() {
     DCInvalidateRange(s_fifo, sizeof s_fifo);
     GX_Init(MEM_K0_TO_K1(s_fifo), sizeof s_fifo);
     GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
-    GX_SetDispCopySrc(0, 0, FBW, FBH);
-    GX_SetDispCopyDst(rm->fbWidth, GX_SetDispCopyYScale(GX_GetYScaleFactor(FBH, rm->xfbHeight)));
+    GX_SetDispCopySrc(0, 0, FRAME_W, FRAME_H);
+    GX_SetDispCopyDst(rm->fbWidth, GX_SetDispCopyYScale(GX_GetYScaleFactor(FRAME_H, rm->xfbHeight)));
     s_tv = rm;
     s_filterSet = -1;
     GX_SetFieldMode(rm->field_rendering, rm->viHeight == 2 * rm->xfbHeight ? GX_ENABLE : GX_DISABLE);
@@ -959,7 +965,7 @@ void Renderer::Initialise() {
     for (int m = 0; m < 3; m++) { s_stack[m].top = 0; identity(s_stack[m].m[0].m); }
     identity(s_texMatrix);
     s_lastRetrace = s_retraces;
-    printf("render: GX up, %dx%d -> xfb %d lines\n", FBW, FBH, rm->xfbHeight);
+    printf("render: GX up, %dx%d -> xfb %d lines\n", FRAME_W, FRAME_H, rm->xfbHeight);
 }
 void Renderer::Terminate() { GX_DrawDone(); VIDEO_SetBlack(true); VIDEO_Flush(); VIDEO_WaitVSync(); }
 bool Renderer::StartFrame(unsigned int clearAbgr) {
@@ -996,10 +1002,10 @@ static void gammaPass() {
     static float s_curveExp = 0;
     if (s_gammaExp == 1) return;
     if (!s_plane[0]) {
-        unsigned char* const p = (unsigned char*)memalign(32, 3 * FBW * FBH);
+        unsigned char* const p = (unsigned char*)memalign(32, 3 * FRAME_W * FRAME_H);
         if (!p) return;
-        DCInvalidateRange(p, 3 * FBW * FBH);
-        for (int c = 0; c < 3; c++) s_plane[c] = p + c * FBW * FBH;
+        DCInvalidateRange(p, 3 * FRAME_W * FRAME_H);
+        for (int c = 0; c < 3; c++) s_plane[c] = p + c * FRAME_W * FRAME_H;
     }
     if (s_curveExp != s_gammaExp) {
         s_curveExp = s_gammaExp;
@@ -1009,9 +1015,9 @@ static void gammaPass() {
     static const u32 kCopy[3] = { GX_CTF_R8, GX_CTF_G8, GX_CTF_B8 };
     GX_SetCopyFilter(GX_FALSE, s_tv->sample_pattern, GX_FALSE, 0);
     s_filterSet = -1;
-    GX_SetTexCopySrc(0, 0, FBW, FBH);
+    GX_SetTexCopySrc(0, 0, FRAME_W, FRAME_H);
     for (int c = 0; c < 3; c++) {
-        GX_SetTexCopyDst(FBW, FBH, kCopy[c], GX_FALSE);
+        GX_SetTexCopyDst(FRAME_W, FRAME_H, kCopy[c], GX_FALSE);
         GX_CopyTex(s_plane[c], GX_FALSE);
     }
     GX_PixModeSync();
@@ -1022,11 +1028,11 @@ static void gammaPass() {
 
     Mtx44 pm;
     Mtx mv;
-    guOrtho(pm, 0, FBH, 0, FBW, 0, 1);
+    guOrtho(pm, 0, FRAME_H, 0, FRAME_W, 0, 1);
     guMtxIdentity(mv);
     GX_LoadProjectionMtx(pm, GX_ORTHOGRAPHIC);
     GX_LoadPosMtxImm(mv, GX_PNMTX0);
-    GX_SetViewport(0, 0, FBW, FBH, 0, 1);
+    GX_SetViewport(0, 0, FRAME_W, FRAME_H, 0, 1);
     GX_SetFog(GX_FOG_NONE, 0, 1, 0.1f, 1, gxColour(0));
     applyChannels(false, false);
     GX_SetNumTexGens(1);
@@ -1039,7 +1045,7 @@ static void gammaPass() {
     setVtxMode(0);
     for (int c = 0; c < 3; c++) {
         GXTexObj o;
-        GX_InitTexObjCI(&o, s_plane[c], FBW, FBH, GX_TF_CI8, GX_CLAMP, GX_CLAMP, GX_FALSE, GX_TLUT0);
+        GX_InitTexObjCI(&o, s_plane[c], FRAME_W, FRAME_H, GX_TF_CI8, GX_CLAMP, GX_CLAMP, GX_FALSE, GX_TLUT0);
         GX_InitTexObjLOD(&o, GX_NEAR, GX_NEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
         GX_LoadTexObj(&o, GX_TEXMAP0);
         GX_SetTevColor(GX_TEVREG0, gxColour(0xFF000000u | 0xFFu << (8 * c)));
@@ -1047,7 +1053,7 @@ static void gammaPass() {
         GX_Begin(GX_QUADS, FMT_STREAM, 4);
         for (int i = 0; i < 4; i++) {
             const float u = i == 1 || i == 2, v = i >= 2;
-            GX_Position3f32(u * FBW, v * FBH, 0);
+            GX_Position3f32(u * FRAME_W, v * FRAME_H, 0);
             GX_Color4u8(255, 255, 255, 255);
             GX_TexCoord2f32(u, v);
         }
@@ -1057,7 +1063,7 @@ static void gammaPass() {
 #endif
 
 void Renderer::EndFrame() {
-    GX_SetScissor(0, 0, FBW, FBH);
+    GX_SetScissor(0, 0, FRAME_W, FRAME_H);
 #if !defined(PLATFORM_GC)
     gammaPass();
 #endif
@@ -1109,11 +1115,11 @@ void Renderer::EndFrame() {
 void Renderer::FinishFrame() { GX_DrawDone(); }
 void Renderer::ListSync() {}
 void Renderer::DeferFree(void* p) { if (p) s_freeLater.push_back(p); }
-int  Renderer::FrameSteps() { return 1; }
+int  Renderer::FrameSteps() { return g_fpsCap30 ? 2 : 1; }
 void Renderer::SetupPerspective(float fovDeg, float zNear, float zFar) {
     MatrixMode(MATRIX_MODE_PROJECTION);
     MatrixSetIdentity();
-    MatrixPerspective(fovDeg, (float)SW / (float)SH, zNear, zFar);
+    MatrixPerspective(fovDeg, s_viewAspect, zNear, zFar);
     MatrixMode(MATRIX_MODE_VIEW);
     MatrixSetIdentity();
     MatrixMode(MATRIX_MODE_MODEL);
@@ -1144,11 +1150,11 @@ size_t g_iconPngSize = 0;
 #endif
 bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     if (shrink < 1) shrink = 1;
-    if (outW <= 0) outW = shrink == 1 ? FBW : SW / shrink;
-    if (outH <= 0) outH = shrink == 1 ? FBH : SH / shrink;
-    shrink = FBH / outH < FBW / outW ? FBH / outH : FBW / outW;
+    if (outW <= 0) outW = shrink == 1 ? FRAME_W : SW / shrink;
+    if (outH <= 0) outH = shrink == 1 ? FRAME_H : SH / shrink;
+    shrink = FRAME_H / outH < FRAME_W / outW ? FRAME_H / outH : FRAME_W / outW;
     if (shrink < 1) return false;
-    const int x0 = (FBW - outW * shrink) / 2, y0 = (FBH - outH * shrink) / 2;
+    const int x0 = (FRAME_W - outW * shrink) / 2, y0 = (FRAME_H - outH * shrink) / 2;
     GX_DrawDone();
 #if defined(PLATFORM_GC)
 
@@ -1282,16 +1288,17 @@ void Renderer::StateSetTextureOffset(float u, float v) { s_texOffset[0] = u; s_t
 void Renderer::StateSetTextureMatrix(const float* m16) { memcpy(s_texMatrix, m16, sizeof s_texMatrix); }
 void Renderer::StateSetTextureEnvColour(unsigned int abgr) { s_envColour = abgr; }
 void Renderer::StateSetScissor(int x, int y, int w, int h) {
-    if (x <= 0 && y <= 0 && x + w >= SW && y + h >= SH) { GX_SetScissor(0, 0, FBW, FBH); return; }
+    if (x <= 0 && y <= 0 && x + w >= SW && y + h >= SH) { GX_SetScissor(VIEW_X, VIEW_Y, FBW, FBH); return; }
     int x0 = (int)(UI_OX + x * s_uiK), y0 = (int)(UI_OY + y * s_uiK), x1 = (int)(x0 + w * s_uiK), y1 = (int)(y0 + h * s_uiK);
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > FBW) x1 = FBW;
     if (y1 > FBH) y1 = FBH;
     if (x1 <= x0 || y1 <= y0) { x0 = y0 = 0; x1 = y1 = 1; }
-    GX_SetScissor(x0, y0, x1 - x0, y1 - y0);
+    GX_SetScissor(VIEW_X + x0, VIEW_Y + y0, x1 - x0, y1 - y0);
 }
 void Renderer::StateSetClearDepth(unsigned int depth) { s_clearDepth = depth; }
+void Renderer::StateSetClearColour(unsigned int abgr) { s_clearColour = abgr; }
 void Renderer::Clear(int flags) {
     s_lastValid = false;
     if (!(flags & (CLEAR_COLOUR | CLEAR_DEPTH))) return;
@@ -1371,3 +1378,19 @@ void Renderer::UiSpare(int* x, int* y) { *x = (int)((FBW / s_uiK - SW) / 2) - (i
 void Renderer::UiScale(float k) { s_uiK = k; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }
+#if MAX_LOCAL_PLAYERS > 1
+void Renderer::ViewSet(int slot, int count, bool side) {
+    const bool split = count > 1;
+    const float tv = (480.0f / 272.0f) / s_tvK;
+    FBW = split && side ? FRAME_W / 2 : FRAME_W;
+    FBH = split && !side ? FRAME_H / 2 : FRAME_H;
+    VIEW_X = side ? FBW * slot : 0;
+    VIEW_Y = side ? 0 : FBH * slot;
+    s_aspectK = split ? 1.0f : s_tvK;
+    s_viewAspect = !split ? 480.0f / 272.0f : side ? tv / 2 : tv * 2;
+    s_uiShift[0] = s_uiShift[1] = 0;
+    s_lastValid = false;
+    StateSetScissor(0, 0, SW, SH);
+}
+float Renderer::ViewAspect() { return s_viewAspect; }
+#endif

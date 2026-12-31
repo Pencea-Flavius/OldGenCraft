@@ -3,47 +3,54 @@
 #include <kernel.h>
 #include <libpad.h>
 #include <loadfile.h>
+#include "world/level/level.h"
 
 namespace {
-alignas(64) char s_padBuf[256];
-bool s_open = false, s_analogSet = false;
 
 void neutral(InputPad* pad) {
     pad->buttons = 0;
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
 }
 
-InputPad s_now;
-volatile unsigned int s_tapped = 0;
-volatile int s_unread = 0;
+struct Port {
+    alignas(64) char buf[256];
+    bool open, analogSet;
+    InputPad now;
+    volatile unsigned int tapped;
+    volatile int unread;
+    int bad;
+} s_port[MAX_LOCAL_PLAYERS];
 int s_wake = -1, s_intc = -1;
 
-bool readPad(InputPad* pad);
-void freshen() {
-    if (!s_analogSet) return;
+bool readPad(int port, InputPad* pad);
+void freshen(int port) {
+    Port& o = s_port[port];
+    if (!o.analogSet) return;
     InputPad p;
-    if (!readPad(&p)) return;
+    if (!readPad(port, &p)) return;
     DI();
-    s_tapped |= p.buttons & ~s_now.buttons;
-    s_now = p;
+    o.tapped |= p.buttons & ~o.now.buttons;
+    o.now = p;
     EI();
 }
 
 int onVblank(int) { iSignalSema(s_wake); ExitHandler(); return 0; }
 void padThread(void*) {
-    int bad = 0;
     for (;;) {
         WaitSema(s_wake);
-        InputPad p;
+        for (int i = 0; i < MAX_LOCAL_PLAYERS; i++) {
+            Port& o = s_port[i];
+            InputPad p;
 
-        if (readPad(&p)) bad = 0;
-        else if (++bad < 2) p = s_now;
-        DI();
+            if (readPad(i, &p)) o.bad = 0;
+            else if (++o.bad < 2) p = o.now;
+            DI();
 
-        if (++s_unread > 15) s_tapped = 0;
-        s_tapped |= p.buttons & ~s_now.buttons;
-        s_now = p;
-        EI();
+            if (++o.unread > 15) o.tapped = 0;
+            o.tapped |= p.buttons & ~o.now.buttons;
+            o.now = p;
+            EI();
+        }
     }
 }
 }
@@ -56,8 +63,10 @@ void inputInit() {
         SifLoadModule("rom0:PADMAN", 0, 0);
     }
     if (padInit(0) != 1) return;
-    s_open = padPortOpen(0, 0, s_padBuf) != 0;
-    neutral(&s_now);
+    for (int i = 0; i < MAX_LOCAL_PLAYERS; i++) {
+        s_port[i].open = padPortOpen(i, 0, s_port[i].buf) != 0;
+        neutral(&s_port[i].now);
+    }
     ee_sema_t sema = {};
     sema.max_count = 1;
     s_wake = CreateSema(&sema);
@@ -75,22 +84,23 @@ void inputInit() {
 }
 
 namespace {
-bool readPad(InputPad* pad) {
+bool readPad(int port, InputPad* pad) {
+    Port& o = s_port[port];
     neutral(pad);
-    if (!s_open) return false;
-    const int state = padGetState(0, 0);
+    if (!o.open) return false;
+    const int state = padGetState(port, 0);
     if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) {
-        if (state == PAD_STATE_DISCONN) s_analogSet = false;
+        if (state == PAD_STATE_DISCONN) o.analogSet = false;
         return false;
     }
 
-    if (!s_analogSet && state == PAD_STATE_STABLE) {
-        padSetMainMode(0, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
-        s_analogSet = true;
+    if (!o.analogSet && state == PAD_STATE_STABLE) {
+        padSetMainMode(port, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
+        o.analogSet = true;
         return false;
     }
     struct padButtonStatus st;
-    if (padRead(0, 0, &st) == 0 || !st.mode || !st.btns) return false;
+    if (padRead(port, 0, &st) == 0 || !st.mode || !st.btns) return false;
     pad->buttons = 0xFFFFu ^ st.btns;
     if ((st.mode >> 4) == 0x7) {
         pad->lx = st.ljoy_h; pad->ly = st.ljoy_v;
@@ -102,21 +112,25 @@ bool readPad(InputPad* pad) {
 }
 }
 
-void inputPeek(InputPad* pad) {
-    if (s_wake < 0) { readPad(pad); return; }
-    freshen();
+void inputPeekPlayer(int port, InputPad* pad) {
+    if (s_wake < 0) { readPad(port, pad); return; }
+    Port& o = s_port[port];
+    freshen(port);
     DI();
-    *pad = s_now;
-    pad->buttons |= s_tapped;
-    s_tapped = 0;
-    s_unread = 0;
+    *pad = o.now;
+    pad->buttons |= o.tapped;
+    o.tapped = 0;
+    o.unread = 0;
     EI();
 }
+void inputPeek(InputPad* pad) { inputPeekPlayer(0, pad); }
+bool inputSecondPad() { return s_port[1].analogSet; }
 void inputSticks(InputPad* pad) {
-    if (s_wake < 0) { readPad(pad); return; }
-    freshen();
+    const int port = g_level.currentPlayerIdx();
+    if (s_wake < 0) { readPad(port, pad); return; }
+    freshen(port);
     DI();
-    *pad = s_now;
+    *pad = s_port[port].now;
     EI();
 }
 

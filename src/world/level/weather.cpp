@@ -33,7 +33,7 @@ void weatherPrepare(World* w) {
 
 void weatherTick(World* w) {
 
-    if (dimHasCeiling()) return;
+    if (g_dimSplit ? !dimIsLive(DIM_OVERWORLD) : dimHasCeiling()) return;
     if (w->lightningTime > 0) w->lightningTime--;
 
     if (w->lightningBoltTime > 0) w->lightningBoltTime--;

@@ -21,7 +21,7 @@ bool BegGoal::canUse() {
 }
 
 bool BegGoal::canContinueToUse() {
-    if (!player || !player->isAlive()) return false;
+    if (!player || !wolf->level->isLocalPlayer(player) || !player->isAlive()) return false;
     if (wolf->distanceToSqr(player) > lookDistance * lookDistance) return false;
     wolf->setDespawnProtected();
     return lookTime > 0 && playerHoldingInteresting(player);
@@ -38,6 +38,7 @@ void BegGoal::stop() {
 }
 
 void BegGoal::tick() {
+    if (!wolf->level->isLocalPlayer(player)) return;
 
     wolf->getLookControl()->setLookAt(player->x, player->y + player->getHeadHeight(), player->z,
                                       10, wolf->getMaxHeadXRot());

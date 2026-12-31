@@ -44,7 +44,7 @@ float worldTimeOfDay(long dayTime, float a) {
 
 static int calcSkyDarken(const World* w) {
 
-    if (dimHasCeiling()) { g_skyDarkenF = 0.0f; return 0; }
+    if (g_dimSplit ? !dimIsLive(DIM_OVERWORLD) : dimHasCeiling()) { g_skyDarkenF = 0.0f; return 0; }
     float td = worldTimeOfDay(w->dayTime, 1.0f);
     float br = 1.0f - (cosf(td * 2.0f * 3.14159265f) * 2.0f + 0.5f);
     if (br < 0.0f) br = 0.0f;
@@ -58,8 +58,12 @@ static int calcSkyDarken(const World* w) {
     return (int)(br * 11.0f);
 }
 
+static float s_skyDarkenOutside = 0.0f;
+void worldSkyLook() { g_skyDarkenF = dimHasCeiling() ? 0.0f : s_skyDarkenOutside; }
 void worldUpdateSkyDarken(World* w) {
     g_skyDarken = calcSkyDarken(w);
+    s_skyDarkenOutside = g_skyDarkenF;
+    if (g_dimSplit) worldSkyLook();
 }
 
 volatile int g_terrainProgress = 0;
@@ -147,8 +151,6 @@ int worldBuildMeshesStep(World* w, int maxChunks) {
 
     extern float g_viewDist;
     const float maxD2 = g_viewDist * g_viewDist;
-    const float px = g_level.player ? g_level.player->x : 0.0f;
-    const float pz = g_level.player ? g_level.player->z : 0.0f;
     const int total = w->slotN * w->slotN;
 
     ProfScope prof(PROF_LMESH);
@@ -159,7 +161,9 @@ int worldBuildMeshesStep(World* w, int maxChunks) {
         g_meshBuildCursor++;
         if (!lc->resident) continue;
         int ox = lc->x * CHUNK_SX, oz = lc->z * CHUNK_SZ;
-        float dx = (ox + CHUNK_SX * 0.5f) - px, dz = (oz + CHUNK_SZ * 0.5f) - pz;
+        const float mx = ox + CHUNK_SX * 0.5f, mz = oz + CHUNK_SZ * 0.5f;
+        const LocalPlayer* p = g_level.nearestPlayer(mx, g_level.player ? g_level.player->y : 0.0f, mz);
+        float dx = mx - (p ? p->x : 0.0f), dz = mz - (p ? p->z : 0.0f);
 
         if (dx * dx + dz * dz <= maxD2) chunkBuildMesh(c, w, ox, oz);
         else chunkInitLazy(c, ox, oz);

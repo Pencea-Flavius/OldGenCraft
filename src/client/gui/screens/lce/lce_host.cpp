@@ -18,6 +18,7 @@
 #include "world/level/storage/worldlist.h"
 #include "world/level/levelgen/tutorial_rules.h"
 #include "platform/path.h"
+#include "world/level/local_players.h"
 
 #include <cstdio>
 #include <cstring>
@@ -25,6 +26,7 @@
 #include "platform/input.h"
 
 LceState g_lce;
+PLAYER_STATE(g_lce)
 
 namespace {
 

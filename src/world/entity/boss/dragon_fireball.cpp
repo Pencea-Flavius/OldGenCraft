@@ -38,8 +38,10 @@ void DragonFireball::onHit(Entity* hitEntity, const BlockHit*) {
     const AABB aoe = bb.grow(SPLASH_RANGE, SPLASH_RANGE / 2, SPLASH_RANGE);
     static std::vector<Entity*> es;
     level->getEntities(this, aoe, es);
-    LocalPlayer* p = level->player;
-    if (p && !p->removed && p->bb.intersects(aoe)) es.push_back(p);
+    for (int i = 0; i < level->playerCount; i++) {
+        LocalPlayer* p = level->players[i];
+        if (!p->removed && p->bb.intersects(aoe)) es.push_back(p);
+    }
     for (size_t i = 0; i < es.size(); i++) {
         Entity* e = es[i];
         if (!e->isMob()) continue;

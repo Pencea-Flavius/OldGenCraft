@@ -6,6 +6,8 @@
 #include "platform/sys.h"
 #include "world/level/dimension.h"
 #include "world/level/world.h"
+#include "world/entity/local_player.h"
+#include "world/level/level.h"
 #include "world/level/chunk/chunk_cache.h"
 
 #include "gpu/texture.h"
@@ -82,6 +84,20 @@ static inline void squareSpan(float cam, int n, int* lo, int* hi) {
     else       { *lo = pc - n / 2 + ((b & 15) >= 8 ? 1 : 0); }
     *hi = *lo + n - 1;
 }
+#if MAX_LOCAL_PLAYERS > 1
+
+static bool inOtherSquare(int cx, int cz, int n, int grow) {
+    for (int i = 0; i < g_level.playerCount; i++) {
+        int x0, x1, z0, z1;
+        squareSpan(g_level.players[i]->x, n, &x0, &x1);
+        squareSpan(g_level.players[i]->z, n, &z0, &z1);
+        if (cx >= x0 - grow && cx <= x1 + grow && cz >= z0 - grow && cz <= z1 + grow) return true;
+    }
+    return false;
+}
+#else
+static inline bool inOtherSquare(int, int, int, int) { return false; }
+#endif
 static inline bool colInRange(int cx, int cz, float camX, float camZ, float d2, float r2,
                               int ring, bool draw) {
 
@@ -94,9 +110,55 @@ static inline bool colInRange(int cx, int cz, float camX, float camZ, float d2, 
         squareSpan(camZ, n, &z0, &z1);
     }
     const int grow = ring - 1;
-    if (cx < x0 - grow || cx > x1 + grow || cz < z0 - grow || cz > z1 + grow) return false;
+    if (cx < x0 - grow || cx > x1 + grow || cz < z0 - grow || cz > z1 + grow) return !draw && g_level.playerCount > 1 && inOtherSquare(cx, cz, n, grow);
     return !draw || g_fogCullDist <= 0.0f || d2 <= r2;
 }
+
+static float s_secDist = 0.0f;
+static void secWindow(float camY, int* lo, int* hi) {
+    extern int g_lowMemPsp;
+    *lo = 0; *hi = N_SECTIONS - 1;
+    if (!g_lowMemPsp) return;
+    int p = (int)floorf(camY) >> 4;
+    if (p < 0) p = 0; else if (p > N_SECTIONS - 1) p = N_SECTIONS - 1;
+    const int k = (int)ceilf(s_secDist / SECTION_SY);
+    if (p - k > 0) *lo = p - k;
+    if (p + k < N_SECTIONS - 1) *hi = p + k;
+}
+
+static inline void colSections(int cx, int cz, int ring, int* lo, int* hi) {
+    *lo = g_meshSecLo; *hi = g_meshSecHi;
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount < 2) return;
+    const int n = g_squareChunks - s_squareBackoff, grow = ring - 1;
+    *lo = N_SECTIONS; *hi = -1;
+    for (int i = 0; i < g_level.playerCount; i++) {
+        const LocalPlayer* p = g_level.players[i];
+        int x0, x1, z0, z1, a, b;
+        squareSpan(p->x, n, &x0, &x1); squareSpan(p->z, n, &z0, &z1);
+        if (cx < x0 - grow || cx > x1 + grow || cz < z0 - grow || cz > z1 + grow) continue;
+        secWindow(p->y, &a, &b);
+        if (a < *lo) *lo = a;
+        if (b > *hi) *hi = b;
+    }
+#else
+    (void)cx; (void)cz; (void)ring;
+#endif
+}
+
+static inline float colDist2(const ChunkMesh* c, float camX, float camZ) {
+    float dx = c->cx - camX, dz = c->cz - camZ, d2 = dx * dx + dz * dz;
+#if MAX_LOCAL_PLAYERS > 1
+    for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+        dx = c->cx - g_level.players[i]->x; dz = c->cz - g_level.players[i]->z;
+        const float e = dx * dx + dz * dz;
+        if (e < d2) d2 = e;
+    }
+#endif
+    return d2;
+}
+
+static inline bool colSeen(const ChunkMesh* c) { return g_level.playerCount < 2 && columnVisible(c); }
 
 int seaCellQuarter(int cx, int cz) {
     unsigned int h = (unsigned int)cx * 73856093u ^ (unsigned int)cz * 19349663u;
@@ -132,6 +194,8 @@ static bool seaSectionHasBlocks(int si) {
 }
 
 static void seaOnEdgeBlockChanged(int x, int y, int z) {
+    if (g_dimSplit && dimHasCeilingAt(x)) return;
+    DimScope dim(0.0f);
     for (int dx = -1; dx <= 1; dx++)
     for (int dz = -1; dz <= 1; dz++) {
         const int r = seaRingIndex((x + dx) >> 4, (z + dz) >> 4);
@@ -145,6 +209,7 @@ static void seaOnEdgeBlockChanged(int x, int y, int z) {
 
 static void seaRefresh(World* w) {
 
+    DimScope dim(0.0f);
     unsigned char col[WORLD_H];
     int sky;
     activeBorderColumn(col, &sky);
@@ -200,7 +265,7 @@ static void seaReleaseFar(float camX, float camZ, float dist) {
 
 static void seaCollect(const World* w, float camX, float camZ, float dist) {
     s_nSeaCells = 0;
-    if (!s_seaReady) return;
+    if (!s_seaReady || (g_dimSplit && dimHasCeiling())) return;
 
     {
         static int s_lastCx = 1 << 30, s_lastCz = 1 << 30, s_frame = 0;
@@ -254,7 +319,7 @@ static void seaCollect(const World* w, float camX, float camZ, float dist) {
 
 const ChunkSection* seaSectionAt(int cx, int cz, int si, int* quarter) {
     *quarter = 0;
-    if (!s_seaReady || worldChunkInBounds(cx, cz)) return 0;
+    if (!s_seaReady || worldChunkInBounds(cx, cz) || (g_dimSplit && dimHasCeiling())) return 0;
     const int ring = seaRingIndex(cx, cz);
     const ChunkSection* s = ring >= 0 ? &s_seaRing[ring].sec[si] : &s_seaTmpl.sec[si];
     if (!(s->vertexCount || s->waterCount || s->leavesCount || s->noMipCount)) return 0;
@@ -335,7 +400,7 @@ static void leafBandStep(World* w, float camX, float camZ) {
     for (int i = 0; i < w->slotN * w->slotN; i++) {
         if (!w->slots[i].resident || worldSlotBusy(&w->slots[i])) continue;
         ChunkMesh* c = &w->chunks[i];
-        const float dx = c->cx - camX, dz = c->cz - camZ, d2 = dx * dx + dz * dz;
+        const float d2 = colDist2(c, camX, camZ);
         if (d2 > 24.0f * 24.0f && d2 < 40.0f * 40.0f) continue;
         const bool cull = d2 >= 40.0f * 40.0f;
         for (int si = 0; si < N_SECTIONS; si++) {
@@ -377,16 +442,20 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
 #if SQUARE_FITS
     unsigned int drawnBytes = 0;
 #endif
-    for (int i = 0; i < w->slotN * w->slotN; i++)
+    for (int i = 0; i < w->slotN * w->slotN; i++) {
+#if SQUARE_FITS
+        const unsigned int before = bytes;
+#endif
         for (int si = 0; si < N_SECTIONS; si++) {
             const ChunkSection* s = &w->chunks[i].sec[si];
             bytes += chunkSectionBytes(s);
-#if SQUARE_FITS
-            if (w->slots[i].resident && colInRange(w->chunks[i].ox >> 4, w->chunks[i].oz >> 4, camX, camZ, 0.0f, 0.0f, 1, false))
-                drawnBytes += chunkSectionBytes(s);
-#endif
             if (!spilled && chunkSectionInHeap(s)) spilled = true;
         }
+#if SQUARE_FITS
+        if (bytes != before && w->slots[i].resident && colInRange(w->chunks[i].ox >> 4, w->chunks[i].oz >> 4, camX, camZ, 0.0f, 0.0f, 1, false))
+            drawnBytes += bytes - before;
+#endif
+    }
     g_meshSpilled = spilled;
     g_meshBytes = bytes;
     if (bytes > g_meshBytesPeak) g_meshBytesPeak = bytes;
@@ -432,11 +501,13 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
         for (int i = 0; i < w->slotN * w->slotN; i++) {
             if (!w->slots[i].resident || worldSlotBusy(&w->slots[i])) continue;
             ChunkMesh* c = &w->chunks[i];
-            const float dx = c->cx - camX, dz = c->cz - camZ, d2 = dx * dx + dz * dz;
+            const float d2 = colDist2(c, camX, camZ);
             const bool square = colInRange(c->ox >> 4, c->oz >> 4, camX, camZ, d2, 0.0f, 1, false);
-            const bool spare = square && (!desperate || d2 <= KEEP * KEEP || columnVisible(c));
+            const bool spare = square && (!desperate || d2 <= KEEP * KEEP || colSeen(c));
+            int lo, hi;
+            colSections(c->ox >> 4, c->oz >> 4, 1, &lo, &hi);
             for (int si = 0; si < N_SECTIONS; si++) {
-                const bool drawn = square && si >= g_meshSecLo && si <= g_meshSecHi;
+                const bool drawn = square && si >= lo && si <= hi;
                 if (drawn && spare) continue;
                 if (drawn != farDrawn ? drawn : d2 <= farD2) continue;
                 ChunkSection* s = &c->sec[si];
@@ -487,16 +558,8 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
     leafBandStep(w, camX, camZ);
 #endif
 
-    extern int g_lowMemPsp;
-    if (g_lowMemPsp) {
-        int p = (int)floorf(camY) >> 4;
-        if (p < 0) p = 0; else if (p > N_SECTIONS - 1) p = N_SECTIONS - 1;
-        const int k = (int)ceilf(viewDist / SECTION_SY);
-        g_meshSecLo = p - k < 0 ? 0 : p - k;
-        g_meshSecHi = p + k > N_SECTIONS - 1 ? N_SECTIONS - 1 : p + k;
-    } else {
-        g_meshSecLo = 0; g_meshSecHi = N_SECTIONS - 1;
-    }
+    s_secDist = viewDist;
+    secWindow(camY, &g_meshSecLo, &g_meshSecHi);
 
 #if WORLD_SIZE_CHUNKS
     seaRefresh(w);
@@ -505,7 +568,15 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
     profBegin(PROF_STREAM);
     extern volatile int g_powerSuspended;
     const unsigned int tStream = sysTimeUs();
-    if (!g_powerSuspended) profAdd(PROFC_STREAMIN, worldStream(w, camX, camZ, FAST_LOAD ? 6 : 4));
+    const float* other = 0;
+#if MAX_LOCAL_PLAYERS > 1
+    float second[2];
+    if (g_level.playerCount > 1) {
+        const LocalPlayer* p = g_level.players[g_level.players[0]->x == camX && g_level.players[0]->z == camZ];
+        second[0] = p->x; second[1] = p->z; other = second;
+    }
+#endif
+    if (!g_powerSuspended) profAdd(PROFC_STREAMIN, worldStream(w, camX, camZ, FAST_LOAD ? 6 : 4, other));
     tutorial::releaseIdle(tStream);
     const unsigned int streamUs = sysTimeUs() - tStream;
     profEnd(PROF_STREAM);
@@ -559,9 +630,11 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
         if (!colInRange(c->ox >> 4, c->oz >> 4, camX, camZ, hd, buildD2, 1, false)) continue;
 
         if (!worldChunkMeshable(w, w->slots[i].x, w->slots[i].z)) continue;
-        if (s_meshPressure && !columnVisible(c)) continue;
+        if (s_meshPressure && g_level.playerCount < 2 && !columnVisible(c)) continue;
         if (nc == MAX_CAND && hd >= worst) continue;
-        for (int si = g_meshSecLo; si <= g_meshSecHi; si++) {
+        int lo, hi;
+        colSections(c->ox >> 4, c->oz >> 4, 1, &lo, &hi);
+        for (int si = lo; si <= hi; si++) {
             if (!c->sec[si].dirty) continue;
 
             if (c->sec[si].oomFrame && g_renderer.FrameId() - c->sec[si].oomFrame < 60) continue;
@@ -649,6 +722,12 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
         s_oomFrames--;
     }
 
+#if MAX_LOCAL_PLAYERS > 1
+    if (g_level.playerCount > 1) {
+        const LocalPlayer* p = g_level.players[g_renderer.FrameId() & 1];
+        if (!gameFrozen() && g_level.currentPlayerIdx() == 0) worldRebuildStep(w, p->x, p->y, p->z, viewDist);
+    } else
+#endif
     if (!gameFrozen()) worldRebuildStep(w, camX, camY, camZ, viewDist);
 
     nearPatchRefresh(w);
@@ -671,8 +750,10 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
         ChunkMesh* c = &w->chunks[i];
         float dx = c->cx - camX, dz = c->cz - camZ;
         const bool far = !colInRange(c->ox >> 4, c->oz >> 4, camX, camZ, dx * dx + dz * dz, keepD2, 2, false);
+        int lo, hi;
+        colSections(c->ox >> 4, c->oz >> 4, 2, &lo, &hi);
         for (int si = 0; si < N_SECTIONS; si++) {
-            if (!far && si >= keepLo && si <= keepHi) continue;
+            if (!far && si >= lo - 1 && si <= hi + 1) continue;
             ChunkSection* s = &c->sec[si];
             if (s->mesh || s->water || s->leaves || s->noMip) streamFreeSection(s);
         }

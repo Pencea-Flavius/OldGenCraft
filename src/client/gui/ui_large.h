@@ -8,6 +8,7 @@ extern bool g_uiBig;
 extern bool g_uiBigNow;
 void guiLargeUpdate();
 void guiLargeDraw(bool on);
+float guiLargeScale();
 #define UI_BIG g_uiBig
 
 #define UI_DIM(name, ...) static const struct name##_dim { operator float() const { return (float)(__VA_ARGS__); } } name{}

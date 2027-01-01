@@ -41,6 +41,8 @@ Each zip has a `README.txt` with the install steps.
 
 **All platforms**
 - What you build no longer goes missing when the card or drive fails for a moment. One failed read was enough for the game to take a place as never visited and make new land there. Now it tries again, for reading and for saving. A place that was already replaced and saved does not come back.
+- After you die far from your bed, you no longer come back stuck in the floor. In a room two blocks high you could also end up on the roof, or at the surface.
+- Less stutter when a crowd of mobs is after you. Many of them could search for a way to you at the same moment. Now they take turns, so in a big crowd some set off a little later.
 - Zombie pigmen leave you alone until you hit one of them. Before, they attacked anyone who came within 5 blocks. Once angry, they come faster.
 - **Distance Fog** can be turned off, and is thinner than before.
 - A player in bed lies the right way round.

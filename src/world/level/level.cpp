@@ -375,7 +375,21 @@ static bool pathHeld(const Level* l, Entity* e) {
     return s_pathHold[i].id == e->entityId && left > 0 && left <= PATH_RETRY_TICKS;
 }
 bool Level::pathOnHold(Entity* e) const { return pathHeld(this, e); }
+
+static const int PATH_TICK_STEPS = 256, PATH_WAIT_TICKS = 10;
+static long s_pathTick = -1;
+static int  s_pathSteps = 0;
+static bool pathBusy(const Level* l, Entity* e) {
+    if (s_pathTick != l->w->time || s_pathSteps < PATH_TICK_STEPS) return false;
+    if (e->isMob() && (((Mob*)e)->path.isEmpty() || ((Mob*)e)->path.isDone())) {
+        s_pathHold[e->entityId & 31].id = e->entityId;
+        s_pathHold[e->entityId & 31].until = l->w->time + PATH_WAIT_TICKS;
+    }
+    return true;
+}
 static bool pathNote(const Level* l, Entity* e, bool found) {
+    if (s_pathTick != l->w->time) { s_pathTick = l->w->time; s_pathSteps = 0; }
+    s_pathSteps += s_pathFinder.lastSteps;
     if (!s_pathFinder.lastReached) {
         const int i = e->entityId & 31;
         s_pathHold[i].id = e->entityId;
@@ -385,7 +399,7 @@ static bool pathNote(const Level* l, Entity* e, bool found) {
 }
 
 bool Level::findPath(Path* path, Entity* from, Entity* to, float maxDist, bool openDoors, bool avoidWater) {
-    if (from && pathHeld(this, from)) { if (path) path->destroy(); return false; }
+    if (from && (pathHeld(this, from) || pathBusy(this, from))) { if (path) path->destroy(); return false; }
     s_pathFinder.setLevel(this);
     s_pathFinder.avoidWater = avoidWater;
     s_pathFinder.passDoors = openDoors;

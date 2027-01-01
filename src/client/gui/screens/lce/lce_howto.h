@@ -28,6 +28,10 @@ static const LceHowToTopic kLceHowTo[] = {
       "- The game no longer starts with a black screen on a system that has been on for more than half an hour.\n"
 #endif
       "\n"
+      "- You no longer wake up inside the ground or on the roof after you die.\n"
+      "\n"
+      "- Less stutter when many mobs are after you.\n"
+      "\n"
       "- Zombie Pigmen leave you alone until you hit one of them.\n"
 #if !defined(PLATFORM_PS2) && !defined(PLATFORM_GC)
       "\n"

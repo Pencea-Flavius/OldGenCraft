@@ -23,6 +23,7 @@ public:
     bool avoidWater;
 
     bool lastReached = false;
+    int  lastSteps = 0;
 
     bool passDoors;
 

@@ -21,6 +21,7 @@ bool PathFinder::findPath(Path* path, Entity* from, int x, int y, int z, float m
 
 bool PathFinder::findPathTo(Path& path, Entity* e, float xt, float yt, float zt, float maxDist) {
     lastReached = false;
+    lastSteps = 0;
 #if PROF
     struct PathTimer {
         unsigned int t0;
@@ -94,6 +95,7 @@ bool PathFinder::findPathNodes(Path& path, Entity* e, Node* from, Node* to, cons
 
     while (!openSet.isEmpty()) {
         if (++iters > MAX_POP_ITERS) break;
+        lastSteps = iters;
         Node* x = openSet.pop();
         if (*x == *to) { reconstruct(path, from, to); lastReached = true; return true; }
         if (x->distanceToSqr(to) < closest->distanceToSqr(to)) closest = x;

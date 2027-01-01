@@ -1067,7 +1067,8 @@ static void send() {
     flushCache(s_arena, s_arenaUsed ? s_arenaUsed : 32);
     profBegin(PROF_VBLANK);
     const u32 done = s_sentAt + (u32)(C3D_GetDrawingTime() * (float)(CPU_TICKS_PER_MSEC / 256.0)) + 1;
-    while (!s_hidden && ((s32)(s_refreshAt[0] - done) < 0 || (s32)(s_refreshAt[1] - done) < 0)) gspWaitForAnyEvent();
+
+    while (!s_hidden && nowTicks() - s_sentAt < 200000u && ((s32)(s_refreshAt[0] - done) < 0 || (s32)(s_refreshAt[1] - done) < 0)) gspWaitForAnyEvent();
     profEnd(PROF_VBLANK);
     CTR_STAT(CTRS_GPU_US, C3D_GetDrawingTime() * 1000.0f);
     s_sentAt = nowTicks();

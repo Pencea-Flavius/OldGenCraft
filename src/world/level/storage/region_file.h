@@ -28,6 +28,9 @@ public:
                        const unsigned char** data, int* dataLen);
     bool writeChunk(int x, int z, const unsigned char* data, int len);
 
+    bool has(int x, int z) const { return file && offsets[(x & 31) + (z & 31) * 32] != 0; }
+    bool ioFailed() const { return shortRead || !file || ferror(file); }
+
     int reservedBytes(int x, int z) const;
 #if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     bool sync();
@@ -59,6 +62,7 @@ private:
     }
 
     mutable long at = -1;
+    bool  shortRead = false;
     bool  tableOld = false;
     FILE* file;
     char  filename[320];

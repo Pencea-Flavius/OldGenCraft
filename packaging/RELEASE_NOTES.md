@@ -36,7 +36,11 @@ Each zip has a `README.txt` with the install steps.
 **PSP-2000 and newer, Wii, Xbox, 3DS, Android and PC**
 - Ghasts and the Ender Dragon can be seen as far as your view distance goes, instead of 32 blocks. Ghasts out there also move and shoot.
 
+**Nintendo 3DS**
+- The game no longer starts with a black screen and music. It happened when the console had been on for more than about half an hour, and could also happen after a long time in sleep mode.
+
 **All platforms**
+- What you build no longer goes missing when the card or drive fails for a moment. One failed read was enough for the game to take a place as never visited and make new land there. Now it tries again, for reading and for saving. A place that was already replaced and saved does not come back.
 - Zombie pigmen leave you alone until you hit one of them. Before, they attacked anyone who came within 5 blocks. Once angry, they come faster.
 - **Distance Fog** can be turned off, and is thinner than before.
 - A player in bed lies the right way round.

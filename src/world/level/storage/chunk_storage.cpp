@@ -162,13 +162,15 @@ void chunkStorageWriteToSave(bool on) {
 }
 
 static const int SCR_SPAN = 16;
-static bool s_scratchAbsent[SCR_SPAN][SCR_SPAN];
-static bool* scratchAbsent(int rx, int rz) {
+enum { FILE_UNKNOWN, FILE_ABSENT, FILE_THERE };
+static unsigned char s_fileState[2][SCR_SPAN][SCR_SPAN];
+static unsigned char* fileState(int rx, int rz, bool scratch) {
     rx += SCR_SPAN / 2; rz += SCR_SPAN / 2;
     if (rx < 0 || rz < 0 || rx >= SCR_SPAN || rz >= SCR_SPAN) return 0;
-    return &s_scratchAbsent[rx][rz];
+    return &s_fileState[scratch][rx][rz];
 }
-static void scratchForget() { memset(s_scratchAbsent, 0, sizeof(s_scratchAbsent)); }
+static void scratchForget() { memset(s_fileState, 0, sizeof(s_fileState)); }
+static bool s_ioFailed = false;
 
 static bool s_unreachable = false;
 static unsigned int s_probedAt = 0;
@@ -193,6 +195,7 @@ static void probeStick() {
 }
 
 static RegionFile* regionFor(int cx, int cz, bool create, bool scratch) {
+    s_ioFailed = false;
     if (!s_haveDir) return 0;
     int rx = regionOf(cx), rz = regionOf(cz);
     for (int i = 0; i < REGION_CACHE; i++)
@@ -200,28 +203,41 @@ static RegionFile* regionFor(int cx, int cz, bool create, bool scratch) {
             s_cache[i].scratch == scratch)
             return s_cache[i].rf;
 
-    bool* absent = scratch ? scratchAbsent(rx, rz) : 0;
-    if (absent && *absent && !create) return 0;
+    unsigned char* state = fileState(rx, rz, scratch);
+    if (scratch && state && *state == FILE_ABSENT && !create) return 0;
     char path[320];
     regionPath(path, sizeof(path), rx, rz, scratch);
     if (!create) {
         FILE* f = fopen(path, "rb");
 
-        if (!f) { if (absent) *absent = true; else if (!scratch) probeStick(); return 0; }
+        if (!f) {
+            struct stat st;
+            s_ioFailed = state && *state != FILE_UNKNOWN ? *state == FILE_THERE : stat(path, &st) == 0;
+            if (state && !s_ioFailed) *state = FILE_ABSENT;
+            if (!scratch) probeStick();
+            return 0;
+        }
         fclose(f);
     }
-    if (absent) *absent = false;
 
     OpenRegion* slot = &s_cache[s_next];
     s_next = (s_next + 1) % REGION_CACHE;
     if (slot->valid) { delete slot->rf; slot->rf = 0; slot->valid = false; }
 
     RegionFile* rf = new (std::nothrow) RegionFile(path);
-    if (!rf) return 0;
-    if (!rf->open()) { delete rf; return 0; }
+    if (!rf || !rf->open()) { delete rf; s_ioFailed = true; return 0; }
+    if (state) *state = FILE_THERE;
     slot->rf = rf; slot->rx = rx; slot->rz = rz; slot->scratch = scratch; slot->valid = true;
     s_unreachable = false;
     return rf;
+}
+
+static void regionDrop(int cx, int cz) {
+    for (int i = 0; i < REGION_CACHE; i++)
+        if (s_cache[i].valid && s_cache[i].rx == regionOf(cx) && s_cache[i].rz == regionOf(cz)) {
+            delete s_cache[i].rf;
+            s_cache[i].rf = 0; s_cache[i].valid = false;
+        }
 }
 
 static SysSema s_lock = -1;
@@ -279,7 +295,29 @@ static bool putRecord(int cx, int cz, bool toMain, const unsigned char* rec, int
     }
 #endif
     rf = regionFor(cx, cz, true, !toMain);
-    return rf && rf->writeChunk(cx & 31, cz & 31, rec, len);
+    if (!rf || !rf->writeChunk(cx & 31, cz & 31, rec, len)) return false;
+
+    if (toMain && (rf = regionFor(cx, cz, false, true)) && rf->has(cx & 31, cz & 31)) return rf->writeChunk(cx & 31, cz & 31, rec, len);
+    return true;
+}
+
+static const int IO_TRIES = 20;
+static volatile bool s_writesFail = false;
+static bool putRecordSure(int cx, int cz, bool toMain, const unsigned char* rec, int len) {
+    for (int n = 0; ; n++) {
+        {
+            RegionGuard guard;
+            if (putRecord(cx, cz, toMain, rec, len)) { s_writesFail = false; return true; }
+#if defined(PLATFORM_GC)
+            return false;
+#endif
+            regionDrop(cx, cz);
+        }
+        if (s_writesFail || n == IO_TRIES) break;
+        sysSleepUs(100 * 1000);
+    }
+    s_writesFail = true;
+    return false;
 }
 static int packRecord(const unsigned char* raw, bool populated,
                       const unsigned char* tail, int tlen, unsigned char* rec);
@@ -291,8 +329,7 @@ static int chunkWriter(unsigned int, void*) {
         WriteJob& j = s_wq[s_wqHead % WQ];
         {
             const int len = packRecord(j.raw, j.populated, j.raw + CH_RAW, j.tlen, s_wbuf);
-            RegionGuard guard;
-            if (!putRecord(j.cx, j.cz, j.toMain, s_wbuf, len))
+            if (!putRecordSure(j.cx, j.cz, j.toMain, s_wbuf, len))
                 LOGI("chunkStorage: queued write of %d,%d failed\n", j.cx, j.cz);
         }
         delete[] j.raw;
@@ -405,7 +442,20 @@ static bool readRecord(RegionFile* rf, int x, int z, unsigned char* buf, int cap
     return rf->readChunkInto(x, z, big.p, need, rec, len);
 }
 
+enum LoadResult { LOAD_OK, LOAD_ABSENT, LOAD_FAILED, LOAD_DAMAGED };
+static LoadResult loadOnce(World* w, int cx, int cz, bool* outPopulated, bool* outLitOre, bool last);
+
 bool chunkStorageLoad(World* w, int cx, int cz, bool* outPopulated, bool* outLitOre) {
+    for (int n = 0; ; n++) {
+        const LoadResult r = loadOnce(w, cx, cz, outPopulated, outLitOre, n >= 50);
+        if (r == LOAD_OK || r == LOAD_ABSENT) return r == LOAD_OK;
+        if (n >= (r == LOAD_DAMAGED ? 2 : 50)) { if (r == LOAD_DAMAGED) g_chunkCrcFails++; return false; }
+        { RegionGuard guard; regionDrop(cx, cz); }
+        sysSleepUs(r == LOAD_DAMAGED ? 20 * 1000 : 100 * 1000);
+    }
+}
+
+static LoadResult loadOnce(World* w, int cx, int cz, bool* outPopulated, bool* outLitOre, bool last) {
     if (outPopulated) *outPopulated = true;
     if (outLitOre) *outLitOre = false;
 
@@ -413,7 +463,7 @@ bool chunkStorageLoad(World* w, int cx, int cz, bool* outPopulated, bool* outLit
 
     StorageGuard guard;
     unsigned char* raw = payload();
-    if (!raw) return false;
+    if (!raw) return LOAD_FAILED;
 
     const unsigned char* buf = NULL;
     int len = 0;
@@ -421,13 +471,16 @@ bool chunkStorageLoad(World* w, int cx, int cz, bool* outPopulated, bool* outLit
     {
         RegionGuard rguard;
 
-        RegionFile* rf = regionFor(cx, cz, false, true);
-        if (!rf || !readRecord(rf, cx & 31, cz & 31, raw + CH_RAW, CH_BUF - CH_RAW, &buf, &len, big)) {
-            rf = regionFor(cx, cz, false, false);
-            if (!rf) return false;
-            if (!readRecord(rf, cx & 31, cz & 31, raw + CH_RAW, CH_BUF - CH_RAW, &buf, &len, big))
-                return false;
+        bool got = false;
+        for (int scratch = 1; scratch >= 0 && !got; scratch--) {
+            RegionFile* rf = regionFor(cx, cz, false, scratch != 0);
+            if (!rf && !s_ioFailed) continue;
+            if (rf && !rf->has(cx & 31, cz & 31)) continue;
+            got = rf && readRecord(rf, cx & 31, cz & 31, raw + CH_RAW, CH_BUF - CH_RAW, &buf, &len, big);
+            if (!got && !(last && scratch))
+                return !rf || rf->ioFailed() || rf->reservedBytes(cx & 31, cz & 31) > CH_BUF - CH_RAW ? LOAD_FAILED : LOAD_DAMAGED;
         }
+        if (!got) return LOAD_ABSENT;
     }
 
     const bool hasTail = len >= CH_HDR && (buf[4] & CH_HAS_TAIL);
@@ -436,12 +489,11 @@ bool chunkStorageLoad(World* w, int cx, int cz, bool* outPopulated, bool* outLit
               (int)getU32(buf + 12) == CH_RAW && rleLen >= 0 && CH_HDR + rleLen <= len &&
               chunkRleDecode(buf + CH_HDR, rleLen, raw, CH_RAW) == CH_RAW;
     if (ok && getU32(buf + 8) != crc32(raw, CH_RAW)) {
-        LOGI("chunkStorage: chunk %d,%d fails its checksum -- regenerating\n", cx, cz);
-        g_chunkCrcFails++;
+        LOGI("chunkStorage: chunk %d,%d fails its checksum\n", cx, cz);
         ok = false;
     }
     if (ok && outPopulated && (buf[4] & CH_UNPOPULATED)) *outPopulated = false;
-    if (!ok) return false;
+    if (!ok) return LOAD_DAMAGED;
 
     LevelChunk* lc = worldSlot(w, cx, cz);
     chunkDropPendingTail(lc);
@@ -476,7 +528,7 @@ bool chunkStorageLoad(World* w, int cx, int cz, bool* outPopulated, bool* outLit
             }
         }
     }
-    return true;
+    return LOAD_OK;
 }
 
 static void stageRaw(World* w, int cx, int cz, unsigned char* raw) {
@@ -573,8 +625,7 @@ bool chunkStorageSave(World* w, int cx, int cz) {
     const unsigned char* rec = 0;
     const int total = buildRecord(w, cx, cz, big, &rec);
     if (total < 0) { worldSlot(w, cx, cz)->unsaved = true; return false; }
-    RegionGuard rguard;
-    if (!putRecord(cx, cz, s_toMain, rec, total)) {
+    if (!putRecordSure(cx, cz, s_toMain, rec, total)) {
         worldSlot(w, cx, cz)->unsaved = true;
         return false;
     }
@@ -701,20 +752,39 @@ bool chunkStorageCommitScratch(const char* dimDir) {
         bool ok = true;
         {
             RegionFile src(from), dst(to);
-            ok = src.open() && dst.open();
+            const auto opened = [](RegionFile& f) {
+                for (int n = 0; !f.open(); n++) { if (n == IO_TRIES) return false; sysSleepUs(100 * 1000); }
+                return true;
+            };
+            ok = opened(src) && opened(dst);
 #if defined(PLATFORM_PC)
             if (ok) dst.forgetAllIn(src);
 #endif
             for (int z = 0; ok && z < 32; z++)
                 for (int x = 0; ok && x < 32; x++) {
-                    const unsigned char* rec; int len;
+                    if (!src.has(x, z)) continue;
+                    const unsigned char* rec = 0; int len = 0;
                     BigBuf big;
-                    if (!readRecord(&src, x, z, buf, CH_BUF, &rec, &len, big)) {
+                    bool got;
 
-                        if (src.reservedBytes(x, z) > CH_BUF) ok = false;
+                    for (int n = 0; !(got = readRecord(&src, x, z, buf, CH_BUF, &rec, &len, big)) && n < (src.ioFailed() ? IO_TRIES : 2); n++) {
+                        sysSleepUs(100 * 1000);
+                        if (!opened(src)) break;
+                    }
+                    if (!got) {
+
+                        if (!src.isOpen() || src.reservedBytes(x, z) > CH_BUF) ok = false;
                         continue;
                     }
+#if defined(PLATFORM_GC)
                     ok = dst.writeChunk(x, z, rec, len);
+#else
+                    for (int n = 0; !(ok = dst.writeChunk(x, z, rec, len)) && !s_writesFail; n++) {
+                        if (n == IO_TRIES) { s_writesFail = true; break; }
+                        sysSleepUs(100 * 1000);
+                        if (!opened(dst)) break;
+                    }
+#endif
                 }
 #if defined(PLATFORM_PC)
             ok = ok && dst.sync();

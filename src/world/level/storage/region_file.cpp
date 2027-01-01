@@ -99,12 +99,15 @@ bool RegionFile::open() {
 
     file = fopen(filename, "r+b");
     if (file) {
-        logAssert(fread(offsets, sizeof(int), SECTOR_INTS, file), SECTOR_INTS);
+        const int table = (int)fread(offsets, sizeof(int), SECTOR_INTS, file);
+        logAssert(table, SECTOR_INTS);
         for (int i = 0; i < SECTOR_INTS; i++) leFix(offsets[i]);
 
         fseek(file, 0, SEEK_END);
         long fsize = ftell(file);
         int fileSectors = (fsize > 0) ? (int)(fsize / SECTOR_BYTES) : 0;
+
+        if (fsize < 0 || (table < SECTOR_INTS && fsize >= SECTOR_INTS * 4)) { fclose(file); file = NULL; return false; }
         fseek(file, 0, SEEK_SET);
 
         if (fileSectors > RF_MAX_SECTORS) fileSectors = RF_MAX_SECTORS;
@@ -203,6 +206,7 @@ bool RegionFile::readChunkInto(int x, int z, unsigned char* buf, int cap,
     at = -1;
     fseek(file, (offset >> 8) * SECTOR_BYTES, SEEK_SET);
     const int have = (int)fread(s_zbuf, 1, reserved, file);
+    shortRead = have <= 0;
     if (have < 12) return false;
     int zlen;
     getLE(zlen, s_zbuf);
@@ -217,6 +221,7 @@ bool RegionFile::readChunkInto(int x, int z, unsigned char* buf, int cap,
     at = -1;
     fseek(file, (offset >> 8) * SECTOR_BYTES, SEEK_SET);
     const int got = (int)fread(buf, 1, reserved, file);
+    shortRead = got <= 0;
     if (got < (int)sizeof(int)) return false;
     int length;
     getLE(length, buf);
@@ -256,6 +261,7 @@ bool RegionFile::writeChunk(int x, int z, const unsigned char* data, int len) {
     int sectorNum = offset >> 8;
     int sectorCount = offset & 0xff;
     int sectorsNeeded = (size / SECTOR_BYTES) + 1;
+    bool ok = true;
 
     if (sectorsNeeded > (SECTOR_BYTES == 4096 ? 256 : 255)) {
         LOGI("RegionFile: chunk too big to save\n");
@@ -264,7 +270,7 @@ bool RegionFile::writeChunk(int x, int z, const unsigned char* data, int len) {
 
     if (sectorNum != 0 && sectorCount == sectorsNeeded) {
 
-        write(sectorNum, data, len);
+        ok = write(sectorNum, data, len);
     } else {
 
         for (int i = 0; i < sectorCount; i++)
@@ -306,33 +312,28 @@ bool RegionFile::writeChunk(int x, int z, const unsigned char* data, int len) {
         for (int i = 0; i < sectorsNeeded; i++)
             sectorSetFree(slot + i, false);
 
-        write(slot, data, len);
+        ok = write(slot, data, len);
 
-        if (extendFile) logAssert(fwrite(emptyChunk, 1, sectorsNeeded * SECTOR_BYTES - size, file),
-                                  sectorsNeeded * SECTOR_BYTES - size);
+        if (extendFile && (int)fwrite(emptyChunk, 1, sectorsNeeded * SECTOR_BYTES - size, file) != sectorsNeeded * SECTOR_BYTES - size) ok = false;
 
         if (s_many && !sectorNum) {
             tableOld = true;
             at = extendFile ? (long)(slot + sectorsNeeded) * SECTOR_BYTES : -1;
-            return !ferror(file);
+            return ok && !ferror(file);
         }
+        if (!ok) { fflush(file); return false; }
         at = -1;
 
         fseek(file, idx * sizeof(int), SEEK_SET);
         leFix(offsets[idx]);
-        fwrite(&offsets[idx], sizeof(int), 1, file);
+        if (fwrite(&offsets[idx], sizeof(int), 1, file) != 1) ok = false;
         leFix(offsets[idx]);
     }
+    if (fflush(file) != 0 || ferror(file)) ok = false;
 #if defined(PLATFORM_GC)
-    const bool ok = fflush(file) == 0 && !ferror(file);
     clearerr(file);
+#endif
     return ok;
-#endif
-#if defined(PLATFORM_PC)
-    return fflush(file) == 0 && !ferror(file);
-#endif
-    fflush(file);
-    return true;
 }
 
 #if defined(PLATFORM_GC)
@@ -368,7 +369,5 @@ bool RegionFile::write(int sector, const unsigned char* data, int len) {
     at = -1;
     int size = len + sizeof(int);
     leFix(size);
-    logAssert(fwrite(&size, sizeof(int), 1, file), 1);
-    logAssert(fwrite(data, 1, len, file), len);
-    return true;
+    return fwrite(&size, sizeof(int), 1, file) == 1 && (int)fwrite(data, 1, len, file) == len;
 }

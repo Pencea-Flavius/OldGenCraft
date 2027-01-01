@@ -36,6 +36,9 @@ Each zip has a `README.txt` with the install steps.
 **PSP-2000 and newer, Wii, Xbox, 3DS, Android and PC**
 - Ghasts and the Ender Dragon can be seen as far as your view distance goes, instead of 32 blocks. Ghasts out there also move and shoot.
 
+**PlayStation 2**
+- Started from a USB drive or an SD card, the game no longer touches an internal hard drive. With one in a fat PS2, the game did not start until the drive was taken out.
+
 **Nintendo 3DS**
 - The game no longer starts with a black screen and music. It happened when the console had been on for more than about half an hour, and could also happen after a long time in sleep mode.
 

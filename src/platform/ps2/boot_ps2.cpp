@@ -56,6 +56,13 @@ void usbStop() {
 }
 
 void loadMx4sio() { int ret; SifExecModuleBuffer(mx4sio_bd_irx, size_mx4sio_bd_irx, 0, 0, &ret); }
+
+void loadHdd() {
+    int ret;
+    SifExecModuleBuffer(ps2dev9_irx, size_ps2dev9_irx, 0, 0, &ret);
+    SifExecModuleBuffer(ps2atad_irx, size_ps2atad_irx, 0, 0, &ret);
+    SifExecModuleBuffer(ata_bd_irx, size_ata_bd_irx, 0, 0, &ret);
+}
 enum Disk { BLOCK, PFS, MMCE };
 void resetIop(Disk disk) {
     usbStop();
@@ -82,15 +89,13 @@ void resetIop(Disk disk) {
     }
     LOAD(bdm); LOAD(bdmfs_fatfs);
     LOAD(usbd_mini); LOAD(usbmass_bd_mini);
-    LOAD(ps2dev9); LOAD(ps2atad);
     if (disk == PFS) {
+        LOAD(ps2dev9); LOAD(ps2atad);
 
         static const char hddArgs[] = "-o\0" "4\0" "-n\0" "20";
         static const char pfsArgs[] = "-m\0" "4\0" "-o\0" "10\0" "-n\0" "40";
         SifExecModuleBuffer(ps2hdd_irx, size_ps2hdd_irx, sizeof hddArgs, hddArgs, &ret);
         SifExecModuleBuffer(ps2fs_irx, size_ps2fs_irx, sizeof pfsArgs, pfsArgs, &ret);
-    } else {
-        LOAD(ata_bd);
     }
 #undef LOAD
     fileXioInit();
@@ -132,10 +137,13 @@ const char* ps2StorageBoot(const char* argv0) {
     resetIop(BLOCK);
     bool sd = strncmp(argv0, "sdc", 3) == 0 || strncmp(argv0, "mx4sio", 6) == 0;
     if (sd) loadMx4sio();
+    const bool hdd = strncmp(argv0, "ata", 3) == 0, mass = strncmp(argv0, "mass", 4) == 0;
+    if (hdd) loadHdd();
 
     static char path[320];
     for (int tries = 0; tries < 90; tries++) {
 
+        if (tries == 40 && mass) loadHdd();
         if (tries == 60 && !sd) loadMx4sio();
         snprintf(path, sizeof path, "%s", argv0);
         if (exists(path)) return path;

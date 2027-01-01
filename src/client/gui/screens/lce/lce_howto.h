@@ -23,6 +23,10 @@ static const LceHowToTopic kLceHowTo[] = {
       "- Parts of the world no longer vanish while you stand in a Nether Portal or have Nausea.\n"
       "\n"
       "- What you build no longer goes missing when the memory card or USB drive fails for a moment.\n"
+#if defined(PLATFORM_PS2)
+      "\n"
+      "- An internal hard drive no longer keeps the game from starting from a USB drive.\n"
+#endif
 #if defined(PLATFORM_3DS)
       "\n"
       "- The game no longer starts with a black screen on a system that has been on for more than half an hour.\n"

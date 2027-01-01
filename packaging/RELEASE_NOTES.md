@@ -42,6 +42,8 @@ Each zip has a `README.txt` with the install steps.
 - A player in bed lies the right way round.
 
 **Split screen** (PlayStation 2, Wii, GameCube, Xbox and PC)
+- Runs faster when the two players are far apart or flying around, most of all on the PlayStation 2. The sky and a search over the whole map were done again for each player in every frame.
+- Two players at different edges of the world no longer make the game rebuild the sea there over and over.
 - Blocks broken far away from the other player disappear at once. It could take a second, most of all on the PlayStation 2.
 - The crosshair is smaller with two players. **Large Split Screen Crosshair** brings the big one back.
 - With **Vertical Split Screen**, long rows of button prompts are no longer cut off at the edge of a player's half. What does not fit goes on a second row.

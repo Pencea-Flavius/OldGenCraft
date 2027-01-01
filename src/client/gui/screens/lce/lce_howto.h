@@ -1,5 +1,6 @@
 
 #pragma once
+#include "world/level/local_players.h"
 #if defined(PLATFORM_ANDROID)
 #define PACKS_IN "games/com.mcoldgen/"
 #else
@@ -34,6 +35,10 @@ static const LceHowToTopic kLceHowTo[] = {
       "- Distance Fog is thinner and can be turned off. Versions with split screen also have a setting for a smaller crosshair.\n"
       "\n"
       "- In split screen, blocks broken far from the other player disappear at once, and the chat says who joined and who left.\n"
+#if MAX_LOCAL_PLAYERS > 1
+      "\n"
+      "- Split screen runs faster when the two players are apart, most of all on the PlayStation 2.\n"
+#endif
       "\n"
       "- With Vertical Split Screen, the button prompts at the bottom are no longer cut off.\n"
       "\n"

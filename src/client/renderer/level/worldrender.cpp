@@ -255,6 +255,12 @@ static void seaReleaseFar(float camX, float camZ, float dist) {
         ChunkMesh* m = &s_seaRing[r];
         float dx = m->ox + 8 - camX, dz = m->oz + 8 - camZ;
         if (dx * dx + dz * dz <= keep * keep) continue;
+        bool others = false;
+        for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+            dx = m->ox + 8 - g_level.players[i]->x; dz = m->oz + 8 - g_level.players[i]->z;
+            others |= dx * dx + dz * dz <= keep * keep;
+        }
+        if (others) continue;
         for (int si = 0; si < N_SECTIONS; si++) {
             ChunkSection* sec = &m->sec[si];
             if (!(sec->vertexCount || sec->waterCount || sec->leavesCount || sec->noMipCount)) continue;
@@ -269,10 +275,11 @@ static void seaCollect(const World* w, float camX, float camZ, float dist) {
     if (!s_seaReady || (g_dimSplit && dimHasCeiling())) return;
 
     {
-        static int s_lastCx = 1 << 30, s_lastCz = 1 << 30, s_frame = 0;
+        static struct At { int cx, cz, frame; } s_at[MAX_LOCAL_PLAYERS];
+        At& at = s_at[currentPlayerSlot()];
         const int ccx = (int)floorf(camX) >> 4, ccz = (int)floorf(camZ) >> 4;
-        if (ccx != s_lastCx || ccz != s_lastCz || (++s_frame & 15) == 0) {
-            s_lastCx = ccx; s_lastCz = ccz;
+        if (ccx != at.cx || ccz != at.cz || (at.frame++ & 15) == 0) {
+            at.cx = ccx; at.cz = ccz;
             seaReleaseFar(camX, camZ, dist);
         }
     }
@@ -752,12 +759,14 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
     float keepD2 = (viewDist + 32.0f) * (viewDist + 32.0f);
     const int keepLo = g_meshSecLo - 1, keepHi = g_meshSecHi + 1;
 
-    static int s_key[6] = { 1 << 30 }, s_kFrame = 0;
+    static int s_keys[MAX_LOCAL_PLAYERS][6], s_kFrames[MAX_LOCAL_PLAYERS];
+    int* const s_key = s_keys[currentPlayerSlot()];
+    int& s_kFrame = s_kFrames[currentPlayerSlot()];
     int key[6];
     squareSpan(camX, g_squareChunks - s_squareBackoff, &key[0], &key[1]);
     squareSpan(camZ, g_squareChunks - s_squareBackoff, &key[2], &key[3]);
     key[4] = keepLo; key[5] = keepHi;
-    const bool keepMoved = memcmp(key, s_key, sizeof key) != 0 || (++s_kFrame & 15) == 0;
+    const bool keepMoved = memcmp(key, s_key, sizeof key) != 0 || (s_kFrame++ & 15) == 0;
     memcpy(s_key, key, sizeof key);
     if (keepMoved)
     for (int i = 0; i < WORLD_CHUNKS_X * WORLD_CHUNKS_Z; i++) {

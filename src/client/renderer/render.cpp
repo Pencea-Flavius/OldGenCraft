@@ -668,8 +668,9 @@ static void renderSky(float px, float py, float pz) {
     const unsigned int dc = g_skyDomeColorNow;
     const unsigned int fc = g_skyColorNow;
 
-    static ColorVertex* v = 0;
-    static unsigned int builtDc = 0, builtFc = 0;
+    static struct { ColorVertex* v; unsigned int dc, fc; } s_dome[MAX_LOCAL_PLAYERS];
+    ColorVertex*& v = s_dome[currentPlayerSlot()].v;
+    unsigned int &builtDc = s_dome[currentPlayerSlot()].dc, &builtFc = s_dome[currentPlayerSlot()].fc;
     if (!v) {
         v = (ColorVertex*)memalign(16, (size_t)SKY_MESH_VERTS * sizeof(ColorVertex));
         if (!v) {
@@ -714,13 +715,12 @@ static void renderSkyVoid(float px, float py, float pz) {
         float voidFade = 0.8f * g_viewDistEff;
         if (voidFade < 8.0f) voidFade = 8.0f;
         if (voidFade > SKY_FOG_FAR) voidFade = SKY_FOG_FAR;
-        static ColorVertex* vv = 0;
-        static unsigned int vBuiltVc = 0, vBuiltFc = 0;
-        static int vBuiltDy = -1;
-        static float vBuiltFade = -1.0f;
+        static struct Plane { ColorVertex* v; unsigned int vc, fc; int dy; float fade; } s_plane[MAX_LOCAL_PLAYERS];
+        Plane& pl = s_plane[currentPlayerSlot()];
+        ColorVertex*& vv = pl.v;
         if (!vv) vv = (ColorVertex*)memalign(16, (size_t)SKY_MESH_VERTS * sizeof(ColorVertex));
-        if (vv && (vc != vBuiltVc || fc != vBuiltFc || dyKey != vBuiltDy || voidFade != vBuiltFade)) {
-            vBuiltVc = vc; vBuiltFc = fc; vBuiltDy = dyKey; vBuiltFade = voidFade;
+        if (vv && (vc != pl.vc || fc != pl.fc || dyKey != pl.dy || voidFade != pl.fade)) {
+            pl.vc = vc; pl.fc = fc; pl.dy = dyKey; pl.fade = voidFade;
             skyBuildDisc(vv, vc, fc, (float)dyKey * 8.0f, voidFade);
         }
         if (vv) {
@@ -739,8 +739,9 @@ static void renderSkyVoid(float px, float py, float pz) {
         }
 
         if (py < VOID_PLANE_Y) {
-            static ColorVertex* cv = 0;
-            static unsigned int cBuiltFc = 0;
+            static struct { ColorVertex* v; unsigned int fc; } s_cap[MAX_LOCAL_PLAYERS];
+            ColorVertex*& cv = s_cap[currentPlayerSlot()].v;
+            unsigned int& cBuiltFc = s_cap[currentPlayerSlot()].fc;
             if (!cv) cv = (ColorVertex*)memalign(16, (size_t)SKY_MESH_VERTS * sizeof(ColorVertex));
             if (cv && fc != cBuiltFc) {
                 cBuiltFc = fc;

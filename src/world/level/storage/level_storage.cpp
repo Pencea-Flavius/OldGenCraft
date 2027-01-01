@@ -213,7 +213,7 @@ static CompoundTag* buildPlayerTag(LocalPlayer* lp) {
     if (g_dimHopRespawn && lp == dimHopper()) {
         bool bed = lp->hasRespawnPosition();
         px = (bed ? lp->respawnX : g_level.spawnX) + 0.5f;
-        py = (bed ? lp->respawnY : g_level.spawnY) + 1.0f + PLAYER_EYE;
+        py = (bed ? lp->respawnY : g_level.spawnY - 1) + PLAYER_EYE;
         pz = (bed ? lp->respawnZ : g_level.spawnZ) + 0.5f;
         dim = DIM_OVERWORLD;
     }

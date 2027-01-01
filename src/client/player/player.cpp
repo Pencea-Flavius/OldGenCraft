@@ -226,7 +226,10 @@ void playerRespawnPlace() {
     int sy = p->hasRespawnPosition() ? p->respawnY : g_level.spawnY;
     int sz = p->hasRespawnPosition() ? p->respawnZ : g_level.spawnZ;
     p->x = sx + 0.5f; p->z = sz + 0.5f;
-    playerSpawnAt(sy + 1.0f);
+
+    if (p->hasRespawnPosition())
+        for (int k = 0; k < 4; k++) worldGetChunk(&g_world, (sx + (k & 1 ? 3 : -3)) >> 4, (sz + (k & 2 ? 3 : -3)) >> 4);
+    playerSpawnAt((p->hasRespawnPosition() ? sy : sy - 1) + PLAYER_EYE);
     p->resetPos(true);
 }
 

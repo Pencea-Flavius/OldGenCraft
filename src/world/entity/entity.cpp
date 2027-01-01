@@ -139,7 +139,8 @@ void Entity::resetPos(bool ) {
     if (level == 0) return;
     while (y > 0) {
         setPos(x, y, z);
-        if (level->getCubes(this, bb).size() == 0) break;
+
+        if (level->getCubes(this, bb.grow(-0.001f, -0.001f, -0.001f)).size() == 0) break;
         y += 1;
     }
     xd = yd = zd = 0;

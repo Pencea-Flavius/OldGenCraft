@@ -40,6 +40,7 @@ public:
 };
 
 void SaveMessageScreen::renderContent(LceState& s) {
+    const MenuBig small(false);
     lceLogo();
     lcePanel(LCE_SAVE_MSG_X, LCE_SAVE_MSG_Y, LCE_SAVE_MSG_W, LCE_SAVE_MSG_H);
 

@@ -233,16 +233,7 @@ void MoreOptionsScreen::renderContent(LceState& s) {
                    LCE_MORE_DESC_LINE, descFor(s), LCE_TEXT_COL);
     }
 
-    const float tabX[2] = { PX, PX + LCE_MORE_TAB_W };
-    drawTabBack(tabX[1 - s.morePage], tabX[s.morePage],
-                kPageName[1 - s.morePage]);
-    lcePanel(PX, PY, LCE_MORE_W, LCE_MORE_H);
-    drawTabFront(tabX[s.morePage], kPageName[s.morePage]);
-#if defined(MENU_POINTER)
-
-    inputPcWidget(tabX[1 - s.morePage], PY - LCE_MORE_TAB_H + LCE_MORE_TAB_INSET, LCE_MORE_TAB_W,
-                  LCE_MORE_TAB_H - LCE_MORE_TAB_INSET, false, PC_WIDGET_TAB);
-#endif
+    lceTabPanel(s.morePage, kPageName[0], kPageName[1], LCE_MORE_H);
 
     const float rx = PX + LCE_MORE_ROW_X;
     int index = 0;
@@ -301,6 +292,19 @@ void MoreOptionsScreen::handleInput(LceState& s, unsigned int pressed,
 
 MoreOptionsScreen s_screen;
 
+}
+
+void lceTabPanel(int page, const char* left, const char* right, float h) {
+    const float tabX[2] = { PX, PX + LCE_MORE_TAB_W };
+    const char* const name[2] = { left, right };
+    drawTabBack(tabX[1 - page], tabX[page], name[1 - page]);
+    lcePanel(PX, PY, LCE_MORE_W, h);
+    drawTabFront(tabX[page], name[page]);
+#if defined(MENU_POINTER)
+
+    inputPcWidget(tabX[1 - page], PY - LCE_MORE_TAB_H + LCE_MORE_TAB_INSET, LCE_MORE_TAB_W,
+                  LCE_MORE_TAB_H - LCE_MORE_TAB_INSET, false, PC_WIDGET_TAB);
+#endif
 }
 
 LceScreen& lceMoreOptionsScreen() { return s_screen; }

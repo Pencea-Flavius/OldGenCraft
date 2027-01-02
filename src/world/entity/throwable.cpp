@@ -1,4 +1,5 @@
 #include "client/achievements.h"
+#include "net/net_game.h"
 #include "world/entity/throwable.h"
 #include "world/entity/entity_types.h"
 #include "world/entity/entity_renderer_id.h"
@@ -172,6 +173,7 @@ void Throwable::onHit() {
             p->setPos(x, y + PLAYER_EYE, z);
             p->xo = p->xOld = p->x; p->yo = p->yOld = p->y; p->zo = p->zOld = p->z;
             p->fallDistance = 0;
+            if (g_netHost) netMovedGuest(p);
             p->hurt(DamageSource::fall, 5);
         }
         remove();

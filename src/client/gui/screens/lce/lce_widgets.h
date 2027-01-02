@@ -97,6 +97,8 @@ void lceScrollFlashInit(LceScrollFlash& f);
 
 void lceScrollFlashBump(LceScrollFlash& f, bool down, float timeSec);
 
+void lceTabPanel(int page, const char* left, const char* right, float h);
+
 void lceListCursor(unsigned int pressed, int count, int rows, int* sel,
                    int* scroll, LceScrollFlash* flash, float timeSec);
 

@@ -5,7 +5,12 @@
 #include "platform/input.h"
 #include "client/gui/screens/menu.h"
 
+#if defined(PLATFORM_3DS)
+#define CONTROL_SCHEMES 8
+#define SCHEME_JUMP_UP  7
+#else
 #define CONTROL_SCHEMES 7
+#endif
 #define SCHEME_DS3      3
 
 #define SCHEME_VITA     4

@@ -325,6 +325,14 @@ void Level::forgetPlayerState() {
 }
 #endif
 
+const char* Level::currentPlayerName() const {
+    static char guest[24];
+    const char* name = g_netHost ? netNameOf(player) : "";
+    if (!*name) return currentPlayerIdx() ? "Player2" : "Player";
+    snprintf(guest, sizeof guest, "@%s", name);
+    return guest;
+}
+
 bool Level::isDay() const { return g_skyDarken < 4; }
 
 LocalPlayer* Level::getNearestPlayer(Entity* from, float maxDist) const {

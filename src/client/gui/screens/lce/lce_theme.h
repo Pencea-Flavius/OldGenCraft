@@ -74,7 +74,11 @@
 
 #define LCE_JOIN_LIST_H   167.0f
 
+#if defined(PLATFORM_3DS)
+#define LCE_JOIN_ROWS         6
+#else
 #define LCE_JOIN_ROWS         5
+#endif
 #define LCE_JOIN_ARROW_H     16.0f
 
 #define LCE_JOIN_ARROW_TY     0.0f
@@ -384,7 +388,11 @@
 #define LCE_SAVE_BOB_PX     5.0f
 #define LCE_SAVE_BOB_SECS   2.0f
 
+#if defined(PLATFORM_3DS)
+#define LCE_MORE_X        129.0f
+#else
 #define LCE_MORE_X        (MENU_BIG ? 88.0f : LCE_CREATE_X)
+#endif
 #define LCE_MORE_W        (MENU_BIG ? 182.0f : LCE_CREATE_W)
 #define LCE_MORE_TAB_Y      8.0f
 

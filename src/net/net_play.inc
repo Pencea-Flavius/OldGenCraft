@@ -210,7 +210,7 @@ bool sayEntity(Entity* e) {
     unsigned char b[5], *o = b;
     put<int>(o, e->entityId);
     *o = 0;
-    if (e->isItemEntity()) for (const Play::Made& m : P->made) if (m.tag && m.id == e->entityId) *o = m.tag;
+    for (const Play::Made& m : P->made) if (m.tag && m.id == e->entityId) *o = m.tag;
     return sayTag(SPAWN, b, 5, t.t);
 }
 void hostEntities() {
@@ -280,7 +280,38 @@ Entity* guestFind(int id) {
     return 0;
 }
 
-bool told(const Entity* e) { return e->invulnerableTime < 0 && !(e->entityId & REMOTE) && ((Entity*)e)->isItemEntity(); }
+bool flies(const Entity* e) {
+    const int t = e->getEntityTypeId();
+    return t == EntityTypes::IdArrow || t == EntityTypes::IdSnowball || t == EntityTypes::IdThrownEgg || t == EntityTypes::IdThrownEnderpearl ||
+           t == EntityTypes::IdThrownExpBottle || t == EntityTypes::IdThrownPotion;
+}
+bool told(const Entity* e) { return e->invulnerableTime < 0 && !(e->entityId & REMOTE) && (((Entity*)e)->isItemEntity() || flies(e)); }
+int& flightTag(Entity* e) { return e->getEntityTypeId() == EntityTypes::IdArrow ? ((Arrow*)e)->life : ((Throwable*)e)->life; }
+
+enum { FLYING = -1000, LANDED = -20 };
+void flyTick(Entity* e) {
+    e->xo = e->xOld = e->x; e->yo = e->yOld = e->y; e->zo = e->zOld = e->z; e->yRotO = e->yRot; e->xRotO = e->xRot;
+    e->tickCount++;
+    if (!e->xd && !e->yd && !e->zd) return;
+    const int t = e->getEntityTypeId();
+    float nx = e->x + e->xd, ny = e->y + e->yd, nz = e->z + e->zd;
+    const BlockHit hit = worldClip(&g_world, e->x, e->y, e->z, nx, ny, nz, false, true);
+    if (hit.hit) {
+        nx = hit.x + hit.clickX; ny = hit.y + hit.clickY; nz = hit.z + hit.clickZ;
+        const float dx = nx - e->x, dy = ny - e->y, dz = nz - e->z, far = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (t == EntityTypes::IdArrow && far > 1e-6f) { nx -= dx / far * 0.05f; ny -= dy / far * 0.05f; nz -= dz / far * 0.05f; }
+        e->setPos(nx, ny, nz);
+        e->xd = e->yd = e->zd = 0;
+        return;
+    }
+    const float k = t == EntityTypes::IdArrow ? 0.2f : 1.0f;
+    e->yRot += remainderf(atan2f(e->xd, e->zd) * 57.29578f - e->yRot, 360.0f) * k;
+    e->xRot += remainderf(atan2f(e->yd, sqrtf(e->xd * e->xd + e->zd * e->zd)) * 57.29578f - e->xRot, 360.0f) * k;
+    e->setPos(nx, ny, nz);
+    const float slow = e->isInWater() ? 0.80f : 0.99f;
+    e->xd *= slow; e->zd *= slow;
+    e->yd = e->yd * slow - (t == EntityTypes::IdThrownExpBottle ? 0.07f : t == EntityTypes::IdThrownPotion || t == EntityTypes::IdArrow ? 0.05f : 0.03f);
+}
 
 void glideTick(ItemEntity* e) {
     e->xo = e->xOld = e->x; e->yo = e->yOld = e->y; e->zo = e->zOld = e->z;
@@ -324,7 +355,7 @@ bool guestSpawn(Reader r) {
         e->setPos(x, y, z);
         e->xo = xo; e->yo = yo; e->zo = zo; e->yRot = yr; e->xRot = xr; e->yRotO = yRo; e->xRotO = xRo;
         e->xOld = tx; e->yOld = ty; e->zOld = tz; e->onFire = fire;
-        if (e->isItemEntity()) { e->xd = xd; e->yd = yd; e->zd = zd; }
+        if (e->isItemEntity() || flies(e)) { e->xd = xd; e->yd = yd; e->zd = zd; }
         if (e->isMob()) { ((Mob*)e)->hurtTime = hurt; ((Mob*)e)->deathTime = dead; }
         return true;
     }
@@ -338,11 +369,20 @@ bool guestSpawn(Reader r) {
         e->invulnerableTime = 0;
         if (e->onGround && !speed(e->xd) && !speed(e->zd)) e->xd = e->yd = e->zd = 0;
         for (Entity* g : g_level.entities) {
-            if (!tag || !told(g) || g->removed || ((ItemEntity*)g)->throwTime != tag) continue;
+            if (!tag || !told(g) || !g->isItemEntity() || g->removed || ((ItemEntity*)g)->throwTime != tag) continue;
             e->setPos(g->x, g->y, g->z);
             e->xo = g->xo; e->yo = g->yo; e->zo = g->zo; e->xOld = g->xOld; e->yOld = g->yOld; e->zOld = g->zOld;
             e->xd = g->xd; e->yd = g->yd; e->zd = g->zd; e->onGround = g->onGround; e->yRot = e->yRotO = g->yRot;
             it->bobOffs = ((ItemEntity*)g)->bobOffs; it->age = ((ItemEntity*)g)->age;
+            g->removed = true;
+        }
+    } else if (flies(e) && !(e->getEntityTypeId() == EntityTypes::IdArrow && ((Arrow*)e)->inGround)) {
+        e->invulnerableTime = FLYING;
+        for (Entity* g : g_level.entities) {
+            if (!tag || !told(g) || g->getEntityTypeId() != e->getEntityTypeId() || g->removed || flightTag(g) != tag) continue;
+            e->setPos(g->x, g->y, g->z);
+            e->xo = g->xo; e->yo = g->yo; e->zo = g->zo; e->xOld = g->xOld; e->yOld = g->yOld; e->zOld = g->zOld;
+            e->xd = g->xd; e->yd = g->yd; e->zd = g->zd; e->yRot = g->yRot; e->xRot = g->xRot; e->yRotO = g->yRotO; e->xRotO = g->xRotO;
             g->removed = true;
         }
     } else e->xd = e->yd = e->zd = 0;
@@ -370,6 +410,11 @@ bool guestEnts(Reader r) {
             e->onFire = flags & F_FIRE ? 20 : 0;
             if (lies || off > 0.5f) aim(e, x, y, z, e->yRot, e->xRot);
             if (lies || lay || off > 0.5f) { e->xd = vx; e->yd = vy; e->zd = vz; e->onGround = (flags & F_GROUND) != 0; }
+            continue;
+        }
+        if (e->invulnerableTime < 0 && flies(e) && fabsf(x - e->x) + fabsf(y - e->y) + fabsf(z - e->z) < 24) {
+            e->aimX = x; e->aimY = y; e->aimZ = z; e->yRideRotA = yRot; e->xRideRotA = xRot;
+            e->onFire = flags & F_FIRE ? 20 : 0;
             continue;
         }
         aim(e, x, y, z, yRot, xRot);
@@ -407,6 +452,13 @@ bool guestEnts(Reader r) {
 }
 void mirrorTick(Entity* e) {
     if (e->isItemEntity() && e->invulnerableTime <= 0) { glideTick((ItemEntity*)e); return; }
+    if (e->invulnerableTime < 0 && flies(e)) {
+        flyTick(e);
+        if (e->xd || e->yd || e->zd) return;
+        if (e->invulnerableTime < LANDED) e->invulnerableTime = LANDED;
+        else if (!++e->invulnerableTime) aim(e, e->aimX, e->aimY, e->aimZ, e->yRideRotA, e->xRideRotA);
+        return;
+    }
     e->xo = e->xOld = e->x; e->yo = e->yOld = e->y; e->zo = e->zOld = e->z; e->yRotO = e->yRot; e->xRotO = e->xRot;
     e->tickCount++;
     if (e->invulnerableTime > 0) {
@@ -472,6 +524,16 @@ bool hostAct(Reader r) {
         return true;
     }
     if (!r.ok || !p) return r.ok;
+    if (e && kind == 1 && e == p->riding && e->getEntityTypeId() == EntityTypes::IdPig) {
+        ItemInstance* it = p->inventory->getSelected();
+        ControlledByPlayerGoal* go = ((Pig*)e)->getControlGoal();
+        if (it && it->id == ITEM_CARROT_ON_A_STICK && it->data + 7 <= Item::items[it->id]->maxDamage && go->canBoost()) {
+            go->boost();
+            CarrotOnAStickItem::hurtAndReplace(p, 7);
+            handOver(true);
+        }
+        return true;
+    }
     if (!e || e->distanceToSqr(S->pose.x, S->pose.y, S->pose.z) > 64) return true;
     if (kind == 1 && !p->isAllowedToInteract(e)) return true;
     Player::Blow blow = {};
@@ -526,13 +588,13 @@ bool hostMake(Reader r) {
     if (!e) return true;
     if (!(e->distanceToSqr(S->pose.x, S->pose.y, S->pose.z) < 24 * 24)) { delete e; return true; }
     const int me = guestPlayer()->entityId;
-    if (type == EntityTypes::IdItemEntity) {
-        ((ItemEntity*)e)->throwTime = wait;
-        P->made[P->madeAt++ & 15] = { e->entityId, (unsigned char)tag };
-    }
+    if (type == EntityTypes::IdItemEntity) ((ItemEntity*)e)->throwTime = wait;
     else if (type == EntityTypes::IdArrow) ((Arrow*)e)->ownerId = me;
-    else if (type == EntityTypes::IdSnowball || type == EntityTypes::IdThrownEgg || type == EntityTypes::IdThrownPotion ||
-             type == EntityTypes::IdThrownExpBottle) ((Throwable*)e)->ownerId = me;
+    else if (flies(e)) ((Throwable*)e)->ownerId = me;
+    else if (type == EntityTypes::IdEyeOfEnderSignal) {
+        if (g_level.hasStronghold) ((EyeOfEnderSignal*)e)->signalTo((float)(g_level.xStronghold << 4), (int)e->y, (float)(g_level.zStronghold << 4));
+    }
+    if (type == EntityTypes::IdItemEntity || flies(e)) P->made[P->madeAt++ & 15] = { e->entityId, (unsigned char)tag };
     g_level.addEntity(e);
     return true;
 }
@@ -729,13 +791,33 @@ bool hostTile(Reader r) {
     if (!guestPlayer() || !guestPlayer()->isAllowedToBuild()) return true;
     if (y >= WORLD_H || dx * dx + dz * dz > 144 || !settled(x >> 4, z >> 4)) return true;
     TileEntity* te = g_level.getTileEntity(x, y, z);
-    if (!te || (te->type != TE_SIGN && te->type != TE_SKULL)) return true;
-    t.t->putInt("x", x); t.t->putInt("y", y); t.t->putInt("z", z);
-    te->load(t.t);
-    worldSlot(&g_world, x >> 4, z >> 4)->unsaved = true;
-    s_from = S;
-    netTileChanged(x, y, z);
-    s_from = 0;
+    if (!te) return true;
+    s_from = s_deaf = S;
+    bool ok = true;
+    if (te->type == TE_SIGN || te->type == TE_SKULL) {
+        t.t->putInt("x", x); t.t->putInt("y", y); t.t->putInt("z", z);
+        te->load(t.t);
+    } else if (te->type == TE_BEACON) {
+        BeaconTileEntity* b = (BeaconTileEntity*)te;
+        b->updateShape();
+        b->setPrimary(t.t->getInt("Primary")); b->setSecondary(t.t->getInt("Secondary"));
+    } else if (te->type == TE_RECORD_PLAYER) {
+        const int disc = t.t->getInt("Record"), now = isRecord((short)disc) ? disc : 0;
+        int& was = ((RecordPlayerTileEntity*)te)->record;
+        if (now != was) { was = now; guiPlayRecord(now ? now - ITEM_RECORD_13 : -1, x, y, z); }
+        if (ComparatorTileEntity::count) comparatorSourceChanged(&g_world, x, y, z);
+    } else if (te->type == TE_MUSIC) {
+        MusicTileEntity* m = (MusicTileEntity*)te;
+        m->note = (unsigned char)Mth::clamp((int)t.t->getByte("note"), 0, 24);
+        m->playNote(&g_world, x, y, z);
+    } else if (te->type == TE_MOB_SPAWNER) {
+        Tag0 own;
+        te->save(own.t);
+        own.t->putString("EntityId", t.t->getString("EntityId"));
+        te->load(own.t);
+    } else ok = false;
+    if (ok) { worldSlot(&g_world, x >> 4, z >> 4)->unsaved = true; netTileChanged(x, y, z); }
+    s_from = s_deaf = 0;
     return true;
 }
 

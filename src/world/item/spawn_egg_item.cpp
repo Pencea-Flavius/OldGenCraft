@@ -2,6 +2,7 @@
 #include "world/inventory/inventory.h"
 #include "world/item/spawn_egg_item.h"
 #include "world/level/tile/entity/mob_spawner_tile_entity.h"
+#include "net/net_game.h"
 #include "world/item/item_instance.h"
 #include "world/entity/entity_types.h"
 #include "world/entity/mob.h"
@@ -90,7 +91,7 @@ bool SpawnEggItem::useOn(ItemInstance* item, Player* player, World* world,
                                "in this area has been reached.");
                 return true;
             }
-            if (sp->setEntityType(item->data)) return true;
+            if (sp->setEntityType(item->data)) { if (g_netHost || g_netClient) netTileChanged(x, y, z); return true; }
         }
     }
 

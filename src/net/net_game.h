@@ -33,6 +33,8 @@ void netWorldClosed();
 void netEntityTick(Entity* e);
 bool netUse(Entity* e, bool attack);
 bool netHurtGuest(Player* p, const DamageSource& src, int dmg);
+void netBurnGuest(Entity* e, int seconds);
+void netMovedGuest(LocalPlayer* p);
 bool netGuestFull(LocalPlayer* p);
 void netSound(float x, float y, float z, const char* name, float volume, float pitch);
 bool netUseHere(Entity* e);

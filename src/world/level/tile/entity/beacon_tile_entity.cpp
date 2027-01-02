@@ -1,6 +1,7 @@
 #include "client/achievements.h"
 #include "world/level/tile/entity/beacon_tile_entity.h"
 #include "world/level/level.h"
+#include "net/net_game.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
 #include "world/effect/mob_effect.h"
@@ -28,6 +29,7 @@ void BeaconTileEntity::tick() {
     if (worldReady(w, x - 4, z - 4) && worldReady(w, x + 4, z - 4) && worldReady(w, x - 4, z + 4) && worldReady(w, x + 4, z + 4))
         updateShape();
     else active = levels > 0;
+    if (g_netHost && levels != before) netTileChanged(x, y, z);
     applyEffects();
 
     if (Player* p = (Player*)level->nearestPlayer(x, y, z))
@@ -110,6 +112,7 @@ void BeaconTileEntity::load(CompoundTag* tag) {
     primary = tag->getInt("Primary");
     secondary = tag->getInt("Secondary");
     levels = tag->getInt("Levels");
+    active = levels > 0;
     if (!MobEffect::get(primary)) primary = 0;
     if (!MobEffect::get(secondary)) secondary = 0;
 }

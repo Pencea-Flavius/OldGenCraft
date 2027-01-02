@@ -765,12 +765,12 @@ struct MusicTile : EntityTile {
     }
     bool use(World* w, int x, int y, int z, Player*) {
         MusicTileEntity* m = mte(x, y, z);
-        if (m) { m->tune(); m->playNote(w, x, y, z); }
+        if (m) { m->tune(); m->playNote(w, x, y, z); if (g_netHost || g_netClient) netTileChanged(x, y, z); }
         return true;
     }
     void attack(World* w, int x, int y, int z, Player*) {
         MusicTileEntity* m = mte(x, y, z);
-        if (m) m->playNote(w, x, y, z);
+        if (m) { m->playNote(w, x, y, z); if (g_netClient) netTileChanged(x, y, z); }
     }
     void triggerEvent(World*, int x, int y, int z, int i, int note) {
         const float pitch = (float)pow(2, (note - 12) / 12.0);

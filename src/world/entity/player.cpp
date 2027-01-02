@@ -50,7 +50,10 @@ bool Player::hurt(const DamageSource& source, int dmg) {
     Entity* by = source.getEntity();
     if (by && by != this && by->getEntityTypeId() == EntityTypes::IdLocalPlayer &&
         (gameOption(HOST_NO_PVP) || !((Player*)by)->isAllowedToAttackPlayers())) return false;
-    if (g_netHost && netHurtGuest(this, source, dmg)) return true;
+    if (g_netHost && netHurtGuest(this, source, dmg)) {
+        if (by && by->isMob() && health > 0 && !inventory->isCreative()) directAllTameWolvesOnTarget((Mob*)by, false);
+        return true;
+    }
     const bool creative = g_gameMode && g_gameMode->isCreative();
 
     if (hasInvulnerablePrivilege() || (creative && !source.isBypassInvul())) return false;

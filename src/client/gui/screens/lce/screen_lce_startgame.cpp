@@ -31,7 +31,17 @@ const char* startRow(int i) {
 
 const float FRAME_W = LCE_JOIN_FRAME_W;
 const float FRAME_X = LCE_JOIN_FRAME_X;
-const float PANE_X  = LCE_JOIN_L_X;
+#if defined(PLATFORM_3DS)
+const bool  TABS    = true;
+const float PANE_X  = LCE_MORE_X + 4.0f, JOIN_X = PANE_X, LIST_Y = LCE_MORE_Y + 5.0f, LIST_H = 178.0f, HEAD_H = 5.0f;
+const float SLIDE_L = -1e4f, SLIDE_W = 2e4f, SLIDE_JOIN_L = SLIDE_L, SLIDE_JOIN_W = SLIDE_W;
+#else
+const bool  TABS    = false;
+const float PANE_X  = LCE_JOIN_L_X, JOIN_X = LCE_JOIN_R_X, LIST_Y = LCE_JOIN_LIST_Y, LIST_H = LCE_JOIN_LIST_H, HEAD_H = LCE_JOIN_HDR_H;
+#if defined(MENU_SLIDE)
+const float SLIDE_L = -1e4f, SLIDE_W = 1e4f + 240.0f, SLIDE_JOIN_L = 240.0f, SLIDE_JOIN_W = 1e4f;
+#endif
+#endif
 
 #if defined(PLATFORM_PC)
 const bool LOOKS_ALWAYS = true;
@@ -64,18 +74,18 @@ const char* joinRow(int i) {
     return i < WAYS ? g_netLocal ? "Network: " NET_LOCAL_NAME : "Network: Wi-Fi" : i < joinHeads() ? net::sockState() ? "Connect to Wi-Fi" : "Connecting..." : netFoundName(i - joinHeads());
 }
 void joinRender(LceState& s) {
-    const float x = LCE_JOIN_R_X, y = LCE_JOIN_LIST_Y;
-    lcePanelRecess(x, y, LCE_JOIN_W, LCE_JOIN_LIST_H, s.joinPane ? LCE_JOIN_WELL_FOCUS : LCE_JOIN_WELL_IDLE);
-    lceTextFlatCentered(x + LCE_JOIN_W * 0.5f, y + LCE_JOIN_HDR_TY, "Join Game", LCE_JOIN_HDR_COL, LCE_TEXT_1);
+    const float x = JOIN_X, y = LIST_Y;
+    lcePanelRecess(x, y, LCE_JOIN_W, LIST_H, s.joinPane ? LCE_JOIN_WELL_FOCUS : LCE_JOIN_WELL_IDLE);
+    if (!TABS) lceTextFlatCentered(x + LCE_JOIN_W * 0.5f, y + LCE_JOIN_HDR_TY, "Join Game", LCE_JOIN_HDR_COL, LCE_TEXT_1);
     int rows = LCE_JOIN_ROWS;
 #if defined(MENU_SLIDE)
-    const bool slid = lceTouchList(x, y + LCE_JOIN_HDR_H, LCE_JOIN_W, LCE_ROW_STEP, LCE_JOIN_ROWS, joinCount(),
-                                   &s.joinScroll, &s.joinSel, !s.saveBox && !netJoinSays(), 240.0f, 1e4f);
+    const bool slid = lceTouchList(x, y + HEAD_H, LCE_JOIN_W, LCE_ROW_STEP, LCE_JOIN_ROWS, joinCount(),
+                                   &s.joinScroll, &s.joinSel, !s.saveBox && !netJoinSays(), SLIDE_JOIN_L, SLIDE_JOIN_W);
     if (slid) rows++;
 #endif
     for (int i = 0; i < rows && s.joinScroll + i < joinCount(); i++) {
         const int idx = s.joinScroll + i;
-        lceRow(x + LCE_JOIN_ROW_DX, y + LCE_JOIN_HDR_H + i * LCE_ROW_STEP, joinRow(idx),
+        lceRow(x + LCE_JOIN_ROW_DX, y + HEAD_H + i * LCE_ROW_STEP, joinRow(idx),
                s.joinPane && s.joinSel == idx, true, false);
     }
 #if defined(MENU_SLIDE)
@@ -84,10 +94,10 @@ void joinRender(LceState& s) {
     if ((s.joinPane || LOOKS_ALWAYS) && !netFound()) {
         const char* off = net::sockOff();
         if (off || !offline())
-            lceTextWrapped(x + 8.0f, y + LCE_JOIN_HDR_H + LCE_ROW_STEP * (off ? 0.4f + joinHeads() : 1 + joinHeads()), LCE_JOIN_W - 16.0f, LCE_LINE_H,
+            lceTextWrapped(x + 8.0f, y + HEAD_H + LCE_ROW_STEP * (off ? 0.4f + joinHeads() : 1 + joinHeads()), LCE_JOIN_W - 16.0f, LCE_LINE_H,
                            off ? off : "Searching for games...", LCE_JOIN_HDR_COL, true, false);
     }
-    lceScrollArrows(x + LCE_JOIN_W - LCE_JOIN_PAD, y + LCE_JOIN_LIST_H - LCE_JOIN_ARROW_H + LCE_JOIN_ARROW_TY,
+    lceScrollArrows(x + LCE_JOIN_W - LCE_JOIN_PAD, y + LIST_H - LCE_JOIN_ARROW_H + LCE_JOIN_ARROW_TY,
                     s.joinScroll > 0, s.joinScroll + LCE_JOIN_ROWS < joinCount(), &s.joinFlash, s.timeSec);
 }
 
@@ -98,7 +108,8 @@ bool joinInput(LceState& s, unsigned int pressed) {
     }
     if (s.saveBox || s.renamePending) return false;
 #if defined(MENU_SLIDE)
-    if (inputTouchLast()) { pressed &= ~(BTN_LEFT | BTN_RIGHT); s.joinPane = inputTouchSlideList() == 1; }
+    if (!TABS && inputTouchLast()) { pressed &= ~(BTN_LEFT | BTN_RIGHT); s.joinPane = inputTouchSlideList() == 1; }
+    if (TABS && ((pressed & BTN_LTRIGGER) || ((pressed & BTN_RTRIGGER) && inputTouchLast()))) pressed = BTN_RIGHT;
 #endif
     if (pressed & (BTN_LEFT | BTN_RIGHT)) { s.joinPane = !s.joinPane; s.joinSel = s.joinScroll = 0; }
     netFind(looks(s.joinPane));
@@ -124,26 +135,28 @@ public:
 void StartGameScreen::renderContent(LceState& s) {
     const MenuBig small(false);
     lceLogo();
-    lcePanel(FRAME_X, LCE_JOIN_FRAME_Y, FRAME_W, LCE_JOIN_FRAME_H);
+    if (TABS) lceTabPanel(s.joinPane, "Start Game", "Join Game", LIST_H + 10.0f);
+    else lcePanel(FRAME_X, LCE_JOIN_FRAME_Y, FRAME_W, LCE_JOIN_FRAME_H);
 
-    const float y = LCE_JOIN_LIST_Y;
-    const float h = LCE_JOIN_LIST_H;
+    const float y = LIST_Y;
+    const float h = LIST_H;
+    if (!TABS || !s.joinPane) {
     lcePanelRecess(PANE_X, y, LCE_JOIN_W, h, s.joinPane ? LCE_JOIN_WELL_IDLE : LCE_JOIN_WELL_FOCUS);
-    lceTextFlatCentered(PANE_X + LCE_JOIN_W * 0.5f, y + LCE_JOIN_HDR_TY, "Start Game",
+    if (!TABS) lceTextFlatCentered(PANE_X + LCE_JOIN_W * 0.5f, y + LCE_JOIN_HDR_TY, "Start Game",
                         LCE_JOIN_HDR_COL, LCE_TEXT_1);
 
     const int count = startCount();
     const float rowX = PANE_X + LCE_JOIN_ROW_DX;
     int rows = LCE_JOIN_ROWS;
 #if defined(MENU_SLIDE)
-    const bool slid = lceTouchList(PANE_X, y + LCE_JOIN_HDR_H, LCE_JOIN_W, LCE_ROW_STEP, LCE_JOIN_ROWS, count,
-                                   &s.startScroll, &s.startSel, !s.saveBox && !netJoinSays(), -1e4f, 1e4f + 240.0f);
+    const bool slid = lceTouchList(PANE_X, y + HEAD_H, LCE_JOIN_W, LCE_ROW_STEP, LCE_JOIN_ROWS, count,
+                                   &s.startScroll, &s.startSel, !s.saveBox && !netJoinSays(), SLIDE_L, SLIDE_W);
     if (slid) rows++;
 #endif
     for (int i = 0; i < rows; i++) {
         const int idx = s.startScroll + i;
         if (idx >= count) break;
-        const float ry = y + LCE_JOIN_HDR_H + i * LCE_ROW_STEP;
+        const float ry = y + HEAD_H + i * LCE_ROW_STEP;
         lceRow(rowX, ry, startRow(idx), !s.joinPane && s.startSel == idx, true, idx >= kStartHeadCount);
 
         if (idx >= kStartHeadCount)
@@ -161,8 +174,9 @@ void StartGameScreen::renderContent(LceState& s) {
                     y + h - LCE_JOIN_ARROW_H + LCE_JOIN_ARROW_TY,
                     s.startScroll > 0, s.startScroll + LCE_JOIN_ROWS < count,
                     &s.startFlash, s.timeSec);
+    }
 
-    joinRender(s);
+    if (!TABS || s.joinPane) joinRender(s);
 
     if (s.saveBox == 1) {
         static const char* const kOpts[3] = { "Cancel", "Rename Save", "Delete Save" };

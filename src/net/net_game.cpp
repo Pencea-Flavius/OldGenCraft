@@ -47,9 +47,18 @@
 #include "world/entity/local_player.h"
 #include "world/entity/monster/creeper.h"
 #include "world/entity/throwable.h"
+#include "world/entity/eye_of_ender_signal.h"
 #include "world/inventory/inventory.h"
 #include "world/item/item.h"
+#include "world/level/tile/entity/beacon_tile_entity.h"
 #include "world/level/tile/entity/brewing_stand_tile_entity.h"
+#include "world/level/tile/entity/comparator_tile_entity.h"
+#include "world/level/tile/entity/mob_spawner_tile_entity.h"
+#include "world/level/tile/entity/music_tile_entity.h"
+#include "world/level/tile/entity/record_player_tile_entity.h"
+#include "world/entity/ai/goals/controlled_by_player_goal.h"
+#include "world/item/fishing_rod_item.h"
+#include "world/item/record_item.h"
 #include "world/level/tile/entity/furnace_tile_entity.h"
 #include "world/level/tile/entity/hopper_tile_entity.h"
 #include "world/entity/lightning_bolt.h"
@@ -454,7 +463,8 @@ bool hostEdit(Reader& r) {
     const LocalPlayer* who = guestPlayer();
     if (good && who && (who->isAllowedToBuild() || (worldBlock(&g_world, x, y, z) == id && who->isAllowedToUse(Tile::tiles[id])))) {
         s_doer = s_from = S;
-        worldSetBlockAndData(&g_world, x, y, z, (unsigned char)id, (unsigned char)data);
+        if (id == BLOCK_JUKEBOX && worldBlock(&g_world, x, y, z) == id) worldSetData(&g_world, x, y, z, (unsigned char)data);
+        else worldSetBlockAndData(&g_world, x, y, z, (unsigned char)id, (unsigned char)data);
         s_from = 0;
         worldNotifyNeighborsChanged(&g_world, x, y, z);
         if (id == BLOCK_FIRE && worldBlock(&g_world, x, y, z) == BLOCK_PORTAL) achievementAward(ACH_IN_TO_THE_NETHER);
@@ -748,7 +758,19 @@ bool handle(MenuState& s, int type, Reader r) {
         case PUSH: {
             const float x = r.get<float>(), y = r.get<float>(), z = r.get<float>();
             ok = r.ok && fabsf(x) < 10 && fabsf(y) < 10 && fabsf(z) < 10;
-            if (LocalPlayer* me = ok ? g_level.players[0] : 0) { me->xd += x; me->yd += y; me->zd += z; }
+            LocalPlayer* me = ok ? g_level.players[0] : 0;
+            if (me && r.n == 2) {
+                const int s = r.get<short>();
+                if (s > 0 && s < 60 && me->health > 0 && !me->inventory->isCreative()) me->setOnFire(s);
+            } else if (me && r.n) {
+                const float tx = r.get<float>(), ty = r.get<float>(), tz = r.get<float>();
+                ok = r.ok && fabsf(tx) < 2048 && fabsf(ty) < 512 && fabsf(tz) < 2048;
+                if (!ok || me->health <= 0) break;
+                me->setPos(tx, ty, tz);
+                me->xo = me->xOld = me->x; me->yo = me->yOld = me->y; me->zo = me->zOld = me->z;
+                me->fallDistance = 0;
+            }
+            if (me) { me->xd += x; me->yd += y; me->zd += z; }
         } break;
         case HURT: {
             const int msg = r.get<unsigned char>(), bits = r.get<unsigned char>(), dmg = r.get<short>(), by = r.get<int>();
@@ -768,7 +790,8 @@ bool handle(MenuState& s, int type, Reader r) {
             char name[48];
             r.text(name, sizeof name);
             ok = r.ok;
-            if (ok) g_level.playSound(x, y, z, name, vol, pitch);
+            if (ok && !strncmp(name, "records.", 8)) guiPlayRecord(atoi(name + 8), Mth::floor(x), Mth::floor(y), Mth::floor(z));
+            else if (ok) g_level.playSound(x, y, z, name, vol, pitch);
         } break;
         case STALE: {
             const int cx = r.get<short>(), cz = r.get<short>();
@@ -1289,7 +1312,7 @@ bool netLoad(World* w) {
 
 void netEntityTick(Entity* e) {
     if (e->isItemEntity() && !e->getEntityTypeId()) { e->tick(); return; }
-    if (told(e)) { glideTick((ItemEntity*)e); if (!++e->invulnerableTime) e->removed = true; return; }
+    if (told(e)) { if (e->isItemEntity()) glideTick((ItemEntity*)e); else flyTick(e); if (!++e->invulnerableTime) e->removed = true; return; }
     if (e->entityId & REMOTE) { mirrorTick(e); return; }
     if (e->entityRendererId == ER_LIGHTNING_RENDERER) { e->tick(); return; }
     if (e->getEntityTypeId() == EntityTypes::IdFishingHook) { e->tick(); return; }
@@ -1302,10 +1325,10 @@ void netEntityTick(Entity* e) {
     if (!++P->tag) P->tag = 1;
     const unsigned char head[2] = { (unsigned char)(it ? it->throwTime : 0), P->tag };
     if (!sayTag(MAKE, head, 2, t.t)) return;
-    if (!it) { e->removed = true; return; }
-    it->throwTime = P->tag;
+    if (!it && !flies(e)) { e->removed = true; return; }
     e->invulnerableTime = -60;
-    glideTick(it);
+    if (it) { it->throwTime = P->tag; glideTick(it); }
+    else { flightTag(e) = P->tag; flyTick(e); }
 }
 bool netUse(Entity* e, bool attack) {
     int body = -1;
@@ -1342,6 +1365,23 @@ bool netHurtGuest(Player* p, const DamageSource& src, int dmg) {
     put<int>(o, !by ? -1 : (void*)by == (void*)g_level.players[0] ? -2 : sessionOf(by) ? -3 - sessionOf(by)->place : by->entityId);
     say(HURT, b, 8);
     return true;
+}
+void netMovedGuest(LocalPlayer* p) {
+    Session* s = sessionOf(p);
+    if (!s || !s->ready) return;
+    With w(s);
+    if (S->hop || !inTheirs(p->x)) return;
+    unsigned char b[24] = {}, *o = b + 12;
+    put(o, p->x - wireShift()); put(o, p->y); put(o, p->z);
+    say(PUSH, b, 24);
+}
+void netBurnGuest(Entity* e, int seconds) {
+    Session* s = sessionOf(e);
+    if (!s || !s->ready) return;
+    With w(s);
+    unsigned char b[14] = {}, *o = b + 12;
+    put<short>(o, (short)(seconds > 59 ? 59 : seconds));
+    say(PUSH, b, 14);
 }
 bool netGuestFull(LocalPlayer* p) { const Session* s = sessionOf(p); return s && s->play->full; }
 void netBolt(int x, int y, int z) {

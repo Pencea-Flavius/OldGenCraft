@@ -55,6 +55,7 @@ static inline float animRand() { return (float)rand() / (float)RAND_MAX; }
 #include "world/level/tile/entity/skull_tile_entity.h"
 #include "world/level/tile/entity/music_tile_entity.h"
 #include "world/level/tile/entity/record_player_tile_entity.h"
+#include "net/net_game.h"
 #include "world/level/tile/entity/tile_entity_factory.h"
 #include "world/level/tile/portal_tile.h"
 #include "world/level/tile/redstone_ore.h"
@@ -1125,6 +1126,7 @@ struct RecordPlayerTile : EntityTile {
     bool use(World* w, int x, int y, int z, Player*) {
         if (worldData(w, x, y, z) == 0) return false;
         dropRecording(w, x, y, z);
+        if (g_netHost || g_netClient) netTileChanged(x, y, z);
         return true;
     }
 
@@ -1167,6 +1169,7 @@ struct RecordPlayerTile : EntityTile {
 bool recordPlayerInsert(World* w, int x, int y, int z, int recordId) {
     if (worldBlock(w, x, y, z) != BLOCK_JUKEBOX || worldData(w, x, y, z) != 0) return false;
     ((RecordPlayerTile*)Tile::tiles[BLOCK_JUKEBOX])->setRecord(w, x, y, z, recordId);
+    if (g_netHost || g_netClient) netTileChanged(x, y, z);
     guiPlayRecord(recordId - ITEM_RECORD_13, x, y, z);
     achievementAward(ACH_MUSIC_TO_MY_EARS);
     return true;

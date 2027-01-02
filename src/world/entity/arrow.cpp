@@ -269,6 +269,7 @@ void Arrow::addAdditonalSaveData(CompoundTag* tag) {
     tag->putByte("inGround", (char)(inGround ? 1 : 0));
     tag->putByte("pickup", (char)pickup);
     tag->putDouble("damage", baseDamage);
+    tag->putByte("punch", (char)knockback);
     tag->putByte("crit", (char)(critArrow ? 1 : 0));
 }
 
@@ -282,6 +283,7 @@ void Arrow::readAdditionalSaveData(CompoundTag* tag) {
     inGround = tag->getByte("inGround") == 1;
     if (tag->contains("damage")) baseDamage = (float)tag->getDouble("damage");
     critArrow = tag->getByte("crit") == 1;
+    knockback = tag->getByte("punch");
     if (tag->contains("pickup")) pickup = tag->getByte("pickup");
     else if (tag->contains("player")) pickup = tag->getBoolean("player") ? PICKUP_ALLOWED : PICKUP_DISALLOWED;
     life = 0;

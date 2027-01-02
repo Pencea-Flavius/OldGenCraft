@@ -668,5 +668,10 @@ void guiChatMessage(const char* msg) { hudChatMessage(msg); }
 
 void guiPlayRecord(int disc, int x, int y, int z) {
     soundPlayRecord(disc, (float)x, (float)y, (float)z);
+    if (g_netHost) {
+        char name[16];
+        snprintf(name, sizeof name, "records.%d", disc);
+        netSound((float)x, (float)y, (float)z, name, disc < 0 ? 15 : 4, 1);
+    }
     if (disc >= 0) hudSetNowPlaying(recordName((short)(ITEM_RECORD_13 + disc)));
 }

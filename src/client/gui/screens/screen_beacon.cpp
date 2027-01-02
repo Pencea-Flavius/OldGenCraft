@@ -21,6 +21,7 @@
 #include "world/item/item.h"
 #include "world/level/level.h"
 #include "world/level/tile/entity/beacon_tile_entity.h"
+#include "net/net_game.h"
 #include "world/level/tile/tile_gui_hooks.h"
 
 extern Level g_level;
@@ -171,6 +172,7 @@ struct LceBeaconScreen : LceContainerScreen {
             if (s_pay.count <= 0) s_pay.setNull();
             s_beacon->setPrimary(s_primary);
             s_beacon->setSecondary(s_secondary);
+            if (g_netHost || g_netClient) netTileChanged(s_x, s_y, s_z);
         }
         if (slot >= B_CONFIRM) { close(); return; }
         (slot >= B_SECOND ? s_secondary : s_primary) = effectOf(slot);
@@ -266,6 +268,7 @@ static LceBeaconScreen s_screen;
 PLAYER_STATE(s_screen)
 void guiOpenBeacon(BeaconTileEntity* te) {
     if (!te) return;
+    if (g_netClient) te->updateShape();
     s_beacon = te;
     s_x = te->x; s_y = te->y; s_z = te->z;
     s_pay.setNull();

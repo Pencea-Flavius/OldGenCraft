@@ -57,7 +57,7 @@ public:
     int  currentPlayerIdx() const { for (int i = 1; i < playerCount; i++) if (players[i] == player) return i; return 0; }
     bool isLocalPlayer(const void* e) const { for (int i = 0; i < playerCount; i++) if ((const void*)players[i] == e) return true; return false; }
 
-    const char* currentPlayerName() const { return currentPlayerIdx() ? "Player2" : "Player"; }
+    const char* currentPlayerName() const;
 
     inline LocalPlayer* nearestPlayer(float x, float y, float z) const;
     bool isClientSide;

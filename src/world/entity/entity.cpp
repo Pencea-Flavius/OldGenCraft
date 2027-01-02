@@ -14,6 +14,7 @@ extern World g_world;
 #include "world/level/world.h"
 #include "nbt/compound_tag.h"
 #include "util/mth.h"
+#include "net/net_game.h"
 #include "platform/audio/sound.h"
 #include <cmath>
 #include <malloc.h>
@@ -695,6 +696,7 @@ void Entity::spawnAtLocation(const ItemInstance& item, float yOffs) {
 bool Entity::isOnFire() { return onFire > 0; }
 
 void Entity::setOnFire(int seconds) {
+    if (g_netHost) netBurnGuest(this, seconds);
     int ticks = seconds * TicksPerSecond;
     ticks = ProtectionEnchantment::getFireAfterDampener(this, ticks);
     if (onFire < ticks) onFire = ticks;

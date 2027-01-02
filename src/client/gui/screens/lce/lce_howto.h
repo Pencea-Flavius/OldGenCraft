@@ -29,6 +29,8 @@ static const LceHowToTopic kLceHowTo[] = {
       "- Two systems can play over Local Play, without a router.\n"
       "\n"
       "- Photos are saved in DCIM, and Mirror Touch Screen swaps the map and the buttons.\n"
+      "\n"
+      "- Start Game and Join Game are two tabs now, and Layout 5 jumps with up on the D-pad.\n"
 #elif defined(PLATFORM_TV)
       "\n"
       "- GUI Size: Large now makes the menus bigger too.\n"

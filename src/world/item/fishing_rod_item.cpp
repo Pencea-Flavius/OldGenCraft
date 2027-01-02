@@ -37,7 +37,7 @@ void CarrotOnAStickItem::hurtAndReplace(Player* player, int amount) {
 }
 
 void CarrotOnAStickItem::use(ItemInstance* item, Player* player, World*) {
-    if (g_netClient) return;
+    if (g_netClient) { if (player->riding && player->riding->getEntityTypeId() == EntityTypes::IdPig) netUse(player->riding, false); return; }
     if (player->riding && player->riding->getEntityTypeId() == EntityTypes::IdPig) {
         Pig* pig = (Pig*)player->riding;
         if (pig->getControlGoal()->canBoost() && maxDamage - item->data >= 7) {

@@ -2,6 +2,7 @@
 #include "world/entity/ai/goals/sit_goal.h"
 #include "world/entity/local_player.h"
 #include "world/level/level.h"
+#include "net/net_game.h"
 #include "nbt/compound_tag.h"
 #include "client/renderer/particle.h"
 #include <string.h>
@@ -22,7 +23,11 @@ Mob* TamableAnimal::getOwner() {
     if (!ownerName[0]) return 0;
 
     LocalPlayer* p = level->players[0];
-    if (!strcmp(ownerName, "Player2")) p = level->playerCount > 1 ? level->players[MAX_LOCAL_PLAYERS - 1] : 0;
+    if (!strcmp(ownerName, "Player2")) p = level->playerCount > 1 ? level->players[1] : 0;
+    if (ownerName[0] == '@') {
+        p = 0;
+        for (int i = 1; i < level->playerCount; i++) if (!strcmp(netNameOf(level->players[i]), ownerName + 1)) { p = level->players[i]; break; }
+    }
     if (!p || p->removed || !p->isAlive()) return 0;
     return (Mob*)p;
 }

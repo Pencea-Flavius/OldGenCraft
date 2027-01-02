@@ -103,6 +103,13 @@ const unsigned int kPhys[CONTROL_SCHEMES][CA_COUNT] = {
       BTN_LEFT, BTN_RIGHT,
       0, 0, 0, 0,
       BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_L3 },
+#if defined(PLATFORM_3DS)
+
+    { BTN_LTRIGGER, BTN_RTRIGGER, BTN_UP, BTN_DOWN, BTN_START,
+      BTN_LEFT, BTN_RIGHT,
+      BTN_SQUARE, LOOK_RIGHT, BTN_TRIANGLE, LOOK_DOWN,
+      0, 0, 0, 0 },
+#endif
 };
 
 #if defined(PLATFORM_3DS)
@@ -113,7 +120,7 @@ namespace {
 bool zHotbar(int scheme) { return kPhys[scheme][CA_PREV] == BTN_LEFT; }
 #endif
 #if defined(PLATFORM_3DS)
-const bool kComboInv[CONTROL_SCHEMES] = { true };
+const bool kComboInv[CONTROL_SCHEMES] = { true, false, false, false, false, false, false, true };
 #else
 const bool kComboInv[CONTROL_SCHEMES] = { true, true, true, false, false, false, false };
 #endif
@@ -802,7 +809,7 @@ int controlSchemeListed(const int** list) {
 #endif
 #endif
 #elif defined(PLATFORM_3DS)
-    static const int kList[] = { SCHEME_VITA, 0, 1, 2 };
+    static const int kList[] = { SCHEME_VITA, 0, 1, 2, SCHEME_JUMP_UP };
 #else
     static const int kList[] = { 0, 1, 2, SCHEME_DS3, SCHEME_VITA };
 #endif
@@ -842,7 +849,7 @@ bool fineAimApplies(int scheme) {
 
 bool southpawApplies(int scheme) {
 #if defined(PLATFORM_3DS)
-    return scheme == 0;
+    return scheme == 0 || scheme == SCHEME_JUMP_UP;
 #elif defined(PLATFORM_WII)
     (void)scheme;
     return g_wiiPad < 2;
@@ -883,7 +890,7 @@ bool controlSchemeSelectable(int scheme) {
 #else
     if (scheme == SCHEME_PAD2 || scheme == SCHEME_PAD3) return false;
 #if defined(PLATFORM_3DS)
-    return controlSchemeIsStylus(scheme) || scheme == 0;
+    return controlSchemeIsStylus(scheme) || scheme == 0 || scheme == SCHEME_JUMP_UP;
 #endif
     return scheme < SCHEME_DS3 || g_pspIsGo || g_onEmulator || (scheme == SCHEME_VITA && s_haveController);
 #endif
@@ -935,8 +942,8 @@ void controlsPageRender(MenuState& s) {
     for (int i = 0; i < shown; i++) if (listed[i] == s_nav) curPos = i;
 #endif
 #if defined(PLATFORM_3DS)
-    static const char* const kOld[] = { "Stylus", "Buttons", "Left-Handed", "Stylus, Buttons on the Left" };
-    static const char* const kNew[] = { "C-Stick", "Buttons", "Left-Handed", "C-Stick, Buttons on the Left" };
+    static const char* const kOld[] = { "Stylus", "Buttons", "Left-Handed", "Stylus, Buttons on the Left", "Buttons, Up Jumps" };
+    static const char* const kNew[] = { "C-Stick", "Buttons", "Left-Handed", "C-Stick, Buttons on the Left", "Buttons, Up Jumps" };
     const char* const* const kWho = g_new3ds ? kNew : kOld;
     for (int i = 0; i < shown; i++) if (listed[i] == s_nav) curPos = i;
     snprintf(caption, sizeof(caption), "Layout %d : %s", curPos + 1, kWho[curPos]);

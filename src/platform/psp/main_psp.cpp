@@ -4,11 +4,20 @@
 #include <pspiofilemgr.h>
 #include <psppower.h>
 #include <pspfpu.h>
+#include <stddef.h>
 
 PSP_MODULE_INFO("MinecraftPSP", 0, 0, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 
-PSP_HEAP_SIZE_KB(-1024);
+PSP_HEAP_THRESHOLD_SIZE_KB(1024);
+
+extern "C" void* __real__sbrk(ptrdiff_t n);
+extern "C" void* __wrap__sbrk(ptrdiff_t n) {
+    static bool first = true;
+    if (first && sceKernelTotalFreeMemSize() > 32 * 1024 * 1024) sce_newlib_heap_threshold_kb_size = 1536;
+    first = false;
+    return __real__sbrk(n);
+}
 
 void platformBoot() {
     scePowerSetClockFrequency(333, 333, 166);

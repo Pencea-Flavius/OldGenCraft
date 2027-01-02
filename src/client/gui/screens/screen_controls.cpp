@@ -950,7 +950,7 @@ void controlsPageRender(MenuState& s) {
 #endif
 #endif
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount > 1) snprintf(caption, sizeof(caption), "Player %d : Layout %d", currentPlayerSlot() + 1, curPos + 1);
+    if (g_level.localCount() > 1) snprintf(caption, sizeof(caption), "Player %d : Layout %d", currentPlayerSlot() + 1, curPos + 1);
 #endif
     lceTextFlatCentered(panelCx * UI_SCALE, CTL_CAPTION_Y * UI_SCALE, caption,
                         LCE_PANEL_TEXT, CTL_TEXT);

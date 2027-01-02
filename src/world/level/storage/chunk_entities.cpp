@@ -155,7 +155,7 @@ static void loadTicks(World* w, int cx, int cz, ListTag* list) {
 
 static void buildTail(World* w, int cx, int cz, int keep, MemWriter& out) {
     ListTag* ents = new ListTag();
-    for (size_t i = 0; i < g_level.entities.size(); i++) {
+    for (size_t i = 0; i < g_level.entities.size() && keep >= 0; i++) {
         Entity* e = g_level.entities[i];
         if (!livesIn(e, cx, cz)) continue;
         if (keep < 2 && e->isItemEntity()) continue;
@@ -210,6 +210,15 @@ static int hookWrite(World* w, int cx, int cz, unsigned char* out, int cap, bool
         }
     }
     return -full;
+}
+
+static int hookTiles(World* w, int cx, int cz, unsigned char* out, int cap) {
+    MemWriter mw;
+    buildTail(w, cx, cz, -1, mw);
+    const int n = (int)mw.buf.size();
+    if (n > cap) return -n;
+    if (n) memcpy(out, &mw.buf[0], n);
+    return n;
 }
 
 static bool hookHas(World* w, int cx, int cz) {
@@ -383,5 +392,6 @@ void chunkEntitiesInstall() {
     g_chunkEntityHooks.has   = hookHas;
     g_chunkEntityHooks.drop  = hookDrop;
     g_chunkEntityHooks.leaving = hookLeaving;
+    g_chunkEntityHooks.tiles = hookTiles;
     g_chunkEntityHooks.spawn = hookSpawn;
 }

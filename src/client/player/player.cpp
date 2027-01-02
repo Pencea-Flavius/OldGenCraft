@@ -7,6 +7,7 @@
 #include <algorithm>
 #include "client/achievements.h"
 #include "world/entity/fishing_hook.h"
+#include <vector>
 #include "world/level/game_options.h"
 #include "client/renderer/entity/ender_dragon_renderer.h"
 #include "client/renderer/entity/ender_crystal_renderer.h"
@@ -16,6 +17,7 @@
 #include "client/gui/screens/lce/lce_screen.h"
 #include "client/renderer/tileentity/tile_entity_renderer.h"
 #include "client/player/player.h"
+#include "net/net_game.h"
 #include "world/level/tile/tile_gui_hooks.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/control_scheme.h"
@@ -42,6 +44,7 @@
 #include "client/renderer/weather_render.h"
 #include "world/level/tile/redstone_ore.h"
 #include "world/item/crafting/recipe.h"
+#include "world/level/tile/portal_tile.h"
 #include "client/gui/hud.h"
 #include "util/prof.h"
 
@@ -92,7 +95,7 @@ int  g_dimHopTo = DIM_OVERWORLD;
 static int s_dimHopPlayer = 0;
 LocalPlayer* dimHopper() { return g_level.players[s_dimHopPlayer] ? g_level.players[s_dimHopPlayer] : g_level.player; }
 #if MAX_LOCAL_PLAYERS > 1
-int g_dimOf[MAX_LOCAL_PLAYERS];
+int g_dimOf[MAX_PLAYERS];
 #endif
 
 static bool g_playerWonGame = false;
@@ -101,7 +104,94 @@ bool g_dimHopRespawn = false;
 bool g_dimHopExact = false;
 static float s_dimHopAt[5];
 
+static void hopPlace(LocalPlayer* p, int from, int to, float x, bool live) {
+    float xt = x, yt = p->y - p->heightOffset, zt = p->z;
+    float yRot = p->yRot, xRot = p->xRot;
+    if (to == DIM_NETHER)        { xt /= HELL_SCALE; zt /= HELL_SCALE; }
+    else if (to == DIM_END)      { xt = 100.0f; yt = 50.0f; zt = 0.0f; yRot = 90.0f; xRot = 0.0f; }
+    else if (from == DIM_NETHER) { xt *= HELL_SCALE; zt *= HELL_SCALE; }
+
+    if (g_dimHopRespawn) {
+        xt = (p->hasRespawnPosition() ? p->respawnX : g_level.spawnX) + 0.5f;
+        zt = (p->hasRespawnPosition() ? p->respawnZ : g_level.spawnZ) + 0.5f;
+    }
+    if (g_dimHopExact) { xt = s_dimHopAt[0]; yt = s_dimHopAt[1] - p->heightOffset; zt = s_dimHopAt[2]; yRot = s_dimHopAt[3]; xRot = s_dimHopAt[4]; }
+    if (live) dimensionSet(to); else dimensionApply(to);
+
+    const float lim = g_worldChunks * 8.0f - 1.0f;
+    xt = xt < -lim ? -lim : (xt > lim ? lim : xt);
+    zt = zt < -lim ? -lim : (zt > lim ? lim : zt);
+    p->moveTo(xt + (live ? dimShiftX(to) : 0), yt, zt, yRot, xRot);
+    p->xd = p->yd = p->zd = 0;
+    p->portalTime = p->oPortalTime = 0;
+    p->changingDimensionDelay = 10;
+}
+
+#if MAX_LOCAL_PLAYERS > 1
+
+struct Crossing { LocalPlayer* p; bool respawn; int waited; };
+static std::vector<Crossing> s_cross;
+bool playerCrossing(const LocalPlayer* p) { for (const Crossing& c : s_cross) if (c.p == p) return true; return false; }
+static void crossForget(const LocalPlayer* p) { for (size_t i = 0; i < s_cross.size(); i++) if (s_cross[i].p == p) { s_cross.erase(s_cross.begin() + i); return; } }
+static bool crossBegin(int to) {
+    if (!g_dimSplit || !dimAllUp() || !g_worldBuilt) return false;
+    LocalPlayer* p = g_level.player;
+    if (!p || playerCrossing(p)) return true;
+    const bool mine = g_level.isLocalPlayer(p);
+    if (mine) {
+        closeGameScreens();
+        signStopEdit();
+        soundStopAll();
+        particlesReset();
+        g_playerWonGame = false;
+        g_dimHopTo = to; g_dimHopFrom = g_dimension;
+    }
+    if (p->riding) p->ride(0);
+    if (p->fishing) { FishingHook* hook = p->fishing; hook->remove(); hook->owner = 0; }
+    p->onFire = 0;
+    const int from = g_dimension;
+    hopPlace(p, from, to, p->x - dimShiftX(from), true);
+    s_cross.push_back({ p, g_dimHopRespawn, 0 });
+    g_dimHopRespawn = false;
+    dimensionSet(from);
+    if (mine) { dimensionLook(to); gameSettleBegin(to, g_dimHopFrom); }
+    return true;
+}
+
+static void crossTick() {
+    for (size_t i = 0; i < s_cross.size(); i++) {
+        Crossing& c = s_cross[i];
+        LocalPlayer* p = c.p;
+        int slot = -1;
+        for (int k = 0; k < g_level.playerCount; k++) if (g_level.players[k] == p) slot = k;
+        if (slot < 0) { s_cross.erase(s_cross.begin() + i--); continue; }
+        p->xd = p->yd = p->zd = 0;
+        p->fallDistance = 0;
+        bool here = true;
+        {
+            DimScope dim(p->x);
+            const int R = worldLoadRadius(&g_world) - 1, cx = Mth::floor(p->x) >> 4, cz = Mth::floor(p->z) >> 4;
+            for (int z = -R; z <= R && here; z++) for (int x = -R; x <= R && here; x++)
+                here = !worldChunkInBounds(cx + x, cz + z) || worldChunkSettled(&g_world, cx + x, cz + z);
+        }
+        if (!here && ++c.waited < 30 * 20) continue;
+        const bool respawn = c.respawn;
+        s_cross.erase(s_cross.begin() + i--);
+        g_level.setCurrentPlayer(slot);
+        DimScope dim(p->x);
+        if (respawn) playerRespawnPlace();
+        else { portalForce(&g_world, p); playerSpawnAt(p->y); }
+        g_level.setCurrentPlayer(0);
+        netHopped(p);
+    }
+}
+#else
+static bool crossBegin(int) { return false; }
+bool playerCrossing(const LocalPlayer*) { return false; }
+#endif
+
 void playerRequestDimensionChange(int target) {
+    if (crossBegin(target)) return;
     if (g_dimHopTarget != DIM_NO_HOP) return;
     g_dimHopTarget = target;
     g_dimHopFrom = g_dimension;
@@ -145,31 +235,20 @@ void dimensionHopTeardown() {
     g_level.removeAllTileEntities();
     particlesReset();
 
-    float xt = p->x, yt = p->y - p->heightOffset, zt = p->z;
-    float yRot = p->yRot, xRot = p->xRot;
-    if (to == DIM_NETHER)        { xt /= HELL_SCALE; zt /= HELL_SCALE; }
-    else if (to == DIM_END)      { xt = 100.0f; yt = 50.0f; zt = 0.0f; yRot = 90.0f; xRot = 0.0f; }
-    else if (from == DIM_NETHER) { xt *= HELL_SCALE; zt *= HELL_SCALE; }
-
-    if (g_dimHopRespawn) {
-        xt = (p->hasRespawnPosition() ? p->respawnX : g_level.spawnX) + 0.5f;
-        zt = (p->hasRespawnPosition() ? p->respawnZ : g_level.spawnZ) + 0.5f;
-    }
-    if (g_dimHopExact) { xt = s_dimHopAt[0]; yt = s_dimHopAt[1] - p->heightOffset; zt = s_dimHopAt[2]; yRot = s_dimHopAt[3]; xRot = s_dimHopAt[4]; }
-    dimensionApply(to);
+    hopPlace(p, from, to, p->x, false);
 
     panoramaLoadAll();
-
-    const float lim = g_worldChunks * 8.0f - 1.0f;
-    xt = xt < -lim ? -lim : (xt > lim ? lim : xt);
-    zt = zt < -lim ? -lim : (zt > lim ? lim : zt);
-    p->moveTo(xt, yt, zt, yRot, xRot);
-    p->xd = p->yd = p->zd = 0;
-    p->portalTime = p->oPortalTime = 0;
-    p->changingDimensionDelay = 10;
-
     g_dimHopEntry = true;
     g_worldBuilt = false;
+}
+
+void playerHopTo(int dim, const float at[5]) {
+    memcpy(s_dimHopAt, at, sizeof s_dimHopAt);
+    g_dimHopExact = true;
+    g_dimHopTarget = dim;
+    g_dimHopFrom = g_dimension;
+    s_dimHopPlayer = 0;
+    dimensionHopTeardown();
 }
 
 void playerChangeDimension(int i) {
@@ -245,14 +324,15 @@ void dimensionHopArrive() {
     g_dimHopRespawn = g_dimHopExact = false;
     g_level.setCurrentPlayer(0);
     if (g_dimSplit) dimensionLook(dimAtX((int)g_level.player->x));
+    netHopped(0);
 }
 
 #if MAX_LOCAL_PLAYERS > 1
 
 bool g_leaveRequested = false;
-bool playerCanJoin() {
-    return g_worldBuilt && g_level.playerCount == 1 && g_dimHopTarget == DIM_NO_HOP && !g_saveRequested &&
-           !gameProgressScreenUp() && !gameSettling() && !tutorial::active() && !g_endPoemOpen && !g_deadScreen;
+bool playerCanJoin(bool net) {
+    return g_worldBuilt && (net ? g_level.localCount() == 1 && g_level.playerCount < MAX_PLAYERS : g_level.playerCount == 1) && g_dimHopTarget == DIM_NO_HOP && !g_saveRequested &&
+           !gameProgressScreenUp() && (!gameSettling() || playerCrossing(g_level.players[0])) && !tutorial::active() && !g_endPoemOpen && !g_deadScreen;
 }
 
 static void playerSeatBeside(LocalPlayer* host) {
@@ -311,6 +391,33 @@ void playerJoin() {
     g_level.setCurrentPlayer(0);
 }
 
+static void playerUnseat(LocalPlayer* p);
+
+LocalPlayer* playerGuestSeat(const float* at) {
+    LocalPlayer* host = g_level.players[0];
+    LocalPlayer* p;
+    { Entity::HeapAllocScope heap; p = new LocalPlayer(&g_level); }
+    const int slot = g_level.playerCount;
+    g_level.seatPlayer(slot, p);
+    g_level.setCurrentPlayer(slot);
+    p->health = p->getMaxHealth();
+    Player::enableAllPlayerPrivileges(p->m_uiGamePrivileges, true);
+    worldSetTwoWay(&g_world, true, at ? at[0] : host->x, at ? at[2] : host->z);
+    if (at) {
+        p->setPos(at[0], at[1], at[2]);
+        p->xo = p->xOld = p->x; p->yo = p->yOld = p->y; p->zo = p->zOld = p->z;
+        p->yRot = p->yRotO = p->yBodyRot = p->yBodyRotO = at[3];
+    } else playerSeatBeside(host);
+    g_level.setCurrentPlayer(0);
+    return p;
+}
+void playerGuestUnseat(LocalPlayer* p) {
+    crossForget(p);
+    if (p->rider)  { p->rider->riding = 0; p->rider = 0; }
+    if (p->riding) { p->riding->rider = 0; p->riding = 0; }
+    if (p->fishing) { FishingHook* hook = p->fishing; hook->remove(); hook->owner = 0; }
+    playerUnseat(p);
+}
 void playerJoinSay(bool joined) {
     if (!joined && !s_joinSaid) return;
     s_joinSaid = joined;
@@ -338,9 +445,17 @@ void playerLeave() {
     if (g_endPoemOpen) g_playerWonGame = false;
     g_level.setCurrentPlayer(0);
     LevelStorage::guestKeep(p);
-    g_level.seatPlayer(1, 0);
+    playerUnseat(p);
+}
+static void playerUnseat(LocalPlayer* p) {
+    int at = 1;
+    while (g_level.players[at] != p) at++;
+    const int last = g_level.playerCount - 1;
+    g_level.seatPlayer(at, g_level.players[last]);
+    g_level.seatPlayer(last, 0);
     g_level.forgetPlayerState();
     delete p;
+    if (g_level.playerCount > 1) return;
     void playerModelGuestFree();
     playerModelGuestFree();
     worldSetTwoWay(&g_world, false, g_level.player->x, g_level.player->z);
@@ -370,7 +485,7 @@ void releaseWorldAndPlayer() {
     hudChatClear();
     g_level.setCurrentPlayer(0);
     g_level.forgetPlayerState();
-    for (int i = MAX_LOCAL_PLAYERS - 1; i >= 0; i--)
+    for (int i = MAX_PLAYERS - 1; i >= 0; i--)
         if (LocalPlayer* p = g_level.players[i]) { g_level.seatPlayer(i, 0); delete p; }
 #if MAX_LOCAL_PLAYERS > 1
     void playerModelGuestFree();
@@ -383,6 +498,7 @@ void releaseWorldAndPlayer() {
     g_dimSplit = false;
 #endif
     dimensionApply(DIM_OVERWORLD);
+    netWorldClosed();
     soundPlayRecord(-1, 0, 0, 0);
 }
 
@@ -480,7 +596,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
                      unsigned char rx = 128, unsigned char ry = 128) {
     const int me = g_level.currentPlayerIdx();
     s_tickPad[me] = { btn, lx, ly, rx, ry };
-    if (me + 1 < g_level.playerCount) return;
+    if (me + 1 < g_level.localCount()) return;
 
     float now = nowSeconds();
 
@@ -495,7 +611,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
     if (g_level.player) soundSetListener(g_level.player->x, g_level.player->y, g_level.player->z);
     g_timerPassed += passed * TICKS_PER_SECOND;
-    for (int p = 0; p < g_level.playerCount; p++) {
+    for (int p = 0; p < g_level.localCount(); p++) {
         g_level.setCurrentPlayer(p);
         const InputPad& pd = s_tickPad[p];
         g_level.player->stickFrame(pd.lx, pd.ly, pd.rx, pd.ry, std::max(0.0f, passed * TICKS_PER_SECOND - s_lookAhead));
@@ -518,6 +634,8 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
         for (int p = 0; p < g_level.playerCount; p++) {
         g_level.setCurrentPlayer(p);
+        if (playerCrossing(g_level.player)) continue;
+        if (p >= g_level.localCount()) { netGuestTick(); continue; }
         if (g_useItemDelay > 0 && p) g_useItemDelay--;
         if (g_level.canTickAt(g_level.player->x, g_level.player->z)) {
             LocalPlayer* pl = g_level.player;
@@ -543,18 +661,22 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
         g_world.simTick = true;
         profBegin(PROF_TWORLD);
         if (g_worldBuilt)
-            worldTick(&g_world);
+            g_netClient ? worldTickShown(&g_world) : worldTick(&g_world);
         profEnd(PROF_TWORLD);
         profBegin(PROF_TENT);
         if (g_worldBuilt) g_level.tickEntities();
         profBegin(PROF_XVILL);
-        if (g_worldBuilt) g_level.tickVillages();
+        if (g_worldBuilt && !g_netClient) g_level.tickVillages();
         profEnd(PROF_XVILL);
         profEnd(PROF_TENT);
         profBegin(PROF_TTE);
-        if (g_worldBuilt) g_level.tickTileEntities();
+        if (g_worldBuilt && !g_netClient) g_level.tickTileEntities();
         profEnd(PROF_TTE);
         g_world.simTick = false;
+#if MAX_LOCAL_PLAYERS > 1
+        if (!s_cross.empty()) crossTick();
+#endif
+        if (g_netHost || g_netClient) netTick();
 
         profBegin(PROF_XCAVE);
         if (g_worldBuilt) g_level.tickCaveMood();
@@ -563,7 +685,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
         if (g_worldBuilt && g_level.player) particlesTick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z);
         profEnd(PROF_TPART);
 
-        if (g_worldBuilt && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
+        if (g_worldBuilt && g_autosave > 0 && !g_netClient && !gameOption(HOST_DISABLE_SAVING)) {
             ++g_autosaveTick;
 
             int remaining = g_autosave - g_autosaveTick;
@@ -582,7 +704,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 }
 
 static void holdTime(MenuState& s) {
-    if (g_level.playerCount > 1) runTicks(s, 0, 128, 128);
+    if (g_level.playerCount > 1 || g_netClient) runTicks(s, 0, 128, 128);
     else gameTimerReset();
 }
 

@@ -1,4 +1,5 @@
 
+#include "client/gui/ui_large.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
 #include "platform/fs.h"
@@ -468,7 +469,7 @@ static int pageLift() {
 #if defined(PLATFORM_ANDROID)
     if (ey * 3 / 4 > 28) return ey * 3 / 4;
 #endif
-    return ey > 0 ? 28 : 0;
+    return MENU_BIG ? -8 : ey > 0 ? 28 : 0;
 }
 #if defined(PLATFORM_ANDROID)
 
@@ -489,7 +490,7 @@ void skinPageOpen() {
     if (!s_mesh) {
         int ex, ey;
         g_renderer.UiSpare(&ex, &ey);
-        s_n = ex > 0 ? MAXSLOT : NSLOT;
+        s_n = MENU_BIG ? 5 : ex > 0 ? MAXSLOT : NSLOT;
 #if defined(PLATFORM_3DS)
         s_n = 5;
 #endif
@@ -540,11 +541,12 @@ static void tabLayout(int tabX[3], int tabW[3], int* lift) {
     tabX[0] = 66; tabX[1] = 166; tabX[2] = 314;
     tabW[0] = tabW[2] = 100; tabW[1] = 148;
 #endif
-    if (ex > 0) {
-        const int X0 = -ex, X1 = 480 + ex;
+    if (ex > 0 || MENU_BIG) {
+        const int X0 = MENU_BIG && ex < -80 ? 80 : -ex, X1 = 480 - X0;
         const int w = (X1 - X0 - 2 * SK_STUB_W) / 3;
         const int x0 = X0 + SK_STUB_W + (X1 - X0 - 2 * SK_STUB_W - 3 * w) / 2;
         for (int t = 0; t < 3; t++) { tabX[t] = x0 + t * w; tabW[t] = w; }
+        if (MENU_BIG) { tabX[0] = X0 + 12; tabW[0] = tabW[2] = 86; tabX[1] = tabX[0] + 86; tabW[1] = X1 - X0 - 196; tabX[2] = tabX[1] + tabW[1]; }
     }
 }
 
@@ -668,7 +670,7 @@ static void slice9(MenuState& s, float sx, float sy, float sw, float sh, int l, 
 }
 
 static void tabBar(MenuState& s, bool focus, int x0, int x1, int dy) {
-    const int y0 = SK_BAR_Y + dy, W = SK_STUB_W, H = SK_BAR_BAND_Y + 7 - SK_BAR_Y;
+    const int y0 = SK_BAR_Y + dy, W = MENU_BIG ? 12 : SK_STUB_W, H = SK_BAR_BAND_Y + 7 - SK_BAR_Y;
     if (focus) {
         slice9(s, LA_SKIN_BAR_L_F, 0, 2, 2, 7, x0, y0, W, H);
         slice9(s, LA_SKIN_BAR_R_F, 2, 2, 0, 7, x1 - W, y0, W, H);
@@ -708,12 +710,12 @@ static SlotRect slotRect(int k) {
 #endif
     int ex, ey;
     g_renderer.UiSpare(&ex, &ey);
-    if (ex <= 0 && ey <= 0) return kSlot[k];
+    if (!MENU_BIG && ex <= 0 && ey <= 0) return kSlot[k];
 
     static const float kGeo[5][3] = {
         {   0.0f, 90.0f, 83.3f }, {  88.5f, 72.0f, 66.9f }, { 160.9f, 57.8f, 53.3f },
         { 220.2f, 45.8f, 42.5f }, { 268.7f, 36.6f, 34.0f } };
-    float P = 1.08f, S = 1.2f;
+    float P = MENU_BIG ? 0.85f : 1.08f, S = MENU_BIG ? 1.0f : 1.2f;
     const float CY = 119.8f;
 #if defined(PLATFORM_ANDROID)
     P = spreadFor(s_n);
@@ -782,7 +784,7 @@ void skinPageRender(MenuState& s) {
     ctrWholeScreen();
     drawRect(80, 16, 320, 240, SK_TINT);
 #else
-    const int X0 = -ex, X1 = 480 + ex;
+    const int X0 = MENU_BIG && ex < -80 ? 80 : -ex, X1 = 480 - X0;
     drawRect((float)X0, SK_TINT_Y - lift, (float)(X1 - X0), SK_TINT_H + 2.0f * lift, SK_TINT);
 #endif
 
@@ -837,7 +839,7 @@ void skinPageRender(MenuState& s) {
     if (onPacks) slice9(s, LA_SKIN_BAND_F, 0, 0, 0, 0, X0, SK_BASE_BAND_Y + lift, X1 - X0, 7);
     else         slice9(s, LA_SKIN_BAND,   0, 0, 0, 0, X0, SK_BASE_BAND_Y + lift, X1 - X0, 7);
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount > 1)
+    if (g_level.localCount() > 1)
         label(s, 240.0f, SK_BASE_BAND_Y + lift + 11.0f, currentPlayerSlot() ? "Player 2" : "Player 1", 0xFFFFFFFFu, 200.0f, true);
 #endif
 #endif

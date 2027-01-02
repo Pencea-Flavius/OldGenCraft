@@ -1,10 +1,31 @@
 
 #pragma once
+#include "platform/platform.h"
 
-#if (defined(PLATFORM_PC) && !defined(PLATFORM_ANDROID)) || defined(PLATFORM_PS2) || defined(PLATFORM_WII) || defined(PLATFORM_GC) || defined(PLATFORM_XBOX)
+#if defined(PLATFORM_PC) || defined(PLATFORM_PS2) || defined(PLATFORM_WII) || defined(PLATFORM_GC) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP) || defined(PLATFORM_3DS)
 #define MAX_LOCAL_PLAYERS 2
 #else
 #define MAX_LOCAL_PLAYERS 1
+#endif
+
+#if MAX_LOCAL_PLAYERS > 1 && !defined(PLATFORM_ANDROID) && !defined(PLATFORM_PSP) && !defined(PLATFORM_3DS)
+#define SPLIT_SCREEN 1
+#else
+#define SPLIT_SCREEN 0
+#endif
+
+#if defined(PLATFORM_ANDROID)
+#define NET_GUESTS 3
+#elif defined(PLATFORM_PC)
+#define NET_GUESTS 7
+#else
+#define NET_GUESTS (MAX_LOCAL_PLAYERS - 1)
+#endif
+#define MAX_PLAYERS (1 + NET_GUESTS)
+#if defined(PLATFORM_ANDROID)
+int netGuestsHere();
+#else
+static inline constexpr int netGuestsHere() { return NET_GUESTS; }
 #endif
 
 #if MAX_LOCAL_PLAYERS > 1

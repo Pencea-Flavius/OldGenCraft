@@ -11,12 +11,11 @@ class Container;
 class ItemFrame;
 
 void achievementAward(int id);
+void achievementAwardTo(Entity* who, int id);
 bool achievementUnlocked(int id);
 int  achievementUnlockedCount();
 
 bool achievementsCanRecord();
-
-bool achievementsIsLocalPlayer(const Entity* e);
 
 void achievementsOptionGet(char* out, int outSize);
 void achievementsOptionSet(const char* value);
@@ -24,7 +23,8 @@ void achievementsOptionSet(const char* value);
 void achievementsOnCrafted(int itemId);
 void achievementsOnSmelted(int itemId, int data, int fuel);
 void achievementsOnPickup(int itemId, int data);
-void achievementsOnKilled(Mob* victim, Entity* direct);
+void achievementsOnKill(int type, bool enemy, bool byArrow, float x, float z);
+void achievementsOnKilled(Mob* victim, Entity* killer, Entity* direct);
 void achievementsOnTamedWolf();
 void achievementsOnFoodEaten(int itemId, int data, int hunger);
 void achievementsOnPlaced(int itemId);

@@ -2,6 +2,7 @@
 #include "world/level/world.h"
 #include "util/prof.h"
 #include "world/level/chunk/chunk.h"
+#include "net/net_game.h"
 #include "world/level/tile/tile.h"
 
 #define PLAYER_EDIT_QUEUE_CAP 128
@@ -113,16 +114,20 @@ static void markUnsavedAt(World* w, int x, int z) {
     worldSlot(w, x >> 4, z >> 4)->unsaved = true;
 }
 
+static inline void tellNet(int x, int y, int z) { if (__builtin_expect(g_netHost || g_netClient, 0)) netBlockWritten(x, y, z); }
+
 void worldSetData(World* w, int x, int y, int z, unsigned char data) {
     if (y < 0 || y >= WORLD_H || !worldReady(w, x, z)) return;
     worldDataPut(w, worldIndex(w, x, y, z), data);
     if (isDynRedstone(worldBlock(w, x, y, z))) markUnsavedAt(w, x, z);
     else shapeEdit(w, x, y, z);
+    tellNet(x, y, z);
 }
 
 void worldSetDataNoUpdate(World* w, int x, int y, int z, unsigned char data) {
     if (y < 0 || y >= WORLD_H || !worldReady(w, x, z)) return;
     worldDataPut(w, worldIndex(w, x, y, z), data);
+    tellNet(x, y, z);
 }
 
 bool worldSetBlockAndData(World* w, int x, int y, int z, unsigned char id, unsigned char data) {
@@ -131,7 +136,11 @@ bool worldSetBlockAndData(World* w, int x, int y, int z, unsigned char id, unsig
 
     if (!blockPut(w, x, y, z, id)) return false;
 
-    if (was && (Tile::isEntityTile[was] || Tile::callsOnPlace[was])) Tile::tiles[was]->onRemove(w, x, y, z);
+    if (was && (Tile::isEntityTile[was] || Tile::callsOnPlace[was])) {
+        g_netQuiet = g_netClient;
+        Tile::tiles[was]->onRemove(w, x, y, z);
+        g_netQuiet = false;
+    }
 
     if (was != id) {
         if (isLeaf(was)) leafFlagNeighbors(w, x, y, z, 1);
@@ -151,6 +160,7 @@ bool worldSetBlockAndData(World* w, int x, int y, int z, unsigned char id, unsig
         worldGenWroteLit(w, x, y, z);
     }
     if (id && (Tile::isEntityTile[id] || Tile::callsOnPlace[id])) Tile::tiles[id]->onPlace(w, x, y, z);
+    tellNet(x, y, z);
     return true;
 }
 
@@ -306,6 +316,7 @@ void worldDrainPlayerEdits(World* w, int maxSections) {
 }
 
 void worldScheduleTick(World* w, int x, int y, int z, unsigned char id, int tickDelay) {
+    if (g_netClient) return;
 
     if (y < 0 || y >= WORLD_H || !worldChunkSettled(w, x >> 4, z >> 4)) return;
 

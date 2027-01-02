@@ -48,8 +48,7 @@ AgableMob* Chicken::getBreedOffspring(AgableMob*) { return new Chicken(level); }
 
 int Chicken::getEntityTypeId() const { return EntityTypes::IdChicken; }
 
-void Chicken::aiStep() {
-    Animal::aiStep();
+void Chicken::flapStep() {
 
     oFlap      = flap;
     oFlapSpeed = flapSpeed;
@@ -61,9 +60,12 @@ void Chicken::aiStep() {
     if (!onGround && flapping < 1.0f) flapping = 1.0f;
     flapping *= 0.9f;
 
-    if (!onGround && yd < 0.0f) yd *= 0.6f;
-
     flap += flapping * 2.0f;
+}
+void Chicken::aiStep() {
+    Animal::aiStep();
+    flapStep();
+    if (!onGround && yd < 0.0f) yd *= 0.6f;
 
     if (!level->isClientSide && !isBaby() && !chickenJockey && --eggTime <= 0) {
         spawnAtLocation(ITEM_EGG, 1);

@@ -7,21 +7,37 @@ namespace {
 bool slideMine();
 unsigned int slideNow();
 
-bool s_slideOn = false, s_slideAsked = false, s_slideSide = false, s_slideHeld = false, s_slideLet = false;
-float s_slideBox[4], s_slideD = 0, s_slideV = 0;
+bool s_slideOn = false, s_slideSide = false, s_slideHeld = false, s_slideLet = false;
+float s_slideBox[2][4];
+int s_slideN = 0, s_slideAskedN = 0, s_slideI = 0;
+float s_slideD = 0, s_slideV = 0;
 float s_slideLeft = 0, s_slideTau = 120;
 unsigned int s_slideAt = 0;
 float s_clipT = -1e6f, s_clipB = 1e6f, s_clipShift = 0;
 bool sliding() { return s_slideOn && fabsf(s_slideLeft) > 2; }
+void slideFrame() {
+    s_slideOn = s_slideAskedN > 0; s_slideN = s_slideAskedN; s_slideAskedN = 0;
+    if (!s_slideOn) { s_slideHeld = s_slideLet = false; s_slideD = s_slideV = s_slideLeft = 0; }
+    if (s_slideN && s_slideI >= s_slideN) s_slideI = 0;
+}
+bool slideAt(float x, float y) {
+    for (int i = 0; i < s_slideN; i++) {
+        const float* b = s_slideBox[i];
+        if (x >= b[0] && x < b[0] + b[2] && y >= b[1] && y < b[1] + b[3]) { s_slideI = i; return true; }
+    }
+    return false;
+}
 }
 
 bool inputTouchSlide(bool sideways, float* pos, float max, float snap, float x, float y, float w, float h) {
+    const int i = s_slideAskedN < 2 ? s_slideAskedN : 1;
     const float dt = s_slideOn ? fminf(fmaxf((float)(slideNow() - s_slideAt), 1), 100) : 16;
-    s_slideAt = slideNow();
+    if (i == s_slideI) s_slideAt = slideNow();
     if (!slideMine()) return false;
-    s_slideAsked = true;
+    s_slideAskedN = i + 1;
     s_slideSide = sideways;
-    s_slideBox[0] = x; s_slideBox[1] = y; s_slideBox[2] = w; s_slideBox[3] = h;
+    s_slideBox[i][0] = x; s_slideBox[i][1] = y; s_slideBox[i][2] = w; s_slideBox[i][3] = h;
+    if (i != s_slideI) { if (max >= 0) *pos = fminf(fmaxf(*pos, 0), max); return true; }
     if (s_slideHeld || s_slideLet) {
         *pos += s_slideD;
         s_slideV += (s_slideD / dt - s_slideV) * fminf(1, dt / 50);
@@ -44,4 +60,5 @@ bool inputTouchSlide(bool sideways, float* pos, float max, float snap, float x, 
     if (max >= 0) *pos = fminf(fmaxf(*pos, 0), max);
     return true;
 }
+int inputTouchSlideList() { return s_slideI; }
 void inputTouchSlideBy(float d) { s_slideLeft = d; s_slideTau = 120; }

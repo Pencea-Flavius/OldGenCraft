@@ -81,7 +81,7 @@ void renderEntityShadow(float x, float y, float z, float off, float radius, floa
     float ez = z;
 
     int x0 = Mth::floor(ex - r), x1 = Mth::floor(ex + r);
-    int y0 = Mth::floor(ey - r), y1 = Mth::floor(ey);
+    int y0 = Mth::floor(ey - r), y1 = Mth::floor(ey + 1.0f / 1024);
     int z0 = Mth::floor(ez - r), z1 = Mth::floor(ez + r);
 
     float xo = x - ex;

@@ -25,6 +25,7 @@ public:
     ItemEntity(Level* level, float x, float y, float z, const ItemInstance& item);
 
     virtual void tick();
+    void glide();
     virtual bool hurt(const DamageSource& source, int damage);
     virtual bool isItemEntity();
 
@@ -54,5 +55,7 @@ private:
     int health;
     int lifeTime;
 };
+
+void itemFliesTo(ItemEntity* e, class LocalPlayer* taker);
 
 #endif

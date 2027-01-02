@@ -16,6 +16,7 @@
 #include "client/skin/skin_pack.h"
 #include "client/renderer/render.h"
 #include "platform/dcache.h"
+#include "net/net_game.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
 #include "world/item/armor_item.h"
@@ -897,7 +898,7 @@ static unsigned int g_lastCloudColor = 0xFFFFFFFFu;
 static int s_cloudTexGen = 0;
 
 #define CLOUD_CELLS_TWO 22
-static int cloudCells() { return g_level.playerCount > 1 ? CLOUD_CELLS_TWO : CLOUD_CELLS; }
+static int cloudCells() { return g_level.localCount() > 1 ? CLOUD_CELLS_TWO : CLOUD_CELLS; }
 static int s_cloudShared = 0, s_cloudGen = 1;
 static int s_cloudBuilt = 0;
 PLAYER_STATE(s_cloudBuilt)
@@ -1427,12 +1428,12 @@ static void renderMiningCrack(float ex, float ey, float ez) {
         renderCrack(ex, ey, ez, g_mining.x, g_mining.y, g_mining.z, g_mining.progress);
 #if MAX_LOCAL_PLAYERS > 1
     const MiningState& t = miningOfOther();
-    if (g_level.playerCount > 1 && t.active) renderCrack(ex, ey, ez, t.x, t.y, t.z, t.progress);
+    if (g_level.localCount() > 1 && t.active) renderCrack(ex, ey, ez, t.x, t.y, t.z, t.progress);
 #endif
     for (int i = 0; i < Level::MAX_TILE_CRACKS; i++) {
         Level::TileCrack& c = g_level.tileCracks[i];
         if (!c.id) continue;
-        if (!g_level.getEntity(c.id)) { c.id = 0; continue; }
+        if (c.id > 0 && !g_level.getEntity(c.id)) { c.id = 0; continue; }
 
         bool beaten = false;
         for (int j = 0; j < Level::MAX_TILE_CRACKS && !beaten; j++) {
@@ -1600,7 +1601,14 @@ static float       s_settleT0 = 0.0f;
 static float       s_settleRing[30];
 static int         s_settleN = 0;
 static const char* s_settleTitle = "";
+#if MAX_LOCAL_PLAYERS > 1
+extern int g_dimOf[];
+#endif
 bool gameSettling() { return s_settling; }
+void gameSettleBegin(int to, int from) {
+    s_settling = true; s_settleTitle = hopTitle(to, from); s_settleN = 0;
+    s_settleT0 = nowSeconds();
+}
 static void gameSettleBegin(const char* title) {
     s_settling = g_worldSettling = true; s_settleTitle = title; s_settleN = 0;
     s_settleT0 = nowSeconds();
@@ -1608,6 +1616,7 @@ static void gameSettleBegin(const char* title) {
 bool gameSettleOverlay(MenuState& s) {
     if (!s_settling) return false;
     const float now = nowSeconds();
+    if (playerCrossing(g_level.players[0])) { s_settleT0 = now; s_settleN = 0; }
     const float t30ago = s_settleRing[s_settleN % 30];
     s_settleRing[s_settleN % 30] = now;
     s_settleN++;
@@ -1649,6 +1658,7 @@ void gameRender(MenuState& s) {
 #endif
         if (saveStage == 0) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); saveStage = 1; return; }
         if (saveStage == 1 && g_powerSuspended) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); return; }
+        if (saveStage == 1 && g_dimHopTarget == DIM_NO_HOP && netSaveWait()) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); return; }
         if (saveStage == 1) {
 
             for (int me = g_level.currentPlayerIdx(), p = 0; (g_quitAfterSave || g_dimHopTarget != DIM_NO_HOP) && p < g_level.playerCount; p++) {
@@ -1808,12 +1818,12 @@ void gameRender(MenuState& s) {
             static TerrainArgs tArgs;
             tArgs.w = &g_world;
             tArgs.seed = seedVal;
-            tArgs.gamemode = sel ? s.worlds.gameModes[s.worldSelected] : 1;
+            tArgs.gamemode = sel ? s.worlds.gameModes[s.worldSelected] : g_netClient ? netGameType() : 1;
             tArgs.worldType = sel ? s.worlds.worldTypes[s.worldSelected] : WORLD_TYPE_OLD;
             tArgs.mapFeatures = sel ? s.worlds.mapFeatures[s.worldSelected] != 0 : true;
             tArgs.bonusChest = sel && s.worlds.bonusChest[s.worldSelected] != 0;
             char rel[320];
-            snprintf(rel, sizeof(rel), "saves/%s", sel ? s.worlds.names[s.worldSelected] : "world");
+            snprintf(rel, sizeof(rel), "saves/%s", sel ? s.worlds.names[s.worldSelected] : g_netClient ? ".guest" : "world");
             strncpy(tArgs.dir, savePath(rel), sizeof(tArgs.dir) - 1);
             tArgs.dir[sizeof(tArgs.dir) - 1] = '\0';
             strncpy(tArgs.name, sel ? s.worlds.displayNames[s.worldSelected] : "World", sizeof(tArgs.name) - 1);
@@ -1824,14 +1834,14 @@ void gameRender(MenuState& s) {
             tArgs.list = &s.worlds;
             tArgs.index = s.worldSelected;
 
-            if (!g_dimHopEntry) dimensionApply(DIM_OVERWORLD);
+            if (!g_dimHopEntry) dimensionApply(g_netClient ? netDimension() : DIM_OVERWORLD);
             LevelStorage::setActiveWorld(tArgs.dir, tArgs.seed, tArgs.gamemode, tArgs.name,
                                          tArgs.worldType, tArgs.mapFeatures, tArgs.bonusChest);
 
             s_optionsList = sel ? &s.worlds : 0;
             s_optionsIndex = sel ? s.worldSelected : -1;
-            gameOptionsActivate(sel ? s.worlds.hostOptions[s.worldSelected] : HOST_OPTIONS_DEFAULT,
-                                sel ? s.worlds.gameRules[s.worldSelected] : GAME_RULES_DEFAULT,
+            gameOptionsActivate(sel ? s.worlds.hostOptions[s.worldSelected] : g_netClient ? netOptions() : HOST_OPTIONS_DEFAULT,
+                                sel ? s.worlds.gameRules[s.worldSelected] : g_netClient ? netRules() : GAME_RULES_DEFAULT,
                                 sel ? persistGameOptions : 0);
 
             playerSpawnEnsure();
@@ -1842,7 +1852,10 @@ void gameRender(MenuState& s) {
             profLoadMark(0);
             int thid = sysThreadCreate("terrain_gen", [](unsigned int args, void* argp) -> int {
                 TerrainArgs* a = (TerrainArgs*)argp;
-                if (g_dimHopEntry) {
+                if (g_netClient) {
+                    if (!netLoad(a->w)) g_worldAllocFailed = true;
+                    g_loadedFromDisk = true;
+                } else if (g_dimHopEntry) {
 
                     if (!LevelStorage::loadDimension(a->w, a->dir)) g_worldAllocFailed = true;
                     else if (!g_dimHopRespawn && !g_dimHopExact) { dimensionSet(g_dimHopTo); portalForce(a->w, dimHopper()); }
@@ -1879,13 +1892,22 @@ void gameRender(MenuState& s) {
                     LevelStorage::save(a->w, a->dir, a->seed, a->gamemode, a->name, true);
                     g_saveShowProgress = true;
                 }
+#if MAX_LOCAL_PLAYERS > 1
+                if (dimAllUp() && !g_dimHopEntry && !g_netClient && !g_worldAllocFailed) {
+
+                    g_dimOf[0] = g_dimension;
+                    worldFree(a->w);
+                    if (!LevelStorage::loadDimension(a->w, a->dir)) g_worldAllocFailed = true;
+                    dimensionApply(g_dimOf[0]);
+                }
+#endif
                 g_terrainThreadDone = true;
 
                 sysThreadExitDelete();
                 return 0;
             }, 0x22, 0x10000, 0);
 
-            s_worldIsNew = !g_dimHopEntry && !LevelStorage::hasSave(tArgs.dir);
+            s_worldIsNew = !g_dimHopEntry && !g_netClient && !LevelStorage::hasSave(tArgs.dir);
             if (thid >= 0) {
                 sysThreadStart(thid, sizeof(TerrainArgs), &tArgs);
                 g_genStage = GS_TERRAIN_WAIT;
@@ -2004,6 +2026,7 @@ void gameRender(MenuState& s) {
                     dimensionHopArrive();
                     return;
                 }
+                if (g_dimSplit) dimensionLook(dimAtX((int)g_level.player->x));
                 bool freshWorld = !(g_loadedFromDisk && LevelStorage::loadedValidPlayerPos());
                 if (!freshWorld && LevelStorage::loadedMovedFromNether()) {
 
@@ -2034,10 +2057,10 @@ void gameRender(MenuState& s) {
                     generateBonusItemsNearSpawn(&g_level);
 
                 int gamemode = (s.worldSelected >= 0 && s.worldSelected < s.worlds.count)
-                             ? s.worlds.gameModes[s.worldSelected] : 1;
+                             ? s.worlds.gameModes[s.worldSelected] : g_netClient ? netGameType() : 1;
                 gameModeInit(gamemode);
 
-                if (g_level.player) {
+                if (g_level.player && !g_netClient) {
                     Player::enableAllPlayerPrivileges(g_level.player->m_uiGamePrivileges, true);
                     g_level.player->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_HOST, 1);
                 }
@@ -2477,8 +2500,19 @@ void gameRender(MenuState& s) {
         g_level.setCurrentPlayer(me);
 #if MAX_LOCAL_PLAYERS > 1
         const char* playerShownName(int slot);
-        if (!g_photoPending && !o->hasInvisiblePrivilege() && !o->invisible) playerNameTagRender(o, playerShownName(p), p ? 0xFF33CC33u : 0xFF000000u, a);
+        if (!g_photoPending && !o->hasInvisiblePrivilege() && !o->invisible) playerNameTagRender(o, playerShownName(p), g_netHost && p ? netBodyOf(o) : p, a);
 #endif
+    }
+    for (int i = 0; i < NET_BODIES; i++) if (LocalPlayer* o = netBody(i)) {
+        LocalPlayer* mine = g_level.player;
+        if (boxInFrustum(o->bb.x0 - 1, o->bb.y0 - 1, o->bb.z0 - 1, o->bb.x1 + 1, o->bb.y1 + 1, o->bb.z1 + 1)) {
+            g_level.player = o;
+            g_netBodyDrawn = i + 1;
+            playerModelRender(a);
+            g_netBodyDrawn = 0;
+            g_level.player = mine;
+            if (!g_photoPending) playerNameTagRender(o, netBodyName(i), i, a);
+        }
     }
     profEnd(PROF_XEBODY);
 

@@ -88,7 +88,7 @@ static inline void squareSpan(float cam, int n, int* lo, int* hi) {
 #if MAX_LOCAL_PLAYERS > 1
 
 static bool inOtherSquare(int cx, int cz, int n, int grow) {
-    for (int i = 0; i < g_level.playerCount; i++) {
+    for (int i = 0; i < g_level.localCount(); i++) {
         int x0, x1, z0, z1;
         squareSpan(g_level.players[i]->x, n, &x0, &x1);
         squareSpan(g_level.players[i]->z, n, &z0, &z1);
@@ -111,7 +111,7 @@ static inline bool colInRange(int cx, int cz, float camX, float camZ, float d2, 
         squareSpan(camZ, n, &z0, &z1);
     }
     const int grow = ring - 1;
-    if (cx < x0 - grow || cx > x1 + grow || cz < z0 - grow || cz > z1 + grow) return !draw && g_level.playerCount > 1 && inOtherSquare(cx, cz, n, grow);
+    if (cx < x0 - grow || cx > x1 + grow || cz < z0 - grow || cz > z1 + grow) return !draw && g_level.localCount() > 1 && inOtherSquare(cx, cz, n, grow);
     return !draw || g_fogCullDist <= 0.0f || d2 <= r2;
 }
 
@@ -130,10 +130,10 @@ static void secWindow(float camY, int* lo, int* hi) {
 static inline void colSections(int cx, int cz, int ring, int* lo, int* hi) {
     *lo = g_meshSecLo; *hi = g_meshSecHi;
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount < 2) return;
+    if (g_level.localCount() < 2) return;
     const int n = g_squareChunks - s_squareBackoff, grow = ring - 1;
     *lo = N_SECTIONS; *hi = -1;
-    for (int i = 0; i < g_level.playerCount; i++) {
+    for (int i = 0; i < g_level.localCount(); i++) {
         const LocalPlayer* p = g_level.players[i];
         int x0, x1, z0, z1, a, b;
         squareSpan(p->x, n, &x0, &x1); squareSpan(p->z, n, &z0, &z1);
@@ -150,7 +150,7 @@ static inline void colSections(int cx, int cz, int ring, int* lo, int* hi) {
 static inline float colDist2(const ChunkMesh* c, float camX, float camZ) {
     float dx = c->cx - camX, dz = c->cz - camZ, d2 = dx * dx + dz * dz;
 #if MAX_LOCAL_PLAYERS > 1
-    for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+    for (int i = 0; i < g_level.localCount() && g_level.localCount() > 1; i++) {
         dx = c->cx - g_level.players[i]->x; dz = c->cz - g_level.players[i]->z;
         const float e = dx * dx + dz * dz;
         if (e < d2) d2 = e;
@@ -159,7 +159,7 @@ static inline float colDist2(const ChunkMesh* c, float camX, float camZ) {
     return d2;
 }
 
-static inline bool colSeen(const ChunkMesh* c) { return g_level.playerCount < 2 && columnVisible(c); }
+static inline bool colSeen(const ChunkMesh* c) { return g_level.localCount() < 2 && columnVisible(c); }
 
 int seaCellQuarter(int cx, int cz) {
     unsigned int h = (unsigned int)cx * 73856093u ^ (unsigned int)cz * 19349663u;
@@ -256,7 +256,7 @@ static void seaReleaseFar(float camX, float camZ, float dist) {
         float dx = m->ox + 8 - camX, dz = m->oz + 8 - camZ;
         if (dx * dx + dz * dz <= keep * keep) continue;
         bool others = false;
-        for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+        for (int i = 0; i < g_level.localCount() && g_level.localCount() > 1; i++) {
             dx = m->ox + 8 - g_level.players[i]->x; dz = m->oz + 8 - g_level.players[i]->z;
             others |= dx * dx + dz * dz <= keep * keep;
         }
@@ -570,7 +570,7 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
     secWindow(camY, &g_meshSecLo, &g_meshSecHi);
 #if MAX_LOCAL_PLAYERS > 1
 
-    for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+    for (int i = 0; i < g_level.localCount() && g_level.localCount() > 1; i++) {
         int lo, hi;
         secWindow(g_level.players[i]->y, &lo, &hi);
         if (lo < g_meshSecLo) g_meshSecLo = lo;
@@ -586,14 +586,28 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
     extern volatile int g_powerSuspended;
     const unsigned int tStream = sysTimeUs();
     const float* other = 0;
-#if MAX_LOCAL_PLAYERS > 1
-    float second[2];
-    if (g_level.playerCount > 1) {
-        const LocalPlayer* p = g_level.players[g_level.players[0]->x == camX && g_level.players[0]->z == camZ];
+#if MAX_LOCAL_PLAYERS == 1
+    enum { nOthers = 1 };
+#else
+    float second[NET_GUESTS * 2];
+    int nOthers = 1;
+    if (g_netHost) {
+        nOthers = 0;
+        for (int i = 1; i < g_level.playerCount; i++, nOthers++) { second[nOthers * 2] = g_level.players[i]->x; second[nOthers * 2 + 1] = g_level.players[i]->z; }
+        if (nOthers) other = second;
+    } else if (g_level.playerCount > 1) {
+        const LocalPlayer* p = g_level.players[g_level.localCount() < 2 || (g_level.players[0]->x == camX && g_level.players[0]->z == camZ)];
         second[0] = p->x; second[1] = p->z; other = second;
     }
 #endif
-    if (!g_powerSuspended) profAdd(PROFC_STREAMIN, worldStream(w, camX, camZ, FAST_LOAD ? 6 : 4, other));
+    if (!g_powerSuspended) profAdd(PROFC_STREAMIN, worldStream(w, camX, camZ, FAST_LOAD ? 6 : 4, other, nOthers));
+#if NET_GUESTS > 1
+
+    while (nOthers > 1 && other && worldStreamComing() && sysTimeUs() - tStream < 10000) {
+        sysSleepUs(100);
+        worldStream(w, camX, camZ, 4, other, nOthers);
+    }
+#endif
     tutorial::releaseIdle(tStream);
     const unsigned int streamUs = sysTimeUs() - tStream;
     profEnd(PROF_STREAM);
@@ -647,7 +661,7 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
         if (!colInRange(c->ox >> 4, c->oz >> 4, camX, camZ, hd, buildD2, 1, false)) continue;
 
         if (!worldChunkMeshable(w, w->slots[i].x, w->slots[i].z)) continue;
-        if (s_meshPressure && g_level.playerCount < 2 && !columnVisible(c)) continue;
+        if (s_meshPressure && g_level.localCount() < 2 && !columnVisible(c)) continue;
         if (nc == MAX_CAND && hd >= worst) continue;
         int lo, hi;
         colSections(c->ox >> 4, c->oz >> 4, 1, &lo, &hi);
@@ -745,7 +759,7 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
     }
 
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount > 1) {
+    if (g_level.localCount() > 1) {
         const LocalPlayer* p = g_level.players[g_renderer.FrameId() & 1];
         if (!gameFrozen() && g_level.currentPlayerIdx() == 0) worldRebuildStep(w, p->x, p->y, p->z, viewDist);
     } else

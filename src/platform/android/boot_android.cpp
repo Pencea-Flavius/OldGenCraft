@@ -148,6 +148,7 @@ void platformExit() {
 }
 
 bool androidLowMemory() { return s_memMb > 0 && s_memMb < 900; }
+int netGuestsHere() { return s_memMb >= 1700 ? 3 : 1; }
 
 struct MemFile { const char* p; size_t n, at; bool own; };
 static FILE* memOpen(const void* p, size_t n, bool own) {

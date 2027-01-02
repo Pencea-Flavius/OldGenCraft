@@ -1,5 +1,6 @@
 
 #include "world/entity/lightning_bolt.h"
+#include "net/net_game.h"
 #include "world/level/level.h"
 #include "world/level/world.h"
 #include "world/level/tile/fire.h"
@@ -29,6 +30,7 @@ LightningBolt::LightningBolt(Level* level, float x, float y, float z)
 
 void LightningBolt::placeFire(int xt, int yt, int zt) {
     World* w = level->w;
+    if (g_netClient) return;
     if (worldBlock(w, xt, yt, zt) == 0 && fireMayPlace(w, xt, yt, zt)) firePlace(w, xt, yt, zt);
 }
 
@@ -56,7 +58,7 @@ void LightningBolt::tick() {
         const float r = 3.0f;
         EntityList hit;
         level->getEntities(this, AABB(x - r, y - r, z - r, x + r, y + 6 + r, z + r), hit);
-        for (size_t i = 0; i < hit.size(); i++) hit[i]->thunderHit();
+        for (size_t i = 0; i < hit.size() && !g_netClient; i++) hit[i]->thunderHit();
         level->w->lightningBoltTime = 2;
     }
 }
@@ -65,4 +67,5 @@ void lightningStrike(World* w, int x, int y, int z) {
     (void)w;
     if (!Entity::hasFreeSlot()) return;
     g_level.addEntity(new LightningBolt(&g_level, (float)x, (float)y, (float)z));
+    netBolt(x, y, z);
 }

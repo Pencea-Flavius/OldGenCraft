@@ -36,8 +36,13 @@ struct TickLater {
     }
 };
 
+#if defined(PLATFORM_PC)
+#define WORLD_CHUNKS_X 32
+#define WORLD_CHUNKS_Z 32
+#else
 #define WORLD_CHUNKS_X 16
 #define WORLD_CHUNKS_Z 16
+#endif
 #define WORLD_W (WORLD_CHUNKS_X * CHUNK_SX)
 #define WORLD_H CHUNK_SY
 #define WORLD_D (WORLD_CHUNKS_Z * CHUNK_SZ)
@@ -146,6 +151,11 @@ struct World {
 #if MAX_LOCAL_PLAYERS > 1
 
     int twoWay, twoStep;
+#if NET_GUESTS > 1
+    int ways;
+#else
+    enum { ways = 2 };
+#endif
     int slotShift;
 #endif
 
@@ -225,12 +235,20 @@ static inline void worldSetWindow(World* w, int slotBits) {
     w->slotShift = slotBits;
     w->twoWay = 0;
     w->twoStep = slotBits >= 4 ? 11 : 5;
+#if NET_GUESTS > 1
+    w->ways = slotBits >= 5 ? 8 : 2;
+#endif
 #endif
 }
 #if MAX_LOCAL_PLAYERS > 1
 __attribute__((noinline)) inline int worldSlotOfTwo(const World* w, int cx, int cz) {
-    const int i = ((cx + cz * w->twoStep) & (w->twoWay - 1)) << 1;
+    const int i = ((cx + cz * w->twoStep) & (w->twoWay - 1)) * w->ways;
+#if NET_GUESTS > 1
+    for (int k = 0; k < w->ways - 1; k++) if (w->slots[i + k].isAt(cx, cz)) return i + k;
+    return i + w->ways - 1;
+#else
     return w->slots[i].isAt(cx, cz) ? i : i | 1;
+#endif
 }
 #endif
 static inline int worldSlotIndex(const World* w, int cx, int cz) {
@@ -297,7 +315,8 @@ static inline bool worldReady(const World* w, int x, int z) {
 
 static inline bool worldFitsInWindow(const World* w) {
 #if WORLD_SIZE_CHUNKS
-    return g_worldChunks <= w->slotN && !g_dimSplit;
+
+    return g_worldChunks <= w->slotN && g_worldChunks <= (1 << g_windowBits) && !g_dimSplit;
 #else
     (void)w; return false;
 #endif
@@ -839,6 +858,7 @@ void         lightLoadChunk(World* w, int cx, int cz,
 
 void worldScheduleTick(World* w, int x, int y, int z, unsigned char id, int tickDelay);
 void worldTick(World* w);
+void worldTickShown(World* w);
 void worldRunTileEvents(World* w);
 void worldClearTileEvents();
 void worldUpdateNeighbors(World* w, int x, int y, int z, unsigned char id);

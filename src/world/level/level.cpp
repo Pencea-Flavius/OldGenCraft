@@ -310,9 +310,12 @@ void playerBytesSwap(void* a, void* b, unsigned n) {
 int currentPlayerSlot() { return g_level.currentPlayerIdx(); }
 extern bool g_worldBuilt;
 void Level::setCurrentPlayer(int slot) {
-    if (slot == currentPlayerIdx()) return;
-    for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->look();
-    for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->swap();
+    const int was = currentPlayerIdx();
+    if (slot == was) return;
+    if (!slot != !was) {
+        for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->look();
+        for (PlayerStateBase* s = PlayerStateBase::first; s; s = s->next) s->swap();
+    }
     player = players[slot];
 
     if (g_dimSplit && g_worldBuilt) dimensionLook(dimAtX((int)player->x));
@@ -584,7 +587,7 @@ Entity* Level::getEntity(int id) const {
     return 0;
 }
 
-int Level::getDifficulty() const { return g_difficulty; }
+int Level::getDifficulty() const { return g_netClient ? netDifficulty() : g_difficulty; }
 
 int Level::getTopSolidBlock(int x, int z) const {
     if (!worldReady(w, x, z)) return WORLD_H;
@@ -592,6 +595,7 @@ int Level::getTopSolidBlock(int x, int z) const {
 }
 
 void Level::addEntity(Entity* e) {
+    if (g_netClient) { if (g_netQuiet) e->removed = true; addMirror(e); return; }
     if (e->getEntityTypeId() == EntityTypes::IdItemEntity && drops::take((ItemEntity*)e)) return;
 
     if (e->isLevelGlobal()) {
@@ -627,15 +631,16 @@ void Level::tickEntities() {
 
     DimScope dim;
 
-    const bool naturalSpawn = gameRule(RULE_MOB_SPAWNING);
+    const bool naturalSpawn = gameRule(RULE_MOB_SPAWNING) && !g_netClient;
     static int s_spawnTimer = 0;
     if (++s_spawnTimer >= SPAWN_INTERVAL) { s_spawnTimer = 0; if (naturalSpawn) MobSpawner::tick(this, true, false); }
 
     if ((w->time % 40) == 0 && naturalSpawn) MobSpawner::tick(this, false, true, true);
-    Mob::tickExtraWandering(this);
+    if (!g_netClient) Mob::tickExtraWandering(this);
 
     for (size_t i = 0; i < entities.size(); i++) {
         Entity* e = entities[i];
+        if (g_netClient) { netEntityTick(e); if (!e->removed) relinkIfMoved(e); continue; }
 
         if (!e->removed && (e->shouldAlwaysRender() || e->isLevelGlobal() || canTickAt(e->x, e->z))) {
 
@@ -861,7 +866,8 @@ bool Level::isInLava(const AABB& box) const {
 void Level::playSound(float x, float y, float z, const char* name, float volume, float pitch,
                       float clipDist) const {
 
-    const LocalPlayer* player = nearestPlayer(x, y, z);
+    if (g_netHost && name) netSound(x, y, z, name, volume, pitch);
+    const LocalPlayer* player = g_netHost ? players[0] : nearestPlayer(x, y, z);
     if (!name || !player) return;
     float dx = x - player->x, dy = y - player->y, dz = z - player->z;
     float d2 = dx * dx + dy * dy + dz * dz;

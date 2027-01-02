@@ -1,6 +1,7 @@
 #include "util/endian.h"
 #include "platform/sys.h"
 #include "world/level/chunk/chunk_cache.h"
+#include "net/net_game.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
 #include "world/level/levelgen/world_gen.h"
@@ -110,7 +111,9 @@ static void buildChunk(World* w, int cx, int cz) {
     chunkSource().buildChunk(w, cx, cz);
 }
 
-static int s_viewers = 0, s_viewer[2][2];
+#define WORLD_SLOTS_ALONE (1 << g_windowBits)
+
+static int s_viewers = 0, s_viewer[MAX_PLAYERS > 2 ? MAX_PLAYERS : 2][2];
 static int viewerDist(int cx, int cz) {
     int best = 1 << 30;
     for (int i = 0; i < s_viewers; i++) {
@@ -124,10 +127,16 @@ static int slotForNew(const World* w, int cx, int cz) {
     int i = worldSlotIndex(w, cx, cz);
 #if MAX_LOCAL_PLAYERS > 1
     if (w->twoWay && !w->slots[i].isAt(cx, cz)) {
-        const int a = i & ~1, b = i | 1;
-        const LevelChunk &A = w->slots[a], &B = w->slots[b];
-        i = !A.resident ? a : !B.resident ? b : worldSlotBusy(&A) ? b : worldSlotBusy(&B) ? a
-          : viewerDist(A.x, A.z) > viewerDist(B.x, B.z) ? a : b;
+        const int first = i - i % w->ways;
+        int best = -1;
+        i = first;
+        for (int k = first; k < first + w->ways; k++) {
+            const LevelChunk& c = w->slots[k];
+            if (!c.resident) return k;
+            if (worldSlotBusy(&c)) { if (i == k && k + 1 < first + w->ways) i = k + 1; continue; }
+            const int d = viewerDist(c.x, c.z);
+            if (d > best) { best = d; i = k; }
+        }
     }
 #endif
     return i;
@@ -229,6 +238,21 @@ static void finishBegin(World* w, int cx, int cz) {
 }
 
 bool worldStreamBusy() { return s_pend; }
+bool worldArrivalTouches(int cx, int cz) { return s_pend && abs(cx - s_pendX) <= 1 && abs(cz - s_pendZ) <= 1; }
+
+static void arrivalFailed(World* w, int cx, int cz) {
+    const int i = worldSlotIndex(w, cx, cz);
+    w->slots[i].generating = false;
+    if (w->slots[i].isAt(cx, cz)) evict(w, i);
+}
+bool worldDropChunk(World* w, int cx, int cz) {
+    if (!worldChunkInBounds(cx, cz)) return true;
+    const int i = worldSlotIndex(w, cx, cz);
+    if (!w->slots[i].isAt(cx, cz)) return true;
+    if (worldSlotBusy(&w->slots[i]) || chunkMeshAsyncPins(cx, cz)) return false;
+    evict(w, i);
+    return true;
+}
 
 static bool finishStep(World* w) {
     if (!s_pend) return false;
@@ -328,6 +352,9 @@ void worldGetChunk(World* w, int cx, int cz) {
         if (fromDisk) {
 
             worldSlot(w, cx, cz)->terrainPopulated = populated;
+        } else if (g_netClient) {
+            arrivalFailed(w, cx, cz);
+            return;
         } else {
             profBegin(PROF_SGEN);
             buildChunk(w, cx, cz);
@@ -389,7 +416,7 @@ static int genWorker(unsigned int, void*) {
         sysBarrier();
         bool populated = true, litOre = false;
         const bool fromDisk = chunkStorageLoad(s_genWorld, g_jobX, g_jobZ, &populated, &litOre);
-        if (!fromDisk) buildChunk(s_genWorld, g_jobX, g_jobZ);
+        if (!fromDisk && !g_netClient) buildChunk(s_genWorld, g_jobX, g_jobZ);
         g_jobFromDisk = fromDisk; g_jobPopulated = populated; g_jobLitOre = litOre;
 #if PROF
         g_profWorkerUs += sysTimeUs() - t0;
@@ -418,10 +445,12 @@ void worldGenWorkerStart(World* w) {
 void worldGenWorkerStop() {
     chunkMeshWorkerStop();
     if (s_workerThid < 0) return;
+    netFetchAbort(true);
     g_workerQuit = true;
     sysSemaSignal(s_genWake);
 
     sysThreadWaitEnd(s_workerThid);
+    netFetchAbort(false);
     sysThreadDelete(s_workerThid);
     s_workerThid = -1;
 
@@ -435,8 +464,10 @@ static int loadRadius(const World* w) {
 
     int cap = (w->slotN - 1) / 2;
 #if MAX_LOCAL_PLAYERS > 1
-    if (w->twoWay) cap = w->slotN >= 16 ? 5 : 2;
+    if (w->slotN > WORLD_SLOTS_ALONE) cap = (WORLD_SLOTS_ALONE - 1) / 2;
+    if (w->twoWay) cap = w->slotN < 16 ? 2 : s_viewers > 4 ? 4 : 5;
 #endif
+    if (g_netClient && cap > netRadius()) cap = netRadius();
     return r > cap ? cap : r;
 }
 int worldLoadRadius(const World* w) { return loadRadius(w); }
@@ -484,12 +515,13 @@ void worldSetTwoWay(World* w, bool two, float px, float pz) {
     memset(taken, 0, sizeof taken);
     for (int k = 0; k < m; k++) {
         const LevelChunk& c = w->slots[order[k]];
-        const int i = two ? ((c.x + c.z * w->twoStep) & (n / 2 - 1)) << 1 : ((c.z & w->slotMask) << bits) | (c.x & w->slotMask);
-        const int to = !taken[i] ? i : two && !taken[i | 1] ? i | 1 : -1;
+        const int i = two ? ((c.x + c.z * w->twoStep) & (n / w->ways - 1)) * w->ways : ((c.z & w->slotMask) << bits) | (c.x & w->slotMask);
+        int to = !taken[i] ? i : -1;
+        for (int q = 1; two && to < 0 && q < w->ways; q++) if (!taken[i + q]) to = i + q;
         if (to >= 0) { taken[to] = true; home[order[k]] = (short)to; }
     }
     for (int i = 0; i < n; i++) if (w->slots[i].resident && home[i] < 0) evict(w, i);
-    w->twoWay = two ? n / 2 : 0;
+    w->twoWay = two ? n / w->ways : 0;
     w->slotBits = two ? ~bits : bits;
     for (int i = 0; i < n; i++)
         while (home[i] >= 0 && home[i] != i) { const int to = home[i]; slotSwap(w, i, to); std::swap(home[i], home[to]); }
@@ -501,7 +533,8 @@ static bool evictWouldBlock(World* w, const LevelChunk* c) {
     return !chunkStorageCanQueue() && chunkStorageNeedsWrite(w, c);
 }
 
-int worldStream(World* w, float px, float pz, int budgetMs, const float* other) {
+bool worldStreamComing() { return s_pend || g_jobPending || g_jobDone; }
+int worldStream(World* w, float px, float pz, int budgetMs, const float* other, int others) {
 
     struct SimScope {
         World* w; bool prev;
@@ -511,9 +544,10 @@ int worldStream(World* w, float px, float pz, int budgetMs, const float* other) 
 
     if (worldFitsInWindow(w)) return 0;
     const int pcx = (int)floorf(px) >> 4, pcz = (int)floorf(pz) >> 4;
-    s_viewers = other ? 2 : 1;
+    if (!other) others = 0;
+    s_viewers = 1 + others;
     s_viewer[0][0] = pcx; s_viewer[0][1] = pcz;
-    if (other) { s_viewer[1][0] = (int)floorf(other[0]) >> 4; s_viewer[1][1] = (int)floorf(other[1]) >> 4; }
+    for (int i = 0; i < others; i++) for (int k = 0; k < 2; k++) s_viewer[1 + i][k] = (int)floorf(other[i * 2 + k]) >> 4;
     const int R = loadRadius(w);
     const int E = R + 1;
     const unsigned int tStart = sysTimeUs();
@@ -541,7 +575,8 @@ int worldStream(World* w, float px, float pz, int budgetMs, const float* other) 
         sysBarrier();
         LevelChunk* c = worldSlot(w, g_jobX, g_jobZ);
 
-        if (c->x == g_jobX && c->z == g_jobZ && c->resident) {
+        if (g_netClient && !g_jobFromDisk) arrivalFailed(w, g_jobX, g_jobZ);
+        else if (c->x == g_jobX && c->z == g_jobZ && c->resident) {
             if (g_jobFromDisk) {
                 c->terrainPopulated = g_jobPopulated;
                 if (g_jobLitOre) chunkStorageScheduleLitOre(w, g_jobX, g_jobZ);

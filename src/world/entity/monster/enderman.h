@@ -27,6 +27,7 @@ public:
     int  getCarryingTile() const { return carryTile; }
     int  getCarryingData() const { return carryData; }
     bool isCreepy() const { return creepy; }
+    void setCreepy(bool v) { creepy = v; }
 
     static bool MAY_TAKE[256];
     static void staticCtor();

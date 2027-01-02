@@ -19,6 +19,7 @@
 #endif
 #include <sys/stat.h>
 #include <dirent.h>
+#include "net/net_game.h"
 
 #define STORAGE_LOG 0
 #if STORAGE_LOG
@@ -468,7 +469,11 @@ static LoadResult loadOnce(World* w, int cx, int cz, bool* outPopulated, bool* o
     const unsigned char* buf = NULL;
     int len = 0;
     BigBuf big;
-    {
+    if (g_netClient) {
+        buf = raw + CH_RAW;
+        len = netChunkFetch(cx, cz, raw + CH_RAW, CH_BUF - CH_RAW);
+        if (len <= 0) return LOAD_ABSENT;
+    } else {
         RegionGuard rguard;
 
         bool got = false;
@@ -503,6 +508,8 @@ static LoadResult loadOnce(World* w, int cx, int cz, bool* outPopulated, bool* o
         if (tlen > 0 && tlen <= CH_TAIL_HARD && CH_HDR + rleLen + 8 + tlen <= len &&
             getU32(t + 4) == crc32(t + 8, tlen)) {
             lc->pendingTail = new (std::nothrow) unsigned char[tlen];
+
+            if (!lc->pendingTail && !last) return LOAD_FAILED;
             if (lc->pendingTail) { memcpy(lc->pendingTail, t + 8, tlen); lc->pendingTailLen = tlen; }
             lc->hadTail = true;
         } else {
@@ -608,6 +615,20 @@ static int buildRecord(World* w, int cx, int cz, BigBuf& big, const unsigned cha
     return packRecord(raw, worldSlot(w, cx, cz)->terrainPopulated, at, tlen, out);
 }
 
+int chunkStorageRecord(World* w, int cx, int cz, unsigned char* out, int cap) {
+    StorageGuard guard;
+    unsigned char* raw = payload();
+    if (!raw) return 0;
+    stageRaw(w, cx, cz, raw);
+    unsigned char* tail = raw + CH_BUF - CH_TAIL_MAX;
+    int tlen = g_chunkEntityHooks.tiles ? g_chunkEntityHooks.tiles(w, cx, cz, tail, CH_TAIL_MAX) : 0;
+    if (tlen < 0) tlen = 0;
+    const int n = packRecord(raw, true, tail, tlen, raw + CH_RAW);
+    if (n > cap) return -n;
+    memcpy(out, raw + CH_RAW, n);
+    return n;
+}
+
 void chunkStorageScheduleLitOre(World* w, int cx, int cz) {
     for (int lx = 0; lx < 16; lx++)
         for (int lz = 0; lz < 16; lz++) {
@@ -674,6 +695,7 @@ void chunkDropPendingTail(LevelChunk* lc) {
 }
 
 bool chunkStorageNeedsWrite(World* w, const LevelChunk* lc) {
+    if (g_netClient) return false;
     if (lc->unsaved || lc->pendingTail || lc->hadTail) return true;
     return g_chunkEntityHooks.has && g_chunkEntityHooks.has(w, lc->x, lc->z);
 }

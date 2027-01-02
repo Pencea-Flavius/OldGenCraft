@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "world/level/local_players.h"
 #include "client/achievements.h"
 #include <cmath>
@@ -219,4 +220,5 @@ void guiOpenBrewingStand(BrewingStandTileEntity* te) {
     s_bx = te->x; s_by = te->y; s_bz = te->z;
     s_screen.openAsBlockScreen();
     uiSound(UI_SFX_PRESS);
+    if (g_netClient) netOpened(te);
 }

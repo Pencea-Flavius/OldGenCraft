@@ -30,6 +30,7 @@ public:
     std::shared_ptr<Village> getVillage() { return village.lock(); }
     int  getAttackAnimationTick() const { return attackAnimationTick; }
     void offerFlower(bool offer);
+    void armStep(bool begin) { if (begin) attackAnimationTick = 10; else if (attackAnimationTick > 0) attackAnimationTick--; if (offerFlowerTick > 0) offerFlowerTick--; }
     int  getOfferFlowerTick() const { return offerFlowerTick; }
     bool isPlayerCreated() const { return playerCreated; }
     void setPlayerCreated(bool value) { playerCreated = value; }

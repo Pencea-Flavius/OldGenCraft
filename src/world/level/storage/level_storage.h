@@ -2,10 +2,12 @@
 #ifndef MCPSP_WORLD_STORAGE_LEVEL_STORAGE_H
 #define MCPSP_WORLD_STORAGE_LEVEL_STORAGE_H
 
+#include <vector>
 #include "world/level/levelgen/level_source.h"
 
 struct World;
 class CompoundTag;
+class MemWriter;
 
 class LocalPlayer;
 
@@ -22,6 +24,15 @@ bool saveCutShort(const char* absDir);
 #endif
 
 bool load(World* w, const char* absDir, long long* outSeed, int* outGameType);
+void netBagForget();
+unsigned int netBagOwner(const char* name);
+bool netBagRights(const char* name, unsigned int* rights);
+void netBagKeep(const char* name, unsigned int owner, unsigned int rights, CompoundTag* t, const float* at);
+bool netBagAt(const char* name, float* at);
+bool netBagGet(const char* name, std::vector<unsigned char>& out);
+void netBagWrite(MemWriter& out);
+void netBagRead(CompoundTag* t);
+bool loadRemote(World* w, long long seed, int dim, const float at[4]);
 
 bool loadDimension(World* w, const char* absDir);
 

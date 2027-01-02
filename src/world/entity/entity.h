@@ -46,7 +46,7 @@ public:
     struct HeapAllocScope { HeapAllocScope(); ~HeapAllocScope(); };
     static bool allocatingOnHeap();
 
-    static const unsigned ENTITY_SLOT = 2688;
+    static const unsigned ENTITY_SLOT = 2704;
     static bool  hasFreeSlot();
     static int   freeSlots();
     static void* operator new(size_t n);
@@ -243,6 +243,7 @@ public:
     float bbWidth, bbHeight;
     float walkDistO, walkDist;
     float xOld, yOld, zOld;
+    float aimX, aimY, aimZ;
     float ySlideOffset;
     float footSize;
     float pushthrough;

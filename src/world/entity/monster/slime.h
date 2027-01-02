@@ -31,6 +31,8 @@ public:
     virtual float getSoundVolume() { return 0.4f * size; }
     virtual float getMaxHeadXRot() { return 0; }
 
+    bool  shownOnGround = true;
+    void  squishStep() { oSquish = squish += (targetSquish - squish) * .5f; if (shownOnGround != onGround) targetSquish = onGround ? -0.5f : 1; shownOnGround = onGround; decreaseSquish(); }
     float targetSquish;
     float squish;
     float oSquish;

@@ -1,3 +1,5 @@
+#include "net/net_game.h"
+#include "world/level/local_players.h"
 #include "world/level/dimension.h"
 #include "world/level/world.h"
 
@@ -24,3 +26,5 @@ void dimensionLook(int dim) {
     chunkRampLook(dim);
     worldSkyLook();
 }
+
+bool dimAllUp() { return netGuestsHere() > 1 && g_netWanted; }

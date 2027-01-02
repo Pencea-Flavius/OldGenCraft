@@ -43,7 +43,7 @@ void inputPeekPlayer(int slot, InputPad* pad) {
     refresh();
     pad->buttons = 0;
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
-    const bool only = !slot && !s_pads[0] && g_level.playerCount < 2;
+    const bool only = !slot && !s_pads[0] && g_level.localCount() < 2;
     for (SDL_GameController*& at : s_pads) {
         SDL_GameController* const p = at;
         if (!p || (!only && slot != (&at != s_pads))) continue;

@@ -24,7 +24,8 @@ public:
         int size = dis->readInt();
 
         deleteChildren();
-        if (size < 0) size = 0;
+        if (size < 0 || type == TAG_End || dis->depth >= IDataInput::MAX_DEPTH) size = 0;
+        dis->depth++;
         for (int i = 0; i < size; i++) {
             Tag* tag = Tag::newTag(type, NullString);
             if (!tag) break;
@@ -33,6 +34,7 @@ public:
             if (dis->failed()) { tag->deleteChildren(); delete tag; break; }
             list.push_back(tag);
         }
+        dis->depth--;
     }
 
     char getId() const { return TAG_List; }

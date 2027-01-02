@@ -1,11 +1,15 @@
+#include "net/net_game.h"
 #include "platform/path.h"
 #define PACK_FILE(rel) assetPath(rel)
 #include "client/skin/skin_pack.h"
 #include "world/level/local_players.h"
+#include "world/level/level.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
+#include "util/endian.h"
 
 enum { P_NONE = -1, P_DISPLAYNAME, P_THEMENAME, P_CAPEPATH, P_BOX, P_ANIM, P_OFFSET };
 
@@ -421,15 +425,43 @@ struct WornSkin {
     Texture   capeTex;
     bool      haveCape;
     unsigned  generation;
+    bool      missing;
+    unsigned char* given;
+    int       givenN;
 };
 
-static WornSkin s_worn[MAX_LOCAL_PLAYERS] = {
+static WornSkin s_worn[MAX_LOCAL_PLAYERS + NET_BODIES] = {
     { "", false, false, {}, {}, -1, {}, false, 1 },
 #if MAX_LOCAL_PLAYERS > 1
     { "default:1", false, false, {}, {}, -1, {}, false, 1 },
 #endif
 };
-#define WORN s_worn[currentPlayerSlot()]
+int skinSlot(void) {
+    const int net = g_netBodyDrawn ? g_netBodyDrawn : g_netHost && currentPlayerSlot() ? netBodyOf(g_level.player) : 0;
+    return net ? MAX_LOCAL_PLAYERS - 1 + net : currentPlayerSlot();
+}
+#define WORN s_worn[skinSlot()]
+static void wornFree(void);
+void skinNetSet(int body, const char* option) {
+    WornSkin& w = s_worn[MAX_LOCAL_PLAYERS - 1 + body];
+    const int was = g_netBodyDrawn;
+    g_netBodyDrawn = body;
+    if (w.loaded) wornFree();
+    g_netBodyDrawn = was;
+    w.index = -1;
+    w.generation++;
+    free(w.given); w.given = 0; w.givenN = 0;
+    copyStr(w.option, sizeof(w.option), option ? option : "");
+    w.missing = false;
+    if (w.option[0] && strncmp(w.option, "default:", 8)) {
+        const char* colon = strrchr(w.option, ':');
+        char path[160];
+        snprintf(path, sizeof path, "data/skinpacks/%.*s", colon ? (int)(colon - w.option) : 0, w.option);
+        FILE* f = colon && colon != w.option ? fopen(PACK_FILE(path), "rb") : 0;
+        w.missing = !f;
+        if (f) fclose(f);
+    }
+}
 #if MAX_LOCAL_PLAYERS > 1
 void skinGuestOptionSet(const char* value) {
     copyStr(s_worn[1].option, sizeof(s_worn[1].option), value);
@@ -450,22 +482,155 @@ void skinOptionSet(const char* value) {
 
 const char* skinOptionGet(void) { return WORN.option; }
 
-static void loadChosen(void) {
-    WORN.loaded = true;
-    WORN.generation++;
+static void wornFree(void) {
     if (WORN.haveTex) textureFree(&WORN.tex);
     WORN.haveTex = false;
     if (WORN.haveCape) textureFree(&WORN.capeTex);
     WORN.haveCape = false;
     skinPackClose(&WORN.pack);
     WORN.index = -1;
+    WORN.loaded = false;
+}
 
+static const char LOOSE[] = "data/images/skins/skin.png";
+const char* skinNetOption(void) {
+    static int loose = -1;
+    if (loose < 0) {
+        FILE* f = fopen(LOOSE, "rb"); FILE* g = f ? fopen("data/images/skins/char.png", "rb") : 0;
+        loose = f != 0;
+        if (g) {
+            int a, b;
+            do { a = fgetc(f); b = fgetc(g); } while (a == b && a != EOF);
+            loose = a != b;
+            fclose(g);
+        }
+        if (f) fclose(f);
+    }
+    return WORN.option[0] || !loose ? WORN.option : "skin.png";
+}
+bool skinNetMissing(int body) { return s_worn[MAX_LOCAL_PLAYERS - 1 + body].missing; }
+void skinNetGive(int body, const unsigned char* data, int n) {
+    WornSkin& w = s_worn[MAX_LOCAL_PLAYERS - 1 + body];
+    if (!w.missing) return;
+    w.missing = false;
+    if (n <= 0 || n > SKIN_NET_MAX || !(w.given = (unsigned char*)malloc(n))) return;
+    memcpy(w.given, data, n);
+    w.givenN = n;
+    const int was = g_netBodyDrawn;
+    g_netBodyDrawn = body;
+    wornFree();
+    g_netBodyDrawn = was;
+}
+
+enum { BOX_BYTES = 33 };
+static bool sheetSized(const unsigned char* p, int n, bool cape) {
+    if (n < 24 || memcmp(p, "\x89PNG\r\n\x1a\n", 8) || memcmp(p + 12, "IHDR", 4)) return false;
+    if (p[16] | p[17] | p[18] | p[20] | p[21] | p[22]) return false;
+    return p[19] == 64 && (p[23] == 32 || (!cape && p[23] == 64));
+}
+static bool readPart(FILE* f, unsigned int at, unsigned int size, std::vector<unsigned char>& out) {
+    const size_t was = out.size();
+    if (!f || !size || was + size > SKIN_NET_MAX) return false;
+    out.resize(was + size);
+    if (!fseek(f, (long)at, SEEK_SET) && fread(&out[was], 1, size, f) == size) return true;
+    out.resize(was);
+    return false;
+}
+int skinNetPack(int body, std::vector<unsigned char>& out) {
+    out.clear();
+    const WornSkin& w = s_worn[body ? MAX_LOCAL_PLAYERS - 1 + body : 0];
+    if (w.missing) return 0;
+    if (w.given) { out.assign(w.given, w.given + w.givenN); return 1; }
+    if (body && !strcmp(w.option, "skin.png")) return -1;
+    const char* colon = strrchr(w.option, ':');
+    SkinPack pack;
+    memset(&pack, 0, sizeof pack);
+    SkinEntry none;
+    memset(&none, 0, sizeof none);
+    const SkinEntry* e = &none;
+    FILE* f = 0;
+    if (!w.option[0]) {
+        if (body || !(f = fopen(LOOSE, "rb"))) return -1;
+        fseek(f, 0, SEEK_END); none.size = (unsigned int)ftell(f);
+    } else {
+        if (!colon || !strncmp(w.option, "default:", 8)) return -1;
+        char path[160];
+        snprintf(path, sizeof path, "data/skinpacks/%.*s", (int)(colon - w.option), w.option);
+        const int i = atoi(colon + 1);
+        if (!skinPackOpen(path, &pack)) return -1;
+        if (i < 0 || i >= pack.skinCount || !(f = fopen(PACK_FILE(path), "rb"))) { skinPackClose(&pack); return -1; }
+        e = &pack.skins[i];
+    }
+    out.resize(9 + e->boxCount * BOX_BYTES + 4);
+    unsigned char* o = &out[0];
+    putLE(o, e->anim); putLE(o + 4, e->helmetY); o[8] = (unsigned char)e->boxCount; o += 9;
+    for (int k = 0; k < e->boxCount; k++) {
+        const SkinBox& b = pack.boxes[e->boxFirst + k];
+        *o++ = b.part;
+        const float v[8] = { b.x, b.y, b.z, b.w, b.h, b.d, b.u, b.v };
+        for (float n : v) { putLE(o, n); o += 4; }
+    }
+    putLE(o, e->size);
+    const size_t png = out.size();
+    const bool ok = readPart(f, e->offset, e->size, out) && sheetSized(&out[png], (int)e->size, false);
+    for (int c = 0; ok && e->capeFile[0] && c < pack.capeCount; c++)
+        if (!strcmp(pack.capes[c].file, e->capeFile)) { readPart(f, pack.capes[c].offset, pack.capes[c].size, out); break; }
+    fclose(f);
+    skinPackClose(&pack);
+    if (!ok) out.clear();
+    return ok ? 1 : -1;
+}
+
+static bool loadGiven(WornSkin& w) {
+    const unsigned char* p = w.given;
+    int n = w.givenN;
+    if (n < 13) return false;
+    const int boxes = p[8];
+    unsigned int sheet;
+    if (boxes > SKIN_MAX_BOXES || n < 9 + boxes * BOX_BYTES + 4) return false;
+    SkinEntry* e = (SkinEntry*)calloc(1, sizeof(SkinEntry));
+    SkinBox* bs = (SkinBox*)calloc(boxes ? boxes : 1, sizeof(SkinBox));
+    bool ok = e && bs;
+    if (ok) {
+        getLE(e->anim, p); getLE(e->helmetY, p + 4);
+        ok = fabsf(e->helmetY) < 64;
+        p += 9;
+        for (int k = 0; k < boxes; k++) {
+            SkinBox& b = bs[k];
+            b.part = *p++;
+            float* v[8] = { &b.x, &b.y, &b.z, &b.w, &b.h, &b.d, &b.u, &b.v };
+            for (float* f : v) { getLE(*f, p); p += 4; ok = ok && fabsf(*f) <= 256; }
+            ok = ok && b.part < 6;
+        }
+        getLE(sheet, p); p += 4;
+        n -= 9 + boxes * BOX_BYTES + 4;
+        ok = ok && sheet <= (unsigned int)n && sheetSized(p, (int)sheet, false) &&
+             textureLoad16Mem("a skin from the network", p, 0, sheet, &w.tex, TEX_FMT_5551);
+    }
+    if (!ok) { free(e); free(bs); return false; }
+    w.haveTex = true;
+    e->boxCount = boxes; e->texH = (short)w.tex.realH;
+    w.pack.skins = e; w.pack.skinCount = 1; w.pack.boxes = bs; w.pack.boxCount = boxes;
+    w.index = 0;
+    p += sheet; n -= (int)sheet;
+    w.haveCape = sheetSized(p, n, true) && textureLoad16Mem("a cape from the network", p, 0, n, &w.capeTex, TEX_FMT_5551);
+    return true;
+}
+
+static void loadChosen(void) {
+    WORN.loaded = true;
+    WORN.generation++;
+    wornFree();
+    WORN.loaded = true;
+
+    const bool other = skinSlot() >= MAX_LOCAL_PLAYERS;
+    if (other && WORN.given && loadGiven(WORN)) return;
     if (strncmp(WORN.option, "default:", 8) == 0) {
         WORN.haveTex = skinDefaultLoadTexture(atoi(WORN.option + 8), &WORN.tex);
         if (WORN.haveTex) return;
     }
     const char* colon = strrchr(WORN.option, ':');
-    if (WORN.option[0] && colon && strncmp(WORN.option, "default:", 8) != 0) {
+    if (WORN.option[0] && colon && !WORN.missing && strncmp(WORN.option, "default:", 8) != 0) {
         char path[160];
         snprintf(path, sizeof(path), "data/skinpacks/%.*s", (int)(colon - WORN.option), WORN.option);
         int idx = atoi(colon + 1);
@@ -481,7 +646,7 @@ static void loadChosen(void) {
         skinPackClose(&WORN.pack);
     }
 
-    WORN.haveTex = textureLoad16("data/images/skins/skin.png", &WORN.tex, TEX_FMT_5551) ||
+    WORN.haveTex = (!other && textureLoad16("data/images/skins/skin.png", &WORN.tex, TEX_FMT_5551)) ||
                 textureLoad16("data/images/skins/char.png", &WORN.tex, TEX_FMT_5551);
 }
 

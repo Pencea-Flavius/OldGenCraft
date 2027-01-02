@@ -23,6 +23,8 @@ public:
 
 class IDataInput {
 public:
+    int depth = 0;
+    static const int MAX_DEPTH = 64;
     virtual ~IDataInput() {}
     virtual std::string readString()  = 0;
     virtual float     readFloat()     = 0;

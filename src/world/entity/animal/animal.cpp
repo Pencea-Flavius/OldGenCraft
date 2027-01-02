@@ -65,6 +65,7 @@ bool Animal::playerInteract() {
     if (isFood(sel) && !isBaby() && getAge() == 0) {
         p->inventory->consumeSelected();
         inLove = 600;
+        loveCause = g_level.player ? g_level.player->entityId : 0;
         attackTargetId = 0;
         setDespawnProtected();
         particlesHeartBurst(x, y - heightOffset, z, bbWidth, bbHeight);
@@ -87,6 +88,8 @@ void Animal::readAdditionalSaveData(CompoundTag* tag) {
 }
 
 bool Animal::hurt(const DamageSource& source, int damage) {
+    Entity* by = source.getEntity();
+    if (by && by->getEntityTypeId() == EntityTypes::IdLocalPlayer && !((Player*)by)->isAllowedToAttackAnimals()) return false;
     fleeTime = 3 * TicksPerSecond;
     attackTargetId = 0;
     inLove = 0;

@@ -30,6 +30,8 @@ public:
     virtual void aiStep();
     virtual void tick();
     bool  isWet() const { return m_isWet; }
+    bool  shakes() const { return isShaking; }
+    void  shownStep(bool wet, bool begin);
     float getWetShade(float a) const;
     float getBodyRollAngle(float a, float offset) const;
     float getHeadRollAngle(float a) const;

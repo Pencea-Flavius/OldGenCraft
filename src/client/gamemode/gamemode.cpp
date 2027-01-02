@@ -1,3 +1,4 @@
+#include "net/net_game.h"
 #include "world/level/local_players.h"
 #include "platform/sys.h"
 #include "client/gamemode/gamemode.h"
@@ -122,7 +123,7 @@ static void playTileSoundAt(const char* name, const SoundType& s, int x, int y, 
                       (s.volume + 1.0f) / 2.0f, s.pitch * 0.8f);
 }
 
-static void playTileBreakSound(int tileId, int x, int y, int z) {
+void playTileBreakSound(int tileId, int x, int y, int z) {
     const SoundType& s = g_tileSounds[Tile::tiles[tileId & 0xFF]->soundType];
     playTileSoundAt(s.breakSound, s, x, y, z);
 }
@@ -152,6 +153,8 @@ static Entity* pickEntityOnViewRay(float range, float maxT, bool mobsOnly) {
 
     for (int i = 0; i < g_level.playerCount && !mobsOnly; i++)
         if (g_level.players[i] != g_level.player && g_level.players[i]->health > 0) candidates.push_back(g_level.players[i]);
+
+    for (int i = 0; i < NET_BODIES && g_netClient && !mobsOnly; i++) if (LocalPlayer* o = netBody(i)) if (!i || o->health > 0) candidates.push_back(o);
 
     Entity* best = 0;
     float bestT = maxT;
@@ -210,9 +213,10 @@ static bool breakHangingEntityUnderCrosshair() {
 static bool interactMobUnderCrosshair() {
     const float range = 3.0f;
     Entity* best = pickEntityOnViewRay(range, blockDistOnViewRay(range), true);
-    if (!best) return false;
+    if (!best || !g_level.player->isAllowedToInteract(best)) return false;
     Mob* mob = (Mob*)best;
 
+    if (g_netClient) return netUse(mob, false);
     if (mob->playerInteract()) return true;
     Inventory* inv = g_level.player->inventory;
     ItemInstance* sel = inv->getSelected();
@@ -228,7 +232,7 @@ static bool interactMobUnderCrosshair() {
 static bool interactEntityUnderCrosshair() {
     const float range = 3.0f;
     Entity* best = pickEntityOnViewRay(range, blockDistOnViewRay(range), false);
-    return best ? best->interact() : false;
+    return best && g_level.player->isAllowedToInteract(best) && (g_netClient ? netUseHere(best) : best->interact());
 }
 
 unsigned int g_breakRefuse = 0;
@@ -387,10 +391,10 @@ bool GameMode::useItemOn(ItemInstance* item, const BlockHit& hit, bool* usedItem
 
     if (t == BLOCK_INVISIBLE_BEDROCK) return true;
 
-    if (t > 0 && !sneakBlocksUse(item) &&
+    if (t > 0 && !sneakBlocksUse(item) && g_level.player->isAllowedToUse(Tile::tiles[t]) &&
         Tile::tiles[t]->use(&g_world, hit.x, hit.y, hit.z, g_level.player)) return true;
     if (!item || item->isNull()) return false;
-    if (!item->getItem()) return false;
+    if (!item->getItem() || !g_level.player->isAllowedToUse(item)) return false;
 
     if (isCreative()) {
 
@@ -465,6 +469,12 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
     const bool tapped = false, throwing = false;
 #endif
 
+    const bool mayMine = g_level.player->isAllowedToMine();
+    const auto inHand = [] {
+        ItemInstance* i = g_level.player->inventory->getSelected();
+        return g_level.player->isAllowedToUse(i) ? i : 0;
+    };
+
     if (g_worldBuilt) {
         const unsigned int real = pressed;
         pressed |= autoRepeatClicks(pressed, held);
@@ -482,7 +492,7 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
     }
 
     if (g_worldBuilt) {
-        ItemInstance* sel = g_level.player->inventory->getSelected();
+        ItemInstance* sel = inHand();
 
         if (!tapped && sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG || sel->id == ITEM_ENDER_PEARL ||
                     sel->id == ITEM_EXP_BOTTLE)) {
@@ -558,7 +568,8 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
         ItemInstance* mineSel = g_level.player->inventory->getSelected();
         bool bow = mineSel && mineSel->id == ITEM_BOW;
         if ((held & BTN_RTRIGGER) && bow) BREAK_REFUSE("bow");
-        if ((held & BTN_RTRIGGER) && !bow && !s_hitPress && !s_hitNow) {
+        if ((held & BTN_RTRIGGER) && !mayMine) BREAK_REFUSE("trust");
+        if ((held & BTN_RTRIGGER) && mayMine && !bow && !s_hitPress && !s_hitNow) {
             BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z,
                                      playerPickAim().yRot, playerPickAim().xRot, 5.0f);
             if (hit.hit && continueMining(hit)) {
@@ -602,7 +613,7 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
         BlockHit hit = worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, playerPickAim().yRot, playerPickAim().xRot, 5.0f, clipLiquids);
         if (!hit.hit && (pressed & BTN_RTRIGGER)) BREAK_REFUSE("nohit");
         if (hit.hit) {
-            if ((pressed & BTN_RTRIGGER) && s_hitPress) BREAK_REFUSE("entity");
+            if ((pressed & BTN_RTRIGGER) && (s_hitPress || !mayMine)) BREAK_REFUSE(mayMine ? "entity" : "trust");
             else if (pressed & BTN_RTRIGGER) {
 
                 bool putOut = fireExtinguishAt(&g_world, hit.x, hit.y, hit.z, hit.face);
@@ -632,7 +643,7 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
         }
 
         if (pressed & BTN_LTRIGGER) {
-            ItemInstance* sel = g_level.player->inventory->getSelected();
+            ItemInstance* sel = inHand();
 #if defined(PLATFORM_ANDROID)
             if (tapped || (gameModeTouchBlocks() && !inputTouchMayBlock())) return;
             if (throwing) g_useItemDelay = USE_ITEM_DELAY_TICKS;
@@ -779,7 +790,7 @@ static const char* shutterLabel(const ItemInstance* sel) {
     return near && !near->activated ? "Take Picture" : 0;
 }
 
-CrosshairTarget gameModeCrosshairTarget() {
+static CrosshairTarget crosshairTarget() {
     CrosshairTarget t = { 0, 0 };
     if (!g_worldBuilt || !g_level.player) return t;
 
@@ -987,6 +998,15 @@ CrosshairTarget gameModeCrosshairTarget() {
                  placementWouldWork(sel, hit))                         t.useLabel = "Place";
     }
     if (creative && !t.useLabel) t.useLabel = shutterLabel(sel);
+    return t;
+}
+CrosshairTarget gameModeCrosshairTarget() {
+    CrosshairTarget t = crosshairTarget();
+    const LocalPlayer* p = g_level.player;
+    if (!p || !gameOption(HOST_NO_TRUST)) return t;
+
+    if (t.breakLabel && strcmp(t.breakLabel, "Hit") && !p->isAllowedToMine()) t.breakLabel = 0;
+    if (t.useLabel && !strcmp(t.useLabel, "Place") && !p->isAllowedToUse(p->inventory->getSelected())) t.useLabel = 0;
     return t;
 }
 

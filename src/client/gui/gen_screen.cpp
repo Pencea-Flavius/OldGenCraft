@@ -35,6 +35,8 @@ void drawGeneratingScreen(MenuState& s, int percent, const char* status, const c
         lceFill(0.0f, 0.0f, 480.0f, 272.0f, 0xFF000000u);
         g_renderer.UiFill(false);
     }
+    {
+    const MenuBig big;
     lceLogo();
 #if defined(PLATFORM_3DS)
     ctrMenuBottom(s);
@@ -46,7 +48,8 @@ void drawGeneratingScreen(MenuState& s, int percent, const char* status, const c
     {
         int spX, spY;
         g_renderer.UiSpare(&spX, &spY);
-        if (spY >= LCE_LOGO_TV_SPARE) {
+        if (MENU_BIG) { barX = 92.0f; barW = 296.0f; titleY = 112.0f; tipY = 184.0f; }
+        else if (spY >= LCE_LOGO_TV_SPARE) {
 
             tipY += 24.0f;
             titleY -= 19.0f; statusY -= 19.0f; barY -= 19.0f;
@@ -55,7 +58,7 @@ void drawGeneratingScreen(MenuState& s, int percent, const char* status, const c
         }
     }
 
-    textOutlined(LCE_SCREEN_W * 0.5f, titleY, title, LCE_TEXT_2);
+    textOutlined(LCE_SCREEN_W * 0.5f, titleY, title, MENU_BIG && lceTextWidth(title, LCE_TEXT_2) > 296 ? LCE_TEXT_1 : LCE_TEXT_2);
     lceText(barX + 2.0f, statusY, status, LCE_WHITE, LCE_TEXT_1);
 
     lceFill(barX, barY, barW, LCE_LOAD_BAR_H, LCE_LOAD_BAR_BG);
@@ -75,6 +78,7 @@ void drawGeneratingScreen(MenuState& s, int percent, const char* status, const c
                    lceSnap(tipY + (tipH - blockH) * 0.5f),
                    maxW, LCE_LINE_H, tip, LCE_TEXT_COL, true);
 
+    }
     if (savingIcon) {
         int spX, spY;
         g_renderer.UiSpare(&spX, &spY);

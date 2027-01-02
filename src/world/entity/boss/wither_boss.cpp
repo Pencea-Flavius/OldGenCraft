@@ -313,8 +313,8 @@ void witherTrySummon(World* w, int x, int y, int z) {
             wither->yBodyRot = wither->yBodyRotO = yaw;
             wither->makeInvulnerable();
             g_level.addEntity(wither);
-            if (const Player* p = g_level.nearestPlayer(wither->x, wither->y, wither->z))
-                if (fabsf(p->x - wither->x) <= 50.45f && fabsf(p->z - wither->z) <= 50.45f) achievementAward(ACH_THE_BEGINNING_SPAWN);
+            if (Player* p = (Player*)g_level.nearestPlayer(wither->x, wither->y, wither->z))
+                if (fabsf(p->x - wither->x) <= 50.45f && fabsf(p->z - wither->z) <= 50.45f) achievementAwardTo(p, ACH_THE_BEGINNING_SPAWN);
             const int icon = itemFlatIcon(ITEM_SNOWBALL, 0);
             Random& r = Entity::sharedRandom;
             for (int i = 0; i < 120; i++)

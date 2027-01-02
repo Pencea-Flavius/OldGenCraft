@@ -33,6 +33,7 @@
 #include <map>
 
 extern int g_dimension;
+int g_ctrMirror = 0;
 
 namespace {
 const float W = 320, H = 240;
@@ -58,8 +59,11 @@ CtrPlace placeOf(const Fit& f) {
 }
 
 const float SLOT = CTR_CELL, BAR_X = CTR_BAR_X, BAR_Y = CTR_BAR_Y;
-const float BTN_X0 = 208, BTN_W = 96, BTN_Y = 80, BTN_H = 48, BTN_STEP = 52;
-const float MAP_X = 20, MAP_Y = 88, PAPER = 148;
+const float BTN_W = 96, BTN_Y = 80, BTN_H = 48, BTN_STEP = 52;
+const float MAP_Y = 88, PAPER = 148;
+
+float btnX() { return g_ctrMirror ? 16 : 208; }
+float mapX() { return g_ctrMirror ? 152 : 20; }
 enum { TAP_CHEST, TAP_CRAFT, TAP_PAUSE, TAPS };
 unsigned int s_acts = 0;
 int s_heldBtn = -1;
@@ -132,7 +136,7 @@ unsigned int gameTouch(bool down, bool edge, float x, float y) {
         return 0;
     }
     const int b = (int)((y - BTN_Y + 3) / BTN_STEP);
-    if (x < BTN_X0 - 4 || y < BTN_Y - 3 || b >= TAPS) { s_looking = true; return 0; }
+    if (x < btnX() - 4 || x >= btnX() + BTN_W + 4 + 12 * !g_ctrMirror || y < BTN_Y - 3 || b >= TAPS) { s_looking = true; return 0; }
     s_tapOn = s_heldBtn = b;
     return 0;
 }
@@ -178,7 +182,7 @@ void drawMap() {
         s_shown = d; s_version = d->colorsVersion;
     }
     textureBindNoMip(&s_paper);
-    spriteDraw(&s_paper, MAP_X, MAP_Y, PAPER, PAPER, 0, 0, s_paper.realW, s_paper.realH, 0xFFFFFFFFu);
+    spriteDraw(&s_paper, mapX(), MAP_Y, PAPER, PAPER, 0, 0, s_paper.realW, s_paper.realH, 0xFFFFFFFFu);
     textureBindLastBoundReset();
     g_renderer.StateSetTextureEnable(true);
     g_renderer.TextureSetPalette(s_clut, 64);
@@ -188,7 +192,7 @@ void drawMap() {
     g_renderer.StateSetTextureFilter(Renderer::TEXFILTER_NEAREST, Renderer::TEXFILTER_NEAREST);
     g_renderer.StateSetTextureLodConst(0.0f);
     g_renderer.TextureFlush();
-    const float mx = MAP_X + 10, my = MAP_Y + 10;
+    const float mx = mapX() + 10, my = MAP_Y + 10;
     spriteDraw(&s_paper, mx, my, 128, 128, 0, 0, 128, 128, 0xFFFFFFFFu);
     textureBindLastBoundReset();
 
@@ -274,8 +278,8 @@ void ctrGameBottom(MenuState& s) {
 
     drawMap();
     for (int i = 0; i < TAPS; i++) {
-        const float y = BTN_Y + i * BTN_STEP, cx = BTN_X0 + BTN_W / 2, cy = y + BTN_H / 2;
-        ctrBox(BTN_X0, y, BTN_W, BTN_H, i == s_heldBtn);
+        const float y = BTN_Y + i * BTN_STEP, cx = btnX() + BTN_W / 2, cy = y + BTN_H / 2;
+        ctrBox(btnX(), y, BTN_W, BTN_H, i == s_heldBtn);
         if (i == TAP_PAUSE) { guiFill(cx - 10, cy - 12, 7, 24, 0xFF303030u); guiFill(cx + 3, cy - 12, 7, 24, 0xFF303030u); }
         else drawBlockIcon(i == TAP_CHEST ? 54 : 58, 0, cx - 16, cy - 16, 32);
     }
@@ -341,8 +345,7 @@ unsigned int ctrTouchFrame(bool down, int px, int py, bool keys) {
     s_jump = false;
     s_synth = 0;
     s_tapped = false;
-    s_slideOn = s_slideAsked; s_slideAsked = false;
-    if (!s_slideOn) { s_slideHeld = s_slideLet = false; s_slideD = s_slideV = s_slideLeft = 0; }
+    slideFrame();
     if (keys && !down) s_lit = true;
     if (edge) s_stylus = true;
     else if (keys && !down && s_stylus) { s_stylus = s_clickPending = s_byTap = false; s_slideLeft = 0; s_tx = -1; s_grab = -1; }
@@ -356,7 +359,7 @@ unsigned int ctrTouchFrame(bool down, int px, int py, bool keys) {
         s_moved = edge || x != s_mx || y != s_my;
         s_mx = x; s_my = y;
     }
-    if (edge) { s_press = true; s_dragged = false; s_pressX = s_mx; s_pressY = s_lastMy = s_rowY = s_my; s_downAt = nowSeconds(); }
+    if (edge) { slideAt(s_mx, s_my); s_press = true; s_dragged = false; s_pressX = s_mx; s_pressY = s_lastMy = s_rowY = s_my; s_downAt = nowSeconds(); }
     if (s_pointer) {
         s_tx = -1; s_grab = -1;
         if (edge) {

@@ -28,6 +28,7 @@ public:
     virtual int   getExperienceReward() { return 1 + sharedRandom.nextInt(3); }
 
     bool isInLove() const { return inLove > 0; }
+    int loveCause = 0;
     void resetLove() { inLove = 0; }
 
     virtual bool canMate(Animal* other);
@@ -46,7 +47,7 @@ protected:
 
     int inLove = 0;
     bool despawnProtected = true;
-    int  minWanderX = 0, maxWanderX = 0, minWanderZ = 0, maxWanderZ = 0;
+    short minWanderX = 0, maxWanderX = 0, minWanderZ = 0, maxWanderZ = 0;
 };
 
 #endif

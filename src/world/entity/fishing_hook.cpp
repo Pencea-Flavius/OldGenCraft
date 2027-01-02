@@ -1,6 +1,7 @@
 
 #include "world/entity/experience_orb.h"
 #include "world/entity/fishing_hook.h"
+#include "net/net_game.h"
 #include "world/entity/entity_types.h"
 #include "world/entity/entity_renderer_id.h"
 #include "world/entity/item_entity.h"
@@ -19,6 +20,7 @@
 static const float PI_F = 3.14159265f;
 
 void FishingHook::_init() {
+    shown = false; toX = toY = toZ = 0;
     xTile = -1;
     yTile = -1;
     zTile = -1;
@@ -58,7 +60,7 @@ FishingHook::FishingHook(Level* level, Player* mob) : super(level) {
 }
 
 FishingHook::~FishingHook() {
-    if (owner && level && level->isLocalPlayer(owner) && owner->fishing == this) owner->fishing = 0;
+    if (owner && level && (shown || level->isLocalPlayer(owner)) && owner->fishing == this) owner->fishing = 0;
 }
 
 int FishingHook::getEntityTypeId() const { return EntityTypes::IdFishingHook; }
@@ -85,6 +87,7 @@ void FishingHook::shoot(float xd, float yd, float zd, float pow, float uncertain
 
 void FishingHook::tick() {
     xOld = x; yOld = y; zOld = z;
+    if (shown) { setPos(x + (toX - x) / 3, y + (toY - y) / 3, z + (toZ - z) / 3); return; }
     super::tick();
 
     if (!level->isClientSide) {
@@ -278,6 +281,7 @@ int FishingHook::retrieve() {
         hookedIn->xd += xa * speed;
         hookedIn->yd += ya * speed + sqrtf(dist) * 0.08f;
         hookedIn->zd += za * speed;
+        if (g_netClient) netPull(hookedIn, xa * speed, ya * speed + sqrtf(dist) * 0.08f, za * speed);
         dmg = 3;
     } else if (nibble > 0) {
         ItemEntity* ie = new ItemEntity(level, x, y, z, ItemInstance(ITEM_FISH_RAW, 1, 0));

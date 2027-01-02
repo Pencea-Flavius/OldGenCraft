@@ -189,11 +189,12 @@ public:
     void UiSpare(int* x, int* y);
 
     static int UiEdge(int spare, int margin) { return spare > margin ? spare - margin : spare < 0 ? spare - margin / 2 : 0; }
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN || defined(PLATFORM_ANDROID)
 
     void ViewSet(int slot, int count, bool sideBySide);
     float ViewAspect();
 #else
+    static void ViewSet(int, int, bool) {}
     static float ViewAspect() { return (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT; }
 #endif
 #if defined(PLATFORM_TV)

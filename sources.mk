@@ -1,5 +1,8 @@
 GAME_SRCS = \
 	src/main.cpp \
+	src/net/socket.cpp \
+	src/net/local_wireless.cpp \
+	src/net/net_game.cpp \
 	src/client/player/physics.cpp \
 	src/client/gamemode/gamemode.cpp \
 	src/client/player/player.cpp \

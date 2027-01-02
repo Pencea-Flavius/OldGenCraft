@@ -75,9 +75,18 @@ bool lceWorldBehindUp() {
 #if defined(PLATFORM_TV)
 bool g_guiLarge = true, g_uiBig = false, g_uiBigNow = false;
 
-void guiLargeUpdate() { g_uiBig = (g_level.playerCount > 1 && !menuOskUp()) || (g_guiLarge && lceWorldBehindUp() && keyboardStatus() == KEYBOARD_CLOSED); }
+bool g_menuBig = false;
+void guiLargeUpdate() {
+    g_menuBig = g_guiLarge && g_level.localCount() < 2 && keyboardStatus() == KEYBOARD_CLOSED;
+    g_uiBig = (g_level.localCount() > 1 && !menuOskUp()) || (g_guiLarge && lceWorldBehindUp() && keyboardStatus() == KEYBOARD_CLOSED);
+}
 void guiLargeDraw(bool on) { g_uiBigNow = on && g_uiBig; g_renderer.UiScale(g_uiBigNow ? guiLargeScale() : 1.0f); }
-float guiLargeScale() { return g_level.playerCount < 2 ? 2.0f : 1.0f; }
+static bool s_menuNow = false;
+float guiScaleNow() { return s_menuNow ? 2.0f : g_uiBigNow ? guiLargeScale() : 1.0f; }
+static void menuScale(bool on) { s_menuNow = on; g_renderer.UiScale(guiScaleNow()); }
+MenuBig::MenuBig(bool on) : was(s_menuNow) { on = on && g_menuBig; if (on != was) menuScale(on); }
+MenuBig::~MenuBig() { if (s_menuNow != was) menuScale(was); }
+float guiLargeScale() { return g_level.localCount() < 2 ? 2.0f : 1.0f; }
 #endif
 
 Screen* overlayScreen() {

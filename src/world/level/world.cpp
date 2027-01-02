@@ -6,6 +6,7 @@
 #include "world/level/world.h"
 #include "world/level/weather.h"
 #include "world/level/storage/chunk_storage.h"
+#include "net/net_game.h"
 #include "world/level/chunk/chunk_cache.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
@@ -71,7 +72,8 @@ volatile bool g_terrainThreadDone = false;
 
 bool worldAllocArrays(World* w) {
 
-    worldSetWindow(w, g_windowBits);
+    const bool crowd = NET_GUESTS > 1 && g_netWanted;
+    worldSetWindow(w, !crowd ? g_windowBits : netGuestsHere() > 1 ? g_windowBits + 1 : 4);
     memset(w->chunks, 0, sizeof(w->chunks));
 
     chunkStorageShutdown();
@@ -277,9 +279,11 @@ void worldFindSpawn(World* w, int* outX, int* outZ, int* outFeetY) {
 
 void worldFree(World* w) {
 
+    netFetchAbort(true);
     chunkStorageShutdown();
 
     worldGenWorkerStop();
+    netFetchAbort(false);
     worldGenFree();
     for (int i = 0; i < WORLD_CHUNKS_X * WORLD_CHUNKS_Z; i++) {
         chunkFreeMesh(&w->chunks[i]);

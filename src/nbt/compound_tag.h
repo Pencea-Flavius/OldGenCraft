@@ -29,6 +29,8 @@ public:
 
     void load(IDataInput* dis) {
         deleteChildren();
+        if (dis->depth >= IDataInput::MAX_DEPTH) return;
+        dis->depth++;
         Tag* tag = NULL;
 
         while ((tag = Tag::readNamedTag(dis)) && tag->getId() != TAG_End) {
@@ -38,6 +40,7 @@ public:
         }
 
         if (tag) { tag->deleteChildren(); delete tag; }
+        dis->depth--;
     }
 
     char getId() const { return TAG_Compound; }

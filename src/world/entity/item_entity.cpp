@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "client/achievements.h"
 #include "world/entity/item_entity.h"
 #include "world/level/tile/entity/hopper_tile_entity.h"
@@ -54,9 +55,22 @@ void ItemEntity::tick() {
 
     if (throwTime > 0) throwTime--;
     xo = x; yo = y; zo = z;
+    glide();
 
+    if (!removed) hopper::announceItem(bb, hopperKey);
+    if (throwTime == 0) tryPlayerPickup();
+
+    if (throwTime == 0 && !removed && item.isStackable() && (age % 20) == 0)
+        tryMergeNearby();
+
+    tickCount++;
+    age++;
+    if (age >= lifeTime) remove();
+}
+
+void ItemEntity::glide() {
     yd -= 0.04f;
-    if (isLavaId(worldBlock(level->w, Mth::floor(x), Mth::floor(y), Mth::floor(z)))) {
+    if (!g_netClient && isLavaId(worldBlock(level->w, Mth::floor(x), Mth::floor(y), Mth::floor(z)))) {
         yd = 0.2f;
         xd = (sharedRandom.nextFloat() - sharedRandom.nextFloat()) * 0.2f;
         zd = (sharedRandom.nextFloat() - sharedRandom.nextFloat()) * 0.2f;
@@ -75,16 +89,6 @@ void ItemEntity::tick() {
     yd *= 0.98f;
     zd *= friction;
     if (onGround) yd *= -0.5f;
-
-    if (!removed) hopper::announceItem(bb, hopperKey);
-    if (throwTime == 0) tryPlayerPickup();
-
-    if (throwTime == 0 && !removed && item.isStackable() && (age % 20) == 0)
-        tryMergeNearby();
-
-    tickCount++;
-    age++;
-    if (age >= lifeTime) remove();
 }
 
 void ItemEntity::tryMergeNearby() {
@@ -265,7 +269,9 @@ public:
             return;
         }
 
-        if (!g_level.isLocalPlayer(taker)) {
+        bool there = g_level.isLocalPlayer(taker);
+        for (int i = 0; g_netClient && i < NET_BODIES && !there; i++) there = netBody(i) == taker;
+        if (!there) {
             remove();
             return;
         }
@@ -283,16 +289,23 @@ public:
     virtual void addAdditonalSaveData(CompoundTag* tag) override {}
 };
 
+void itemFliesTo(ItemEntity* e, LocalPlayer* taker) {
+    ItemEntity* t = new TakeAnimationEntity(&g_level, e, taker);
+    if (g_netClient) g_level.addMirror(t); else g_level.addEntity(t);
+}
+
 void ItemEntity::tryPlayerPickup() {
-    for (int i = 0; i < g_level.playerCount && !removed; i++) tryPickupBy(g_level.players[i]);
+    for (int i = 0; i < g_level.playerCount && !removed; i++) if (!i || !g_netHost || !netGuestFull(g_level.players[i])) tryPickupBy(g_level.players[i]);
 }
 
 void ItemEntity::tryPickupBy(LocalPlayer* p) {
     if (p->health <= 0) return;
-    float feet = p->y - PLAYER_EYE;
+    const bool guest = g_netHost && p != g_level.players[0];
+    const float px = guest ? p->aimX : p->x, pz = guest ? p->aimZ : p->z;
+    float feet = (guest ? p->aimY : p->y) - PLAYER_EYE;
     float r    = PLAYER_W * 0.5f + 1.0f;
-    if (x >= p->x - r && x <= p->x + r &&
-        z >= p->z - r && z <= p->z + r &&
+    if (x >= px - r && x <= px + r &&
+        z >= pz - r && z <= pz + r &&
         y >= feet && y <= feet + PLAYER_H) {
 
         Inventory* inv = p->inventory;
@@ -302,7 +315,7 @@ void ItemEntity::tryPickupBy(LocalPlayer* p) {
 
         if (!taken && inv->isCreative()) { stack.count = 0; taken = true; }
         if (!taken) return;
-        {
+        if (!g_netHost || p == g_level.players[0]) {
             int anyAux = 0, thisAux = 0;
             for (int k = 0; k < inv->getContainerSize(); ++k) {
                 const ItemInstance* it = inv->getItem(k);
@@ -312,11 +325,12 @@ void ItemEntity::tryPickupBy(LocalPlayer* p) {
             }
             hintsOnTake(item.id, item.data, anyAux, thisAux);
         }
-        achievementsOnPickup(item.id, item.data);
+        if (!g_netHost || p == g_level.players[0]) achievementsOnPickup(item.id, item.data);
         level->playSound(this, "random.pop", 0.3f,
                          ((sharedRandom.nextFloat() - sharedRandom.nextFloat()) * 0.7f + 1.0f) * 2.0f);
-        level->addEntity(new TakeAnimationEntity(level, this, p));
+        itemFliesTo(this, p);
         item.count = stack.count;
+        if (g_netHost) netTook(this, p);
         if (item.count <= 0) remove();
     }
 }
@@ -324,6 +338,7 @@ void ItemEntity::tryPickupBy(LocalPlayer* p) {
 bool ItemEntity::hurt(const DamageSource& source, int damage) {
 
     if (item.id == ITEM_NETHER_STAR && (source.msg == DamageSource::Explosion || source.msg == DamageSource::ControlledExplosion)) return false;
+    if (g_netClient) return false;
     markHurt();
     health -= damage;
     if (health <= 0) remove();

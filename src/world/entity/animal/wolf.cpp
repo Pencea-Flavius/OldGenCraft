@@ -129,6 +129,17 @@ void Wolf::tick() {
     }
 }
 
+void Wolf::shownStep(bool wet, bool begin) {
+    interestedAngleO = interestedAngle;
+    interestedAngle += ((isInterested() ? 1 : 0) - interestedAngle) * 0.4f;
+    if (begin) { isShaking = true; shakeAnim = shakeAnimO = 0; }
+    m_isWet = wet || isShaking;
+    if (!isShaking) return;
+    shakeAnimO = shakeAnim;
+    shakeAnim += 0.05f;
+    if (shakeAnimO >= 2) { isShaking = false; shakeAnim = shakeAnimO = 0; }
+}
+
 float Wolf::getWetShade(float a) const {
     return 0.75f + ((shakeAnimO + (shakeAnim - shakeAnimO) * a) / 2.0f) * 0.25f;
 }

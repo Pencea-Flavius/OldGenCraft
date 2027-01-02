@@ -25,6 +25,7 @@ public:
 
 struct MiningState { bool active; int x, y, z; float progress; };
 extern MiningState g_mining;
+void playTileBreakSound(int tileId, int x, int y, int z);
 const MiningState& miningOfOther();
 
 void breakRefuse(const char* why);

@@ -15,6 +15,7 @@ public:
     void aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
                 unsigned char rx = 128, unsigned char ry = 128);
 
+    void sprintDust(float xd, float zd);
     void onEffectAdded(MobEffectInstance& e);
     void onEffectUpdated(MobEffectInstance& e);
     void onEffectRemoved(MobEffectInstance& e);

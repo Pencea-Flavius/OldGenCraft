@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/lce/lce_packs.h"
 #include "client/gui/screens/lce/lce_screen.h"
@@ -11,7 +12,7 @@
 
 namespace {
 
-const float COL_X = LCE_CREATE_COL_X;
+UI_DIM(COL_X, LCE_CREATE_COL_X);
 const float COL_W = LCE_CREATE_COL_W;
 
 enum Field {
@@ -35,6 +36,7 @@ float slideEase(const LceState& s) {
 #if defined(PLATFORM_3DS)
     return 0.0f;
 #endif
+    if (MENU_BIG) return 0.0f;
     if (s.createAt < 0.0f) return 0.0f;
     const float t = (s.timeSec - s.createAt) / LCE_CREATE_SLIDE;
     if (t >= 1.0f) return 1.0f;
@@ -54,7 +56,7 @@ void CreateScreen::renderContent(LceState& s) {
     const float dx = lceSnap(LCE_CREATE_DETAIL_X + (hiddenX - LCE_CREATE_DETAIL_X) * (1.0f - e));
     const float colX = px + (LCE_CREATE_COL_X - LCE_CREATE_X);
 
-    lcePackDetails(dx, LCE_CREATE_DETAIL_Y, LCE_CREATE_DETAIL_H, s.packSel);
+    if (!MENU_BIG) lcePackDetails(dx, LCE_CREATE_DETAIL_Y, LCE_CREATE_DETAIL_H, s.packSel);
     lcePanel(px, py, LCE_CREATE_W, LCE_CREATE_PANEL_H);
 
     lceEditBox(colX, py + LCE_CREATE_NAME_Y, COL_W, LCE_CREATE_EDIT_H,
@@ -74,7 +76,7 @@ void CreateScreen::renderContent(LceState& s) {
                  s.createField == F_PACKS);
 
     lceCheckRow(colX + 1.0f, py + LCE_CREATE_ONLINE_Y, "Online Game",
-                false, false, false);
+                s.onlineGame, s.createField == F_ONLINE, LCE_CAN_HOST);
 
     lceButton(colX, py + LCE_CREATE_MORE_Y, "More Options",
               s.createField == F_MORE, true);
@@ -108,11 +110,11 @@ void CreateScreen::handleInput(LceState& s, unsigned int pressed, unsigned int h
 
     if (pressed & BTN_UP) {
         s.createField = (s.createField + F_COUNT - 1) % F_COUNT;
-        if (s.createField == F_ONLINE) s.createField = (s.createField + F_COUNT - 1) % F_COUNT;
+        if (!LCE_CAN_HOST && s.createField == F_ONLINE) s.createField = (s.createField + F_COUNT - 1) % F_COUNT;
     }
     if (pressed & BTN_DOWN) {
         s.createField = (s.createField + 1) % F_COUNT;
-        if (s.createField == F_ONLINE) s.createField = (s.createField + 1) % F_COUNT;
+        if (!LCE_CAN_HOST && s.createField == F_ONLINE) s.createField = (s.createField + 1) % F_COUNT;
     }
 
     if (s.createField == F_PACKS && s.createAt < 0.0f) s.createAt = s.timeSec;
@@ -135,10 +137,11 @@ void CreateScreen::handleInput(LceState& s, unsigned int pressed, unsigned int h
             case F_MODE: s.gameMode = (s.gameMode + 1) % LCE_GAMEMODES; break;
             case F_CREATE:
                 s.startBox = lceStartBoxFor(s, false);
-                s.startBoxSel = 0;
+                s.startBoxSel = s.startBox == LCE_START_WAY && !g_netLocal;
                 if (!s.startBox) lceCreateWorld(s);
                 break;
 
+            case F_ONLINE: s.onlineGame = !s.onlineGame; break;
             case F_MORE: s.moreGenerate = true; lceGoTo(s, LCE_MOREOPTIONS); break;
             default: break;
         }

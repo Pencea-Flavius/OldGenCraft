@@ -76,6 +76,9 @@ enum OskTarget {
 void startOsk(int target, const char* desc, const char* intext, int maxLen = 64, int caret = -1);
 
 bool menuOskUpdate(MenuState& s);
+#if defined(PLATFORM_PSP)
+bool menuWifiUpdate(MenuState& s, unsigned int pressed);
+#endif
 bool menuOskUp();
 
 void anvilOskDone(const unsigned short* text);
@@ -113,6 +116,7 @@ void optionsLoad();
 void optionsSave();
 void optionsSaveLater();
 void optionsFlush();
+unsigned int netIdOption();
 
 bool optionFind(const char* label, int* cat, int* row);
 int  optionIndex(int cat, int row);

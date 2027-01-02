@@ -23,7 +23,7 @@ static inline unsigned int lpack(const World* w, int x, int y, int z) {
          | ((unsigned)(x & 15) << 11) | ((unsigned)(z & 15) << 7) | (unsigned)y;
 }
 static inline void lunpack(const World* w, unsigned int p, int* x, int* y, int* z) {
-    const LevelChunk* c = &w->slots[(p >> 15) & 0xFF];
+    const LevelChunk* c = &w->slots[p >> 15 & 0xFFFF];
     *x = (c->x << 4) | (int)((p >> 11) & 15);
     *z = (c->z << 4) | (int)((p >> 7) & 15);
     *y = (int)(p & 0x7F);
@@ -34,7 +34,7 @@ static std::vector<unsigned int> g_lightBfs;
 #define LIGHT_QUEUE_RESERVE 32768
 
 static inline unsigned int qpack(const World* w, int layer, int x, int y, int z) {
-    return ((unsigned)layer << 23) | lpack(w, x, y, z);
+    return ((unsigned)layer << 31) | lpack(w, x, y, z);
 }
 
 static bool g_floodMarks = false;
@@ -114,7 +114,7 @@ static void lightFlood(World* w, int layer) {
         unsigned int p = g_lightBfs[head++];
         int x, y, z; lunpack(w, p, &x, &y, &z);
 
-        const unsigned int slot = (p >> 15) & 0xFF;
+        const unsigned int slot = p >> 15 & 0xFFFF;
         const LevelChunk* sc = &w->slots[slot];
         if (sc->resident) {
             const int lx = x & 15, lz = z & 15;
@@ -526,7 +526,7 @@ static bool lightDrain(World* w, unsigned int budgetUs) {
         if (head >= 1024 && Q.size() + 64 >= LIGHT_QUEUE_RESERVE) { Q.erase(Q.begin(), Q.begin() + head); head = 0; }
         unsigned int q = Q[head++];
         int x, y, z; lunpack(w, q, &x, &y, &z);
-        lightUpdateCell(w, (int)(q >> 23) & 1, x, y, z);
+        lightUpdateCell(w, (int)(q >> 31), x, y, z);
 
         if ((++steps & 63) == 0 && sysTimeUs() - tStart >= budgetUs) break;
     }

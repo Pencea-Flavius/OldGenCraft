@@ -24,6 +24,7 @@ Screen& pauseScreen();
 
 Screen& gameInfoScreen();
 void gameInfoOpen();
+void gamePrivilegesSay(unsigned int oldPrivs, unsigned int newPrivs);
 Screen& craftScreen();
 
 Screen& lceInventoryScreen();

@@ -103,7 +103,8 @@ void lceListCursor(unsigned int pressed, int count, int rows, int* sel,
 #if defined(MENU_SLIDE)
 
 bool lceTouchList(float x, float y, float w, float step, int rows, int count,
-                  int* scroll, int* sel, bool live = true);
+                  int* scroll, int* sel, bool live = true,
+                  float boxX = -1e4f, float boxW = 2e4f);
 #endif
 
 void lceScrollArrows(float rx, float y, bool up, bool down,

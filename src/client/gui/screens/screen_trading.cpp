@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "world/level/local_players.h"
 #include "client/achievements.h"
 #include "render/render_manager.h"
@@ -115,7 +116,10 @@ static MerchantRecipe* selectedRecipe() {
 }
 
 void lceTradingRemoved() {
-    if (Villager* v = merchant()) v->setTradingPlayer(0);
+    if (Villager* v = merchant()) {
+        v->setTradingPlayer(0);
+        if (g_netClient) netTraded(v, -1);
+    }
     g_tradingOpen = false;
     s_villagerId = 0;
     s_activeOffers.clear();
@@ -134,6 +138,10 @@ static void trade() {
 
     const ItemInstance a = r->getBuyAItem(), b = r->getBuyBItem();
     if (!(!a.isNull() && countMatches(a) >= a.count) || !(b.isNull() || countMatches(b) >= b.count)) return;
+    if (g_netClient) {
+        MerchantRecipeList* all = v->getOffers(p);
+        for (int i = 0; i < (int)all->size(); i++) if (all->at(i) == r) netTraded(v, i);
+    }
     v->notifyTrade(r);
 
     Inventory* inv = p->inventory;
@@ -406,7 +414,7 @@ bool guiContainerMenuOpen() {
 const char* playerShownName(int slot);
 const char* guiPlayerName(const void* who) {
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount > 1 && who == g_level.players[1]) return playerShownName(1);
+    for (int i = 1; i < g_level.playerCount; i++) if (who == g_level.players[i]) return playerShownName(i);
 #endif
     return playerShownName(0);
 }

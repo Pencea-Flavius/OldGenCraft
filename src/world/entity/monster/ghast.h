@@ -26,6 +26,7 @@ public:
     virtual int  getMaxSpawnClusterSize() { return 1; }
 
     bool isCharging() const { return charging; }
+    void setCharging(bool v) { charging = v; }
 
     int floatDuration;
     int oCharge;

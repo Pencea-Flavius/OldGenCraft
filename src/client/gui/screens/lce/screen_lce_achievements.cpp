@@ -20,18 +20,21 @@ namespace {
 const int   COLS = 6;
 const float PX = 88.0f, PY = 18.0f, PW = 304.0f;
 #else
-const int   COLS = 10;
-const float PX = 24.0f, PY = 18.0f, PW = 432.0f;
+#define COLS (MENU_BIG ? 6 : 10)
+UI_DIM(PX, MENU_BIG ? 88.0f : 24.0f);
+UI_DIM(PY, MENU_BIG ? 30.0f : 18.0f);
+UI_DIM(PW, MENU_BIG ? 304.0f : 432.0f);
 #endif
 const float CELL = ACH_SLOT_SIZE + 2.0f;
 const float PAD = 12.0f;
-const float NAME_Y = PY + 24.0f, NAME_H = 18.0f;
-const float LIST_Y = NAME_Y + NAME_H + 6.0f;
-const int   ROWS = (ACH_COUNT + COLS - 1) / COLS;
-const int   SHOWN = 4;
-const float LIST_H = SHOWN * CELL + 8.0f;
-const float PH = LIST_Y + LIST_H + PAD - PY;
-const float DESC_W = (PW - 2 * PAD) / 3.0f;
+UI_DIM(NAME_Y, PY + 24.0f);
+const float NAME_H = 18.0f;
+UI_DIM(LIST_Y, NAME_Y + NAME_H + 6.0f);
+#define ROWS ((ACH_COUNT + COLS - 1) / COLS)
+#define SHOWN (MENU_BIG ? 3 : 4)
+UI_DIM(LIST_H, SHOWN * CELL + 8.0f);
+UI_DIM(PH, LIST_Y + LIST_H + PAD - PY);
+UI_DIM(DESC_W, MENU_BIG ? 140.0f : (PW - 2 * PAD) / 3.0f);
 
 bool s_artHeld = false;
 int s_top = 0;
@@ -122,7 +125,7 @@ void AchievementsScreen::renderContent(LceState& s) {
         const int n = lceWrapLines(sel.desc, DESC_W - 8.0f, lines, 8);
         const float h = n * LCE_LINE_H + 8.0f;
         float x = selX + ACH_SLOT_SIZE + 2.0f;
-        if (x + DESC_W > LCE_SCREEN_W - 8.0f) x = selX - DESC_W - 4.0f;
+        if (x + DESC_W > (MENU_BIG ? 392.0f : LCE_SCREEN_W - 8.0f)) x = selX - DESC_W - 4.0f;
         const float y = floorf(selY + ACH_SLOT_SIZE * 0.5f - h * 0.5f);
         lceTextPanel(x, y, DESC_W, h);
         for (int i = 0; i < n; i++) lceDrawLine(x + 4.0f, y + 4.0f + i * LCE_LINE_H, lines[i], LCE_WHITE, true);

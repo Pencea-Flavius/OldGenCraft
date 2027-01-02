@@ -54,6 +54,7 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "client/gui/screens/panorama.h"
 #include "client/gui/screens/world_icons.h"
 #include "client/player/player.h"
+#include "net/net_game.h"
 #include "client/renderer/render.h"
 
 #include "platform/time.h"
@@ -484,7 +485,7 @@ extern int g_splitVertical;
 
 static bool splitNow() {
     extern bool g_photoPending;
-    return g_level.playerCount > 1 && g_worldBuilt && !g_saveRequested && !g_photoPending &&
+    return g_level.localCount() > 1 && g_worldBuilt && !g_saveRequested && !g_photoPending &&
            !gameProgressScreenUp() && !gameSettling();
 }
 
@@ -506,8 +507,10 @@ static float s_fps = 0.0f;
 static void splitDraw(MenuState& s, int slot, float fps) {
     extern int g_showFps, g_showCoords, g_hideGui;
     g_level.setCurrentPlayer(slot);
-    g_renderer.ViewSet(slot, g_level.playerCount, g_splitVertical != 0);
+    g_renderer.ViewSet(slot, g_level.localCount(), g_splitVertical != 0);
+#if SPLIT_SCREEN
     g_renderer.StateSetClearColour(g_clearColorNow);
+#endif
     g_renderer.Clear(Renderer::CLEAR_COLOUR);
     gameRender(s);
     g_renderer.SetupOrtho2D();
@@ -550,7 +553,7 @@ bool splitDrawAll(MenuState& s) {
     extern int g_hideGui;
     const int hidden = g_hideGui;
     if (s_wide >= 0) g_hideGui = 1;
-    for (int p = 0; p < g_level.playerCount; p++) splitDraw(s, p, s_fps);
+    for (int p = 0; p < g_level.localCount(); p++) splitDraw(s, p, s_fps);
     g_hideGui = hidden;
     g_level.setCurrentPlayer(me);
     g_renderer.ViewSet(0, 1, false);
@@ -620,6 +623,9 @@ static bool playerInputFrame(MenuState& s, int slot) {
     }
 
     if (menuOskUpdate(s)) return false;
+#if defined(PLATFORM_PSP)
+    if (menuWifiUpdate(s, pressed)) return false;
+#endif
 
     const unsigned int NAV = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT
                            | BTN_LTRIGGER | BTN_RTRIGGER;
@@ -885,6 +891,22 @@ int main(int argc, char* argv[]) {
     inputRead(&initPad);
     s_lastBtn = initPad.buttons;
 
+#if defined(PLATFORM_PC) && !defined(PLATFORM_ANDROID)
+
+    for (int i = 1; i < argc; i++) {
+        const int port = i + 1 < argc ? atoi(argv[argc > i + 2 && !strcmp(argv[i], "--join") ? i + 2 : i + 1]) : 0;
+        if (!strcmp(argv[i], "--host")) netHostOpen(port > 0 && port < 65536 ? port : NET_PORT);
+        else if (!strcmp(argv[i], "--join") && i + 1 < argc) {
+            char to[40];
+            snprintf(to, sizeof to, "%s:%d", argv[i + 1], argc > i + 2 && port > 0 && port < 65536 ? port : NET_PORT);
+            netJoinAddress(to);
+        }
+        else if (!strcmp(argv[i], "--world") && i + 1 < argc)
+            for (int k = 0; k < s.worlds.count; k++)
+                if (!strcmp(s.worlds.names[k], argv[i + 1])) { s.worldSelected = k; s.screen = SCREEN_GAME; }
+    }
+#endif
+
     float fps = 0.0f;
     float fpsLastTime = nowSeconds();
     int fpsFrames = 0;
@@ -933,6 +955,7 @@ int main(int argc, char* argv[]) {
 
         platformKeepAwake();
 
+        netPump(s);
         bool keyboard = false;
         int typing = menuOskPlayer();
 #if MAX_LOCAL_PLAYERS > 1
@@ -945,15 +968,15 @@ int main(int argc, char* argv[]) {
             g_level.setCurrentPlayer(0);
         }
         if (s_wide >= 0) { typing = s_wide; gameTimerReset(); }
-        optionsFpsCap(g_worldBuilt && g_level.playerCount > 1);
-        optionsViewDist(g_level.playerCount > 1);
+        optionsFpsCap(g_worldBuilt && g_level.localCount() > 1);
+        optionsViewDist(g_level.playerCount > 1 || g_netClient);
 #endif
-        for (int slot = 0; !keyboard && (slot == 0 || slot < g_level.playerCount); slot++) {
+        for (int slot = 0; !keyboard && (slot == 0 || slot < g_level.localCount()); slot++) {
             if (typing >= 0 && slot != typing) continue;
             g_level.setCurrentPlayer(slot);
             keyboard = !playerInputFrame(s, slot);
 #if MAX_LOCAL_PLAYERS > 1
-            const bool wide = g_level.playerCount > 1 && wideOpen();
+            const bool wide = g_level.localCount() > 1 && wideOpen();
             if (wide) { s_wide = typing = slot; }
             else if (s_wide == slot) s_wide = -1;
 #endif
@@ -989,6 +1012,7 @@ int main(int argc, char* argv[]) {
             }
         }
 #endif
+        netFilterSave(s);
         if (keyboard) continue;
 
         panoramaSetLoaded(!g_worldBuilt || g_saveRequested || gameSettling());
@@ -1278,6 +1302,9 @@ int main(int argc, char* argv[]) {
                     extern void androidPhotoShare(const char* path);
                     if (glesPhoto(full)) androidPhotoShare(full);
                     else
+#elif defined(PLATFORM_3DS)
+                    extern bool ctrPhoto();
+                    if (!ctrPhoto())
 #endif
                     if (!g_renderer.ScreenshotPng(full, 1)) {
                         mkdir(savePath("photos"), 0777);

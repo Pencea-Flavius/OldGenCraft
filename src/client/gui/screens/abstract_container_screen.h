@@ -36,6 +36,7 @@ public:
     void reopen() { active = false; }
 
     static LceContainerScreen* s_open;
+    static ItemInstance* s_hand;
 #if defined(PLATFORM_TV)
     void large(float w, float h, const LceGrid* g) { fits[1] = { w, h, g }; }
 #endif

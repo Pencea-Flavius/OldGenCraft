@@ -21,6 +21,8 @@ inline bool g_dimSplit = false;
 static const bool g_dimSplit = false;
 #endif
 static const int DIM_NETHER_X = 1024, DIM_END_X = -1024;
+
+bool dimAllUp();
 inline int g_dimLive = 0;
 static inline bool dimIsLive(int dim) { return g_dimSplit ? (g_dimLive >> (dim + 1)) & 1 : dim == g_dimension; }
 static inline int dimShiftX(int dim) {

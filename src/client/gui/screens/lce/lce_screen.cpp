@@ -148,6 +148,7 @@ void lceStateInit(LceState& s) {
     lceScrollFlashInit(s.howtoFlash);
     s.createAt = s.loadSlideAt = -1.0f;
 
+    s.morePvp = s.moreTrust = true;
     s.moreStructures = s.moreFireSpreads = s.moreTnt = true;
     s.moreDaylight = s.moreMobSpawn = s.moreMobGrief = true;
     s.moreMobLoot = s.moreTileDrops = s.moreNaturalRegen = true;

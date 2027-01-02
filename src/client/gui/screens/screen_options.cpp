@@ -8,12 +8,15 @@
 #include "platform/platform.h"
 #include "world/level/local_players.h"
 #include "client/gui/screens/menu.h"
+#include <ctime>
+#include "platform/sys.h"
 #include "platform/audio/sound.h"
 #include "client/gui/game_hints.h"
 #if defined(PLATFORM_GC)
 #include "platform/gc/gc.h"
 #endif
 #include <string>
+#include "net/net_game.h"
 #include "platform/path.h"
 #include "client/skin/skin_pack.h"
 #include "world/level/world.h"
@@ -80,8 +83,10 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,           "GUI Size",              {0, 0, 0, 0}, 11, 0, true, 0, 10 },
 #elif defined(PLATFORM_TV)
         { 0,           "GUI Size",              {"Normal", "Large", 0, 0}, 2, 1 },
+#elif defined(PLATFORM_3DS)
+        { 0,           "Mirror Touch Screen",   {"Off", "On", 0, 0}, 2, 0 },
 #endif
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN
 
         { 0,           "Large Crosshair",       {"Off", "On", 0, 0}, 2, 1 },
         { 0,           "Large Split Crosshair", {"Off", "On", 0, 0}, 2, 0 },
@@ -213,8 +218,10 @@ static const int g_optionRowCount[OPT_CATEGORIES] = { 19, 6, 14, 9 };
 static const int g_optionRowCount[OPT_CATEGORIES] = { 19, 6, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 12, 12, 9 };
-#elif MAX_LOCAL_PLAYERS > 1
+#elif SPLIT_SCREEN
 static const int g_optionRowCount[OPT_CATEGORIES] = { 18, 6, 12, 9 };
+#elif defined(PLATFORM_3DS)
+static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 12, 9 };
 #else
 static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 12, 9 };
 #endif
@@ -375,6 +382,7 @@ static bool fancyFits(int rd) { return !g_lowMemPsp || rd == 0; }
 #define ROW_SKINANIM    13
 #define ROW_HINTS       14
 #define ROW_GUISIZE     16
+#define ROW_MIRROR      15
 
 #define CAT_AUDIO       3
 #define ROW_SOUNDVOL    0
@@ -475,7 +483,7 @@ static void optionsApply() {
     extern bool g_guiLarge;
     g_guiLarge = g_optionValueIdx[CAT_GAME][15] != 0;
 #endif
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN
     const int* last = &g_optionValueIdx[CAT_GAME][g_optionRowCount[CAT_GAME] - 1];
     g_splitVertical = last[0];
     g_largeCrosshair[1] = last[-1];
@@ -541,6 +549,10 @@ static void optionsApply() {
     g_displayHand    = g_optionValueIdx[CAT_GAME][ROW_DISPLAYHAND];
     g_skinAnim       = g_optionValueIdx[CAT_GAME][ROW_SKINANIM];
     g_hints          = g_optionValueIdx[CAT_GAME][ROW_HINTS];
+#if defined(PLATFORM_3DS)
+    extern int g_ctrMirror;
+    g_ctrMirror      = g_optionValueIdx[CAT_GAME][ROW_MIRROR];
+#endif
 
     g_hudOpacity     = g_optionValueIdx[CAT_GAME][ROW_HUDOPACITY] / 10.0f;
 
@@ -640,6 +652,22 @@ void optionsSetControlScheme(int scheme) {
 static const char* optionsFile() { return savePath("options.txt"); }
 
 static bool s_saveLater = false;
+
+static unsigned int s_netId = 0;
+unsigned int netIdOption() {
+    if (s_netId) return s_netId;
+    s_netId = (sysTimeUs() * 2654435761u ^ (unsigned int)time(0) * 40503u ^ (unsigned int)rand()) | 1;
+    optionsSave();
+    char line[64], mine[32];
+    bool kept = false;
+    snprintf(mine, sizeof mine, "NetId=%u", s_netId);
+    if (FILE* f = fopen(optionsFile(), "r")) { while (fgets(line, sizeof line, f)) kept |= !strncmp(line, mine, strlen(mine)); fclose(f); }
+#if defined(PLATFORM_GC)
+    kept = true;
+#endif
+    if (kept) return s_netId;
+    return s_netId = 0;
+}
 void optionsSaveLater() { s_saveLater = true; }
 void optionsFlush() { if (s_saveLater) optionsSave(); }
 void optionsSave() {
@@ -683,6 +711,8 @@ void optionsSave() {
         fprintf(f, "Achievements=%s\n", ach);
     }
     fprintf(f, "Skin=%s\n", skinOptionGet());
+    if (g_netLocal) fprintf(f, "LocalPlay=1\n");
+    if (s_netId) fprintf(f, "NetId=%u\n", s_netId);
 #if MAX_LOCAL_PLAYERS > 1
     for (int i = 0; i <= PAGE_SETTINGS; i++)
         fprintf(f, "P2 %s=%d\n", i < PAGE_SETTINGS ? kPageSettings[i].label : "Layout", s_guest[i]);
@@ -735,6 +765,8 @@ void optionsLoad() {
 #if defined(PLATFORM_ANDROID)
             if (strcmp(line, "TouchLayout") == 0) { touchLayoutSet(eq + 1); continue; }
 #endif
+            if (strcmp(line, "LocalPlay") == 0) { g_netLocal = atoi(eq + 1) != 0; continue; }
+            if (strcmp(line, "NetId") == 0) { s_netId = (unsigned int)strtoul(eq + 1, 0, 10); continue; }
             if (strcmp(line, "SkinFavorites") == 0) { skinFavoritesOptionSet(eq + 1); continue; }
             if (strcmp(line, "TutorialCompletion") == 0) { hintsCompletionSet(eq + 1); continue; }
             if (strcmp(line, "Achievements") == 0) { achievementsOptionSet(eq + 1); continue; }

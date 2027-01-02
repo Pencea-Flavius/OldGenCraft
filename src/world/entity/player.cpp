@@ -1,3 +1,6 @@
+#include "world/entity/minecart.h"
+#include "world/level/tile/tile.h"
+#include "net/net_game.h"
 #include "client/achievements.h"
 #include "world/level/game_options.h"
 #include "world/level/weather.h"
@@ -43,6 +46,11 @@ int  Player::getEntityTypeId() const { return EntityTypes::IdLocalPlayer; }
 const char* Player::getName() const { return guiPlayerName(this); }
 
 bool Player::hurt(const DamageSource& source, int dmg) {
+
+    Entity* by = source.getEntity();
+    if (by && by != this && by->getEntityTypeId() == EntityTypes::IdLocalPlayer &&
+        (gameOption(HOST_NO_PVP) || !((Player*)by)->isAllowedToAttackPlayers())) return false;
+    if (g_netHost && netHurtGuest(this, source, dmg)) return true;
     const bool creative = g_gameMode && g_gameMode->isCreative();
 
     if (hasInvulnerablePrivilege() || (creative && !source.isBypassInvul())) return false;
@@ -199,6 +207,41 @@ void Player::enableAllPlayerPrivileges(unsigned int& privs, bool enable) {
     setPlayerGamePrivilege(privs, ePlayerGamePrivilege_CannotAttackAnimals, enable ? 0 : 1);
     setPlayerGamePrivilege(privs, ePlayerGamePrivilege_CanUseDoorsAndSwitches, enable ? 1 : 0);
     setPlayerGamePrivilege(privs, ePlayerGamePrivilege_CanUseContainers, enable ? 1 : 0);
+}
+
+static bool untrusted(const Player* p, int privilege) { return gameOption(HOST_NO_TRUST) && p->getPlayerGamePrivilege(privilege) != 0; }
+bool Player::isAllowedToUse(const Tile* tile) const {
+    if (!tile || !gameOption(HOST_NO_TRUST)) return true;
+    switch (tile->id) {
+        case BLOCK_DOOR_WOOD: case BLOCK_BUTTON_STONE: case BLOCK_BUTTON_WOOD: case BLOCK_LEVER: case BLOCK_FENCE_GATE: case BLOCK_TRAPDOOR:
+            return getPlayerGamePrivilege(ePlayerGamePrivilege_CanUseDoorsAndSwitches) != 0;
+        case BLOCK_CHEST: case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: case BLOCK_DISPENSER: case BLOCK_BREWING_STAND:
+        case BLOCK_ENCHANTMENT_TABLE: case BLOCK_CRAFTING_TABLE: case BLOCK_ANVIL: case BLOCK_ENDER_CHEST:
+            return getPlayerGamePrivilege(ePlayerGamePrivilege_CanUseContainers) != 0;
+    }
+    return !getPlayerGamePrivilege(ePlayerGamePrivilege_CannotBuild);
+}
+bool Player::isAllowedToUse(const ItemInstance* item) const {
+    if (!item || item->isNull() || !untrusted(this, ePlayerGamePrivilege_CannotBuild)) return true;
+    Item* it = item->getItem();
+    return it && (it->isFood() || item->id == ITEM_BOW || it->getUseAnimation() == 3);
+}
+
+bool Player::isAllowedToInteract(Entity* target) const {
+    const int type = target->getEntityTypeId();
+    if (type == EntityTypes::IdMinecart)
+        return !gameOption(HOST_NO_TRUST) || getPlayerGamePrivilege(ePlayerGamePrivilege_CanUseContainers) || !((Minecart*)target)->isContainer();
+    return (type != EntityTypes::IdSheep && type != EntityTypes::IdItemFrame) || isAllowedToBuild();
+}
+bool Player::isAllowedToMine() const { return !untrusted(this, ePlayerGamePrivilege_CannotMine); }
+bool Player::isAllowedToBuild() const { return isAllowedToMine() && !untrusted(this, ePlayerGamePrivilege_CannotBuild); }
+bool Player::isAllowedToAttackPlayers() const { return !hasInvisiblePrivilege() && !untrusted(this, ePlayerGamePrivilege_CannotAttackPlayers); }
+bool Player::isAllowedToAttackAnimals() const { return !untrusted(this, ePlayerGamePrivilege_CannotAttackAnimals); }
+bool Player::isAllowedToHurtEntity(Entity* target) const {
+    switch (target->getEntityTypeId()) {
+        case EntityTypes::IdPainting: case EntityTypes::IdItemFrame: case EntityTypes::IdBoat: case EntityTypes::IdMinecart: return isAllowedToMine();
+    }
+    return true;
 }
 
 bool Player::isAllowedToFly() const {
@@ -395,27 +438,34 @@ void Player::stopSleepInBed(bool forcefulWakeUp, bool ) {
 
 }
 
+void Player::nightPasses() {
+    if (g_netClient || worldIsDay() || !isSleepingLongEnough()) return;
+    for (int i = 0; i < level->playerCount; i++) {
+        const Player* q = (Player*)level->players[i];
+        if (!q->isSleepingLongEnough() && dimAtX((int)q->x) == g_dimension) return;
+    }
+    World* w = level->w;
+
+    if (gameRule(RULE_DAYLIGHT_CYCLE)) {
+        long nt = w->dayTime + TICKS_PER_DAY;
+        w->dayTime = nt - (nt % TICKS_PER_DAY);
+    }
+    if (!gameRule(RULE_WEATHER_FIXED)) weatherStop(w);
+    for (int i = 0; i < level->playerCount; i++) {
+        Player* q = (Player*)level->players[i];
+        if (i < level->localCount()) q->stopSleepInBed(false, true);
+        else { q->sleeping = false; q->sleepCounter = 0; }
+    }
+    netAwake();
+}
+
 void Player::sleepTick() {
     if (sleeping) {
         sleepCounter++;
         if (sleepCounter > SLEEP_DURATION) sleepCounter = SLEEP_DURATION;
         if (!checkBed()) { stopSleepInBed(true, false); return; }
-
-        bool all = isSleepingLongEnough();
-        for (int i = 0; i < level->playerCount; i++)
-            all = all && (((Player*)level->players[i])->isSleepingLongEnough() || dimAtX((int)((Player*)level->players[i])->x) != g_dimension);
-        if (all) {
-            World* w = level->w;
-
-            if (gameRule(RULE_DAYLIGHT_CYCLE)) {
-                long nt = w->dayTime + TICKS_PER_DAY;
-                w->dayTime = nt - (nt % TICKS_PER_DAY);
-            }
-            if (!gameRule(RULE_WEATHER_FIXED)) weatherStop(w);
-            for (int i = 0; i < level->playerCount; i++) ((Player*)level->players[i])->stopSleepInBed(false, true);
-            stopSleepInBed(false, true);
-            return;
-        }
+        nightPasses();
+        if (!sleeping) return;
         if (worldIsDay()) stopSleepInBed(false, true);
     } else if (sleepCounter > 0) {
         sleepCounter++;
@@ -442,11 +492,22 @@ ItemInstance* Player::getArmor(int slot) {
     return &armor[slot];
 }
 
-void Player::attack(Entity* entity) {
+Player::Blow Player::blow() {
+    Blow b = { fallDistance > 0 && !onGround && !onLadder() && !isInWater() && !hasEffect(MobEffect::BLINDNESS) && riding == 0, isSprinting(), 0 };
+    if (MobEffectInstance* e = getEffect(MobEffect::DAMAGE_BOOST)) b.more += (3 << e->amplifier);
+    if (MobEffectInstance* e = getEffect(MobEffect::WEAKNESS))     b.more -= (2 << e->amplifier);
+    return b;
+}
+void Player::attack(Entity* entity, const Blow* told) {
+    if (!isAllowedToHurtEntity(entity)) return;
+    if (g_netClient) {
+        netUse(entity, true);
+        if (isSprinting() && entity->isMob() && entity->isAlive()) { xd *= 0.6f; zd *= 0.6f; setSprinting(false); }
+        return;
+    }
     if (!entity->isAttackable()) return;
-    int dmg = inventory->getAttackDamage(entity);
-    if (MobEffectInstance* e = getEffect(MobEffect::DAMAGE_BOOST)) dmg += (3 << e->amplifier);
-    if (MobEffectInstance* e = getEffect(MobEffect::WEAKNESS))     dmg -= (2 << e->amplifier);
+    const Blow how = told ? *told : blow();
+    int dmg = inventory->getAttackDamage(entity) + how.more;
     int knockback = 0;
     int magicBoost = 0;
     Mob* mob = entity->isMob() ? (Mob*)entity : 0;
@@ -454,11 +515,10 @@ void Player::attack(Entity* entity) {
         magicBoost = EnchantmentHelper::getDamageBonus(this, mob);
         knockback += EnchantmentHelper::getKnockbackBonus(this, mob);
     }
-    if (isSprinting()) knockback += 1;
+    if (how.sprint) knockback += 1;
     if (dmg <= 0 && magicBoost <= 0) return;
 
-    bool bCrit = fallDistance > 0 && !onGround && !onLadder() && !isInWater() &&
-                 !hasEffect(MobEffect::BLINDNESS) && riding == 0 && mob != 0;
+    const bool bCrit = how.crit && mob != 0;
     if (bCrit) dmg += sharedRandom.nextInt(dmg / 2 + 2);
     dmg += magicBoost;
     bool setOnFireTemporarily = false;
@@ -477,8 +537,8 @@ void Player::attack(Entity* entity) {
             zd *= 0.6f;
             setSprinting(false);
         }
-        if (bCrit) particlesCritEmitter(entity->entityId, false);
-        if (magicBoost > 0) particlesCritEmitter(entity->entityId, true);
+        if (bCrit) { particlesCritEmitter(entity->entityId, false); netCrit(entity, false); }
+        if (magicBoost > 0) { particlesCritEmitter(entity->entityId, true); netCrit(entity, true); }
         setLastHurtMob(entity);
         if (mob) ThornsEnchantment::doThornsAfterAttack(this, mob, sharedRandom);
     }

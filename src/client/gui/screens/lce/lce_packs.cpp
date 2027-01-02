@@ -7,6 +7,7 @@
 #include "client/gui/screens/lce/lce_widgets.h"
 #include "platform/input.h"
 #include "client/texture_pack.h"
+#include <cstdio>
 #include <cstring>
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
@@ -32,7 +33,9 @@ int lcePackVisible(float w) {
 void lcePackStrip(float x, float y, float w, float stripH, int sel,
                   bool focused) {
 
-    lceTextFlat(x, y, "Texture Packs",
+    char caption[64];
+    if (MENU_BIG) snprintf(caption, sizeof caption, "Texture Pack: %s", texturePackAt(sel)->name);
+    lceTextFlat(x, y, MENU_BIG ? caption : "Texture Packs",
                 menuFocusShown(focused) ? LCE_ACCENT : LCE_PANEL_TEXT, LCE_TEXT_1);
 
     const float stripY = y + LCE_CREATE_STRIP_DY;

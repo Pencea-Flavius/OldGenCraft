@@ -10,7 +10,7 @@ void worldEnsureArea(World* w, int cx, int cz, int r);
 
 void worldPregenerate(World* w, int progressMax);
 
-int worldStream(World* w, float px, float pz, int budgetMs, const float* other = 0);
+int worldStream(World* w, float px, float pz, int budgetMs, const float* other = 0, int others = 1);
 #if MAX_LOCAL_PLAYERS > 1
 
 void worldSetTwoWay(World* w, bool two, float px, float pz);
@@ -19,6 +19,11 @@ void worldSetTwoWay(World* w, bool two, float px, float pz);
 int worldLoadRadius(const World* w);
 
 bool worldStreamBusy();
+bool worldStreamComing();
+
+bool worldArrivalTouches(int cx, int cz);
+
+bool worldDropChunk(World* w, int cx, int cz);
 
 void worldSaveResident(World* w);
 

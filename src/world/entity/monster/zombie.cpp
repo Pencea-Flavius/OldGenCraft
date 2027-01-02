@@ -182,6 +182,7 @@ bool Zombie::playerInteract() {
         if (!level->isClientSide)
             startConverting(sharedRandom.nextInt(VILLAGER_CONVERSION_WAIT_MAX - VILLAGER_CONVERSION_WAIT_MIN + 1) +
                             VILLAGER_CONVERSION_WAIT_MIN);
+            achievementAward(ACH_ZOMBIE_DOCTOR);
         return true;
     }
     return false;
@@ -210,7 +211,6 @@ void Zombie::finishConversion() {
     if (isBaby()) villager->setAge(-20 * 60 * 20);
     remove();
     level->addEntity(villager);
-    achievementAward(ACH_ZOMBIE_DOCTOR);
 
     villager->addEffect(MobEffectInstance(MobEffect::CONFUSION, 20 * 10, 0));
 

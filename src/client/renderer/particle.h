@@ -12,6 +12,11 @@ void particlesRender(World* w, float yawDeg, float pitchDeg, float alpha,
                      const Texture* terrain, const Texture* misc, const Texture* items,
                      const Texture* explosion);
 
+enum { FX_NONE, FX_THROW_POOF, FX_BREAKING_ITEM, FX_EXPLOSION, FX_LARGE_EXPLODE, FX_EXPLODE_BLAST, FX_MOB_DEATH, FX_REDSTONE_POOF, FX_FLAME, FX_FLAME_SMOKE, FX_MOB_TILE_SPAWN, FX_ENDER, FX_HAPPY_VILLAGER, FX_BUBBLE, FX_HEART, FX_ANGRY_VILLAGER, FX_NOTE, FX_HEART_BURST, FX_SPLASH, FX_CRIT, FX_MAGIC_CRIT, FX_SMOKE, FX_DRAGON_BREATH, FX_SNOW_SHOVEL, FX_LARGE_SMOKE, FX_FIREWORK_TRAIL, FX_FIREWORK, FX_MOB_SPELL, FX_POTION_SPLASH, FX_TILE_CRACK, FX_KINDS };
+void particlesReplay(World* w, int kind, float x, float y, float z, float a, float b, float c, int d);
+inline int g_fxQuiet = 0;
+struct FxQuiet { FxQuiet() { g_fxQuiet++; } ~FxQuiet() { g_fxQuiet--; } };
+
 void particlesDestroyBlock(World* w, int x, int y, int z, unsigned char id, unsigned char data);
 
 void particlesTileCrack(float x, float y, float z, unsigned char id, unsigned char data,

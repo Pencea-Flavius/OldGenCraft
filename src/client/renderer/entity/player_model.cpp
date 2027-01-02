@@ -34,7 +34,6 @@
 
 extern Level   g_level;
 extern World   g_world;
-extern float   g_attackAnim, g_oAttackAnim;
 extern Texture g_terrain;
 extern bool    g_haveTerrain;
 
@@ -124,18 +123,15 @@ static void buildParts(void) {
 
 struct WornBoxes { MobVertex mesh[SKIN_MAX_BOXES][36]; unsigned char part[SKIN_MAX_BOXES]; int count; unsigned int gen; };
 static WornBoxes s_wornBoxes;
-#if MAX_LOCAL_PLAYERS > 1
 
-static WornBoxes* s_wornGuest;
+static WornBoxes* s_wornGuest[MAX_LOCAL_PLAYERS + NET_BODIES];
 static WornBoxes* wornBoxes() {
-    if (!g_level.currentPlayerIdx()) return &s_wornBoxes;
-    if (!s_wornGuest) s_wornGuest = (WornBoxes*)calloc(1, sizeof(WornBoxes));
-    return s_wornGuest;
+    const int k = skinSlot();
+    if (!k) return &s_wornBoxes;
+    if (!s_wornGuest[k]) s_wornGuest[k] = (WornBoxes*)calloc(1, sizeof(WornBoxes));
+    return s_wornGuest[k];
 }
-void playerModelGuestFree() { if (s_wornGuest) g_renderer.DeferFree(s_wornGuest); s_wornGuest = 0; }
-#else
-static WornBoxes* wornBoxes() { return &s_wornBoxes; }
-#endif
+void playerModelGuestFree() { for (WornBoxes*& b : s_wornGuest) { if (b) g_renderer.DeferFree(b); b = 0; } }
 
 int playerModelBuildSkinBoxes(const SkinBox* b, int n, MobVertex (*out)[36],
                               unsigned char* part, int max, float texH) {
@@ -406,8 +402,7 @@ static int posePlayer(LocalPlayer* p, float a, float headYaw, float headPitch) {
 
     {
         ItemInstance* sel = p->inventory->getSelected();
-        float d = g_attackAnim - g_oAttackAnim; if (d < 0.0f) d += 1.0f;
-        float atkNow = g_oAttackAnim + d * a; if (atkNow > 1.0f) atkNow -= 1.0f;
+        float atkNow = p->getAttackAnim(a); if (atkNow > 1.0f) atkNow -= 1.0f;
         applySkinAnim(skinAnim(), tcos0, tcos1, sel && !sel->isNull(), atkNow > 0.001f, p->riding);
     }
 
@@ -442,8 +437,7 @@ static int posePlayer(LocalPlayer* p, float a, float headYaw, float headPitch) {
     parts[P_ARM0].zRot += bcos; parts[P_ARM1].zRot -= bcos;
     parts[P_ARM0].xRot += bsin; parts[P_ARM1].xRot -= bsin;
 
-    float diff = g_attackAnim - g_oAttackAnim; if (diff < 0.0f) diff += 1.0f;
-    float atk = g_oAttackAnim + diff * a; if (atk > 1.0f) atk -= 1.0f;
+    float atk = p->getAttackAnim(a); if (atk > 1.0f) atk -= 1.0f;
 
     setPivots(p->sneaking);
     if (atk > 0.001f) {
@@ -857,9 +851,10 @@ void playerModelRender(float a) {
         renderEntityFlame(ix, feet, iz, feet, p->bbWidth, p->bbHeight);
 }
 
-#if MAX_LOCAL_PLAYERS > 1
+void playerNameTagRender(const LocalPlayer* p, const char* name, int index, float a) {
 
-void playerNameTagRender(const LocalPlayer* p, const char* name, unsigned int colour, float a) {
+    static const unsigned int COLOURS[8] = { 0xFF000000u, 0xFF33CC33u, 0xFF3333CCu, 0xFFCC3333u, 0xFFCC33CCu, 0xFF3366CCu, 0xFF33CCCCu, 0xFFCCDC33u };
+    const unsigned int colour = COLOURS[index & 7];
     extern int g_hideGui;
     const float x = p->xo + (p->x - p->xo) * a, y = p->yo + (p->y - p->yo) * a - PLAYER_EYE, z = p->zo + (p->z - p->zo) * a;
     const float far = p->sneaking ? 32.0f : 64.0f, dx = x - g_camX, dy = y - g_camY, dz = z - g_camZ;
@@ -926,7 +921,6 @@ void playerNameTagRender(const LocalPlayer* p, const char* name, unsigned int co
     g_renderer.StateSetFaceCull(true);
     g_renderer.MatrixPop();
 }
-#endif
 
 int g_animatedCharacter = 0;
 

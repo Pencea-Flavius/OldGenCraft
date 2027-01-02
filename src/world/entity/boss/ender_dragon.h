@@ -55,6 +55,14 @@ public:
     void handleCrystalDestroyed(const DamageSource& source);
 
     void getLatencyPos(float result[3], int step, float a);
+    void mirrorStep() {
+        oFlapTime = flapTime;
+        flapTime += 0.05f;
+        if (posPointer < 0) for (int i = 0; i < positionsLength; i++) { positions[i][0] = yRot; positions[i][1] = y; }
+        posPointer = (posPointer + 1) % positionsLength;
+        positions[posPointer][0] = yRot;
+        positions[posPointer][1] = y;
+    }
     float getTilt(float a);
     double getHeadYOffset(float a);
     double getHeadYRotDiff(float a);

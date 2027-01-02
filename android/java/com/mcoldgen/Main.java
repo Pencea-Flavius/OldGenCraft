@@ -107,6 +107,7 @@ public final class Main extends Activity implements SurfaceHolder.Callback, Runn
     GameView view;
     TextView note;
     boolean typing;
+    android.net.wifi.WifiManager.MulticastLock wifi;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -131,6 +132,10 @@ public final class Main extends Activity implements SurfaceHolder.Callback, Runn
         String bad = load();
         if (bad != null) message(bad);
         view.requestFocus();
+        try {
+            wifi = ((android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createMulticastLock("mcoldgen");
+            wifi.setReferenceCounted(false);
+        } catch (Exception e) { }
         if (Build.VERSION.SDK_INT >= 16) Api16.watchPads(this);
         view.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
             public void onGlobalLayout() {
@@ -144,10 +149,12 @@ public final class Main extends Activity implements SurfaceHolder.Callback, Runn
     }
     @Override protected void onResume() {
         super.onResume();
+        try { if (wifi != null) wifi.acquire(); } catch (Exception e) { }
         synchronized (lock) { paused = false; lock.notifyAll(); }
     }
     @Override protected void onPause() {
         super.onPause();
+        try { if (wifi != null) wifi.release(); } catch (Exception e) { }
         padFree();
         synchronized (lock) { paused = true; lock.notifyAll(); }
     }

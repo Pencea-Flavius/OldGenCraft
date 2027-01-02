@@ -1,3 +1,4 @@
+#include <map>
 #include <new>
 #include "platform/fs.h"
 #include "world/level/storage/chunk_entities.h"
@@ -32,7 +33,7 @@
 #include "world/item/item_instance.h"
 #include "client/player/player_state.h"
 #if MAX_LOCAL_PLAYERS > 1
-extern int g_dimOf[MAX_LOCAL_PLAYERS];
+extern int g_dimOf[MAX_PLAYERS];
 #endif
 LocalPlayer* dimHopper();
 extern bool g_dimHopRespawn;
@@ -712,12 +713,77 @@ GuestLoad guestLoad(LocalPlayer* p) {
 }
 int guestDimension() { return s_guestDim; }
 static void guestSave(const char* absDir) {
-    if (g_level.playerCount > 1) guestKeep(g_level.players[1]);
+    if (g_level.localCount() > 1) guestKeep(g_level.players[1]);
     if (s_guest) writeDataFile(absDir, "player2", s_guest);
 }
 #else
 static void guestSave(const char*) {}
 #endif
+
+static std::string netBagId(const char* name) {
+    std::string id = "net_";
+    for (; *name; name++) id += isalnum((unsigned char)*name) ? *name : '_';
+    return id;
+}
+static ListTag* floatList5(const float* v) { ListTag* l = floatList(v[0], v[1], v[2]); l->add(new FloatTag("", v[3])); l->add(new FloatTag("", v[4])); return l; }
+static std::map<std::string, CompoundTag*> s_bags;
+void netBagForget() { for (auto& b : s_bags) { b.second->deleteChildren(); delete b.second; } s_bags.clear(); }
+bool netBagAt(const char* name, float* at) {
+    const std::string id = netBagId(name);
+    const auto kept = s_bags.find(id);
+    CompoundTag* t = kept != s_bags.end() ? kept->second : readDataFile(getActiveDir(), id.c_str());
+    if (!t) return false;
+    ListTag* l = t->getList("NetAt");
+    bool ok = l->size() == 5;
+    for (int i = 0; i < 5 && ok; i++) { at[i] = l->getFloat(i); ok = fabsf(at[i]) < 4096; }
+    if (kept == s_bags.end()) { t->deleteChildren(); delete t; }
+    return ok && at[1] > 0 && (at[4] == DIM_OVERWORLD || at[4] == DIM_NETHER || at[4] == DIM_END);
+}
+static bool netBagInt(const char* name, const char* key, unsigned int* n) {
+    const std::string id = netBagId(name);
+    const auto kept = s_bags.find(id);
+    CompoundTag* t = kept != s_bags.end() ? kept->second : readDataFile(getActiveDir(), id.c_str());
+    if (!t) return false;
+    *n = (unsigned int)t->getInt(key);
+    if (kept == s_bags.end()) { t->deleteChildren(); delete t; }
+    return true;
+}
+unsigned int netBagOwner(const char* name) { unsigned int n = 0; netBagInt(name, "NetOwner", &n); return n; }
+bool netBagRights(const char* name, unsigned int* rights) { return netBagInt(name, "GamePrivileges", rights); }
+void netBagKeep(const char* name, unsigned int owner, unsigned int rights, CompoundTag* t, const float* at) {
+    t->putInt("GamePrivileges", (int)rights);
+    t->putInt("NetOwner", (int)owner);
+    float was[5];
+    if (!at && netBagAt(name, was)) at = was;
+    t->put("NetAt", at ? floatList5(at) : new ListTag());
+    CompoundTag*& was_t = s_bags[netBagId(name)];
+    if (was_t) { was_t->deleteChildren(); delete was_t; }
+    was_t = t;
+}
+bool netBagGet(const char* name, std::vector<unsigned char>& out) {
+    const std::string id = netBagId(name);
+    const auto kept = s_bags.find(id);
+    CompoundTag* t = kept != s_bags.end() ? kept->second : readDataFile(getActiveDir(), id.c_str());
+    if (!t) return false;
+    MemWriter w;
+    NbtIo::write(t, &w);
+    out.swap(w.buf);
+    if (kept == s_bags.end()) { t->deleteChildren(); delete t; }
+    return true;
+}
+void netBagWrite(MemWriter& out) {
+    CompoundTag* t = buildPlayerTag(g_level.players[0]);
+    t->put("Pos", new ListTag());
+    t->put("Rotation", new ListTag());
+    t->putBoolean("Sleeping", false);
+    NbtIo::write(t, &out);
+    t->deleteChildren(); delete t;
+}
+void netBagRead(CompoundTag* t) {
+    readPlayerTag(t, g_level.player);
+    g_loadedPlayerPos = true;
+    if (g_level.player->health <= 0) g_level.player->health = g_level.player->getMaxHealth();
+}
 
 bool save(World* w, const char* absDir, long long seed, int gameType, const char* levelName,
           bool fullSave, bool commit) {
@@ -760,7 +826,8 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
         ok = ok && s_commitOk && fsWriteSmall(join(absDir, kJournal).c_str(), "1", 1) && journalCommit(absDir);
         mkdir(join(absDir, "data").c_str(), 0777);
         g_level.savedDataStorage.save(absDir);
-    guestSave(absDir);
+        guestSave(absDir);
+        for (auto& b : s_bags) ok &= writeDataFile(absDir, b.first.c_str(), b.second);
         s_saveIncomplete = !ok;
         return ok;
     }
@@ -782,6 +849,7 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
 
     g_level.savedDataStorage.save(absDir);
     guestSave(absDir);
+    for (auto& b : s_bags) ok &= writeDataFile(absDir, b.first.c_str(), b.second);
 #if defined(PLATFORM_GC)
 
     if (!g_quitAfterSave) cardFlushSoon();
@@ -873,6 +941,26 @@ static void openDimensionStore(World* w, const char* absDir) {
     }
 }
 
+bool loadRemote(World* w, long long seed, int dim, const float at[4]) {
+    const float x = at[0], y = at[1], z = at[2], yRot = at[3];
+    if (!worldAllocArrays(w)) return false;
+    clearLoadedHotbar();
+    g_level.removeAllEntities();
+    g_level.removeAllTileEntities();
+    g_level.savedDataStorage.clear();
+    worldSetSeed(seed);
+    dimensionApply(dim);
+    activeLevelSource().genInit(seed);
+    g_level.player->yRot = g_level.player->yRotO = yRot;
+    g_level.player->setPos(x, y, z);
+    g_loadedPlayerPos = true;
+    loadChunks(w, Mth::floor(x) >> 4, Mth::floor(z) >> 4);
+    lightCompactAll(w);
+    g_terrainProgress = 100;
+    w->lightReady = true;
+    return true;
+}
+
 bool load(World* w, const char* absDir, long long* outSeed, int* outGameType) {
     ProfScope prof(PROF_LLOAD);
 #if defined(PLATFORM_PC)
@@ -929,16 +1017,21 @@ bool loadDimension(World* w, const char* absDir) {
     const bool raining = w->raining, thundering = w->thundering;
     const float oRain = w->oRainLevel, rain = w->rainLevel, oThunder = w->oThunderLevel, thunder = w->thunderLevel;
 #if MAX_LOCAL_PLAYERS > 1
-    const bool two = g_level.playerCount > 1, split = two && g_dimOf[0] != g_dimOf[1];
+    const int nP = g_level.playerCount;
+    const bool two = nP > 1;
+    bool split = dimAllUp();
+    int dims = split ? 7 : 0;
+    for (int p = 0; two && p < nP; p++) { split |= g_dimOf[p] != g_dimOf[0]; dims |= 1 << (g_dimOf[p] + 1); }
 
-    for (int p = 0; split && p < 2; p++) {
+    for (int dim : DIM_ALL) {
+        if (!split || !(dims >> (dim + 1) & 1)) continue;
         char dimDir[340];
-        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, g_dimOf[p]);
-        if (g_dimOf[p] == DIM_OVERWORLD || fileExists(join(dimDir, kPregenMarker))) continue;
+        dimensionChunkDir(dimDir, sizeof(dimDir), absDir, dim);
+        if (dim == DIM_OVERWORLD || fileExists(join(dimDir, kPregenMarker))) continue;
         if (!worldAllocArrays(w)) return false;
         g_level.removeAllEntities();
         g_level.removeAllTileEntities();
-        dimensionApply(g_dimOf[p]);
+        dimensionApply(dim);
         activeLevelSource().genInit(s_activeSeed);
         openDimensionStore(w, absDir);
         chunkStorageShutdown();
@@ -959,12 +1052,12 @@ bool loadDimension(World* w, const char* absDir) {
         g_dimLive = 0;
 
         for (int dim : DIM_ALL) {
-            if (dim != g_dimOf[0] && dim != g_dimOf[1]) continue;
+            if (!(dims >> (dim + 1) & 1)) continue;
             g_dimLive |= 1 << (dim + 1);
             dimensionApply(dim);
             activeLevelSource().genInit(s_activeSeed);
         }
-        for (int p = 0; p < 2; p++) {
+        for (int p = 0; p < nP; p++) {
             LocalPlayer* q = g_level.players[p];
             const float v[3] = { q->xd, q->yd, q->zd };
             q->moveTo(q->x + dimShiftX(g_dimOf[p]), q->y - q->heightOffset, q->z, q->yRot, q->xRot);
@@ -982,7 +1075,7 @@ bool loadDimension(World* w, const char* absDir) {
 #if MAX_LOCAL_PLAYERS > 1
     if (two) {
         worldSetTwoWay(w, true, g_level.players[0]->x, g_level.players[0]->z);
-        loadChunks(w, Mth::floor(g_level.players[1]->x) >> 4, Mth::floor(g_level.players[1]->z) >> 4);
+        for (int p = 1; p < nP; p++) loadChunks(w, Mth::floor(g_level.players[p]->x) >> 4, Mth::floor(g_level.players[p]->z) >> 4);
         s_loadProgBase = 50;
     }
 #endif

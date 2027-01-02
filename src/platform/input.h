@@ -31,7 +31,10 @@ struct InputPad {
 void inputInit();
 void inputRead(InputPad* pad);
 void inputPeek(InputPad* pad);
-#if MAX_LOCAL_PLAYERS > 1
+#if defined(PLATFORM_PSP) || defined(PLATFORM_3DS)
+static inline bool inputSecondPad() { return false; }
+static inline void inputPeekPlayer(int slot, InputPad* pad) { if (slot) *pad = InputPad(); else inputPeek(pad); }
+#elif MAX_LOCAL_PLAYERS > 1
 bool inputSecondPad();
 void inputPeekPlayer(int slot, InputPad* pad);
 #else
@@ -88,6 +91,7 @@ bool inputTouchLast();
 
 bool inputTouchSlide(bool sideways, float* pos, float max, float snap = 0.0f,
                      float x = -1e4f, float y = -1e4f, float w = 2e4f, float h = 2e4f);
+int  inputTouchSlideList();
 void inputTouchSlideBy(float d);
 void inputTouchClip(float x, float y, float w, float h, float up);
 void inputTouchClipEnd();

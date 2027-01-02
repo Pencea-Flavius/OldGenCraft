@@ -1,4 +1,6 @@
 
+#include "net/net_game.h"
+#include "net/socket.h"
 #include "platform/audio/sound.h"
 #include "client/gui/screens/lce/lce_assets.h"
 #include "client/gui/screens/lce/lce_screen.h"
@@ -27,9 +29,91 @@ const char* startRow(int i) {
     return g_lce.menu->worlds.displayNames[i - kStartHeadCount];
 }
 
-const float FRAME_W = LCE_JOIN_W + 2.0f * LCE_JOIN_PAD;
-const float FRAME_X = (LCE_SCREEN_W - FRAME_W) * 0.5f;
-const float PANE_X  = FRAME_X + LCE_JOIN_PAD;
+const float FRAME_W = LCE_JOIN_FRAME_W;
+const float FRAME_X = LCE_JOIN_FRAME_X;
+const float PANE_X  = LCE_JOIN_L_X;
+
+#if defined(PLATFORM_PC)
+const bool LOOKS_ALWAYS = true;
+#else
+const bool LOOKS_ALWAYS = false;
+#endif
+
+const int WAYS = NET_LOCAL;
+#if defined(PLATFORM_PSP)
+
+bool s_wifi = false;
+bool offline() { return !g_netLocal && net::sockState() != 1; }
+bool looks(bool pane) {
+    if (g_netLocal || net::sockSwitchOff() || net::sockState() == -1) s_wifi = false;
+    return g_netLocal ? pane && !net::sockSwitchOff() : s_wifi;
+}
+#else
+bool offline() { return false; }
+bool looks(bool pane) { return (pane || LOOKS_ALWAYS) && !net::sockSwitchOff(); }
+#endif
+void looksNoMore() {
+#if defined(PLATFORM_PSP)
+    s_wifi = false;
+#endif
+    netFind(false);
+}
+int joinHeads() { return WAYS + offline(); }
+int joinCount() { return joinHeads() + netFound(); }
+const char* joinRow(int i) {
+    return i < WAYS ? g_netLocal ? "Network: " NET_LOCAL_NAME : "Network: Wi-Fi" : i < joinHeads() ? net::sockState() ? "Connect to Wi-Fi" : "Connecting..." : netFoundName(i - joinHeads());
+}
+void joinRender(LceState& s) {
+    const float x = LCE_JOIN_R_X, y = LCE_JOIN_LIST_Y;
+    lcePanelRecess(x, y, LCE_JOIN_W, LCE_JOIN_LIST_H, s.joinPane ? LCE_JOIN_WELL_FOCUS : LCE_JOIN_WELL_IDLE);
+    lceTextFlatCentered(x + LCE_JOIN_W * 0.5f, y + LCE_JOIN_HDR_TY, "Join Game", LCE_JOIN_HDR_COL, LCE_TEXT_1);
+    int rows = LCE_JOIN_ROWS;
+#if defined(MENU_SLIDE)
+    const bool slid = lceTouchList(x, y + LCE_JOIN_HDR_H, LCE_JOIN_W, LCE_ROW_STEP, LCE_JOIN_ROWS, joinCount(),
+                                   &s.joinScroll, &s.joinSel, !s.saveBox && !netJoinSays(), 240.0f, 1e4f);
+    if (slid) rows++;
+#endif
+    for (int i = 0; i < rows && s.joinScroll + i < joinCount(); i++) {
+        const int idx = s.joinScroll + i;
+        lceRow(x + LCE_JOIN_ROW_DX, y + LCE_JOIN_HDR_H + i * LCE_ROW_STEP, joinRow(idx),
+               s.joinPane && s.joinSel == idx, true, false);
+    }
+#if defined(MENU_SLIDE)
+    if (slid) inputTouchClipEnd();
+#endif
+    if ((s.joinPane || LOOKS_ALWAYS) && !netFound()) {
+        const char* off = net::sockOff();
+        if (off || !offline())
+            lceTextWrapped(x + 8.0f, y + LCE_JOIN_HDR_H + LCE_ROW_STEP * (off ? 0.4f + joinHeads() : 1 + joinHeads()), LCE_JOIN_W - 16.0f, LCE_LINE_H,
+                           off ? off : "Searching for games...", LCE_JOIN_HDR_COL, true, false);
+    }
+    lceScrollArrows(x + LCE_JOIN_W - LCE_JOIN_PAD, y + LCE_JOIN_LIST_H - LCE_JOIN_ARROW_H + LCE_JOIN_ARROW_TY,
+                    s.joinScroll > 0, s.joinScroll + LCE_JOIN_ROWS < joinCount(), &s.joinFlash, s.timeSec);
+}
+
+bool joinInput(LceState& s, unsigned int pressed) {
+    if (netJoinSays()) {
+        if (pressed & (BTN_CIRCLE | BTN_CROSS)) netJoinForget();
+        return true;
+    }
+    if (s.saveBox || s.renamePending) return false;
+#if defined(MENU_SLIDE)
+    if (inputTouchLast()) { pressed &= ~(BTN_LEFT | BTN_RIGHT); s.joinPane = inputTouchSlideList() == 1; }
+#endif
+    if (pressed & (BTN_LEFT | BTN_RIGHT)) { s.joinPane = !s.joinPane; s.joinSel = s.joinScroll = 0; }
+    netFind(looks(s.joinPane));
+    if (!s.joinPane) return (pressed & (BTN_LEFT | BTN_RIGHT)) != 0;
+    if (s.joinSel >= joinCount()) s.joinSel = joinCount() ? joinCount() - 1 : 0;
+    if (pressed & BTN_CIRCLE) { s.joinPane = false; looksNoMore(); lceGoBack(s); return true; }
+    lceListCursor(pressed, joinCount(), LCE_JOIN_ROWS, &s.joinSel, &s.joinScroll, &s.joinFlash, s.timeSec);
+    if (!(pressed & BTN_CROSS) || !joinCount()) return true;
+    if (s.joinSel < WAYS) { g_netLocal = !g_netLocal; optionsSaveLater(); }
+    else if (s.joinSel >= joinHeads()) netJoinFound(s.joinSel - joinHeads());
+#if defined(PLATFORM_PSP)
+    else s_wifi = true;
+#endif
+    return true;
+}
 
 class StartGameScreen : public LceScreen {
 public:
@@ -38,12 +122,13 @@ public:
 };
 
 void StartGameScreen::renderContent(LceState& s) {
+    const MenuBig small(false);
     lceLogo();
     lcePanel(FRAME_X, LCE_JOIN_FRAME_Y, FRAME_W, LCE_JOIN_FRAME_H);
 
     const float y = LCE_JOIN_LIST_Y;
     const float h = LCE_JOIN_LIST_H;
-    lcePanelRecess(PANE_X, y, LCE_JOIN_W, h, LCE_JOIN_WELL_FOCUS);
+    lcePanelRecess(PANE_X, y, LCE_JOIN_W, h, s.joinPane ? LCE_JOIN_WELL_IDLE : LCE_JOIN_WELL_FOCUS);
     lceTextFlatCentered(PANE_X + LCE_JOIN_W * 0.5f, y + LCE_JOIN_HDR_TY, "Start Game",
                         LCE_JOIN_HDR_COL, LCE_TEXT_1);
 
@@ -52,20 +137,20 @@ void StartGameScreen::renderContent(LceState& s) {
     int rows = LCE_JOIN_ROWS;
 #if defined(MENU_SLIDE)
     const bool slid = lceTouchList(PANE_X, y + LCE_JOIN_HDR_H, LCE_JOIN_W, LCE_ROW_STEP, LCE_JOIN_ROWS, count,
-                                   &s.startScroll, &s.startSel, !s.saveBox);
+                                   &s.startScroll, &s.startSel, !s.saveBox && !netJoinSays(), -1e4f, 1e4f + 240.0f);
     if (slid) rows++;
 #endif
     for (int i = 0; i < rows; i++) {
         const int idx = s.startScroll + i;
         if (idx >= count) break;
         const float ry = y + LCE_JOIN_HDR_H + i * LCE_ROW_STEP;
-        lceRow(rowX, ry, startRow(idx), s.startSel == idx, true, idx >= kStartHeadCount);
+        lceRow(rowX, ry, startRow(idx), !s.joinPane && s.startSel == idx, true, idx >= kStartHeadCount);
 
         if (idx >= kStartHeadCount)
             lceWorldIcon(rowX + LCE_ROW_ICON_X0, ry + (LCE_ROW_H - LCE_WORLD_ICON) * 0.5f,
                          (float)LCE_WORLD_ICON, idx - kStartHeadCount);
 #if defined(PLATFORM_ANDROID)
-        if (idx >= kStartHeadCount && !s.saveBox && inputTouchActive())
+        if (idx >= kStartHeadCount && !s.saveBox && !netJoinSays() && inputTouchActive())
             inputTouchRowIcon(5, i, rowX + LCE_ROW_W - 26.0f, ry + 1.0f, LCE_ROW_H - 2.0f);
 #endif
     }
@@ -76,6 +161,8 @@ void StartGameScreen::renderContent(LceState& s) {
                     y + h - LCE_JOIN_ARROW_H + LCE_JOIN_ARROW_TY,
                     s.startScroll > 0, s.startScroll + LCE_JOIN_ROWS < count,
                     &s.startFlash, s.timeSec);
+
+    joinRender(s);
 
     if (s.saveBox == 1) {
         static const char* const kOpts[3] = { "Cancel", "Rename Save", "Delete Save" };
@@ -89,7 +176,13 @@ void StartGameScreen::renderContent(LceState& s) {
 
     else if (s.saveBox == 3) lceRenameBox(s.menu->newWorldName, s.startSel - kStartHeadCount, s.saveBoxSel);
 
-    const bool onWorld = s.startSel >= kStartHeadCount;
+    const bool onWorld = !s.joinPane && s.startSel >= kStartHeadCount;
+    if (const char* says = netJoinSays()) {
+        const char* const k[1] = { netJoining() ? "Cancel" : "OK" };
+        lceMessageBox("Join Game", says, k, 1, 0);
+        lceTooltips("Select", 0, 0, 0, 0, 0, 0, 0, 0, s.padHeld);
+        return;
+    }
 #if defined(PLATFORM_ANDROID)
     if (onWorld && !s.saveBox) inputTouchHold(BTN_RTRIGGER);
 #endif
@@ -102,6 +195,7 @@ void StartGameScreen::handleInput(LceState& s, unsigned int pressed, unsigned in
     (void)held;
     WorldList& wl = s.menu->worlds;
     const int world = s.startSel - kStartHeadCount;
+    if (joinInput(s, pressed)) return;
 
     if (s.renamePending) {
         s.renamePending = false;
@@ -167,7 +261,7 @@ void StartGameScreen::handleInput(LceState& s, unsigned int pressed, unsigned in
         return;
     }
 
-    if (pressed & BTN_CIRCLE) { lceGoBack(s); return; }
+    if (pressed & BTN_CIRCLE) { looksNoMore(); lceGoBack(s); return; }
 #if defined(PLATFORM_ANDROID)
     const int row = inputTouchRowTaken();
     if (row >= 0 && s.startScroll + row >= kStartHeadCount && s.startScroll + row < startCount()) {
@@ -189,6 +283,7 @@ void StartGameScreen::handleInput(LceState& s, unsigned int pressed, unsigned in
                   &s.startFlash, s.timeSec);
 
     if (pressed & BTN_CROSS) {
+        looksNoMore();
         if (s.startSel == 0) lceGoTo(s, LCE_CREATE);
         else if (s.startSel == 1) lcePlayTutorial(s);
         else if (s.startSel >= kStartHeadCount) {

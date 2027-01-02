@@ -31,6 +31,7 @@ public:
     virtual const char* getHurtSound()    { return "mob.chickenhurt"; }
     virtual const char* getDeathSound()   { return "mob.chickenhurt"; }
 
+    void flapStep();
     float flap, oFlap;
     float flapSpeed, oFlapSpeed;
     float flapping;

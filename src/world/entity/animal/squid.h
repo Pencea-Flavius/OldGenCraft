@@ -19,6 +19,7 @@ public:
     virtual void dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel);
 
     virtual void aiStep();
+    void swimStep(bool shown);
     virtual void travel(float xa, float ya);
     virtual void updateAi();
     virtual bool canSpawn();

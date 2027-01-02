@@ -492,6 +492,14 @@ void worldScheduleChunkTicks(World* w, int cx, int cz) {
 
 static void tickPendingTicks(World* w);
 
+void worldTickShown(World* w) {
+    w->time++;
+    if (gameRule(RULE_DAYLIGHT_CYCLE)) w->dayTime++;
+    w->rainTime = w->thunderTime = 1 << 20;
+    weatherTick(w);
+    worldUpdateSkyDarken(w);
+}
+
 void worldTick(World* w) {
     DimScope dim;
     worldRunTileEvents(w);

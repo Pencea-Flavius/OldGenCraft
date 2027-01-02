@@ -102,5 +102,5 @@ bool Pig::canBeControlledByRider() const {
 
 void Pig::causeFallDamage(float distance) {
     Animal::causeFallDamage(distance);
-    if (distance > 5 && rider && rider->isPlayer()) achievementAward(ACH_FLY_PIG);
+    if (distance > 5 && rider && rider->isPlayer()) achievementAwardTo(rider, ACH_FLY_PIG);
 }

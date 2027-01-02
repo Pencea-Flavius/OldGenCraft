@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
@@ -67,6 +68,7 @@ void guestNameSet(const char* name) {
 }
 #endif
 const char* playerShownName(int slot) {
+    if (slot && g_netHost) return netNameOf(g_level.players[slot]);
 #if MAX_LOCAL_PLAYERS > 1
     if (slot) return g_guestName;
 #else
@@ -170,6 +172,7 @@ void PauseScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int )
 }
 
 void PauseScreen::renderContent(MenuState& s) {
+    const MenuBig big;
     g_renderer.StateSetDepthTestEnable(false);
 
     lceFill(0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, LCE_SHADE);

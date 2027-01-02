@@ -10,8 +10,8 @@ CXXFLAGS = $(CFLAGS) -fno-exceptions -fno-rtti
 ASFLAGS = $(CFLAGS)
 
 LIBDIR =
-LDFLAGS =
-LIBS = -lpspgum -lpspgu -lpspge -lpspfpu -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpspmp3 -lpsputility -lpng -lz -lm -lstdc++
+LDFLAGS = -Wl,--wrap=_sbrk   # main_psp.cpp: how much the heap leaves
+LIBS = -lpspgum -lpspgu -lpspge -lpspfpu -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpspmp3 -lpsputility -lpspnet_apctl -lpspnet_adhoc -lpspnet_adhocctl -lpspnet_inet -lpspnet -lpspwlan -lpng -lz -lm -lstdc++
 
 EXTRA_TARGETS = EBOOT.PBP
 

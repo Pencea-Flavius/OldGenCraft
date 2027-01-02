@@ -16,9 +16,9 @@ XB_SRCS  = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
 CXX      = $(N)/bin/nxdk-cxx
 CXXFLAGS = -std=gnu++17 -O2 -fno-exceptions -fbuiltin -fno-math-errno -ffunction-sections -fdata-sections -Wall -Wno-mismatched-tags -Wno-c++11-narrowing -MMD -MP -DPLATFORM_XBOX -DXBOX -DNXDK \
            -Isrc/platform/xbox/include -Isrc -include posix_xbox.h -I$(OUT)/shaders -I$(N)/lib/libpng/libpng -I$(N)/lib/libpng -I$(N)/lib/zlib/zlib \
-           -I$(N)/lib/sdl/SDL2/include $(EXTRA_CFLAGS)
+           -I$(N)/lib/sdl/SDL2/include -I$(N)/lib/net/lwip/src/include -I$(N)/lib/net/nforceif/include -I$(N)/lib/net/nvnetdrv $(EXTRA_CFLAGS)
 LDFLAGS  = -include:_automount_d_drive -stack:524288 -opt:ref -map:$(OUT)/mcxbox.map
-LIBS     = $(addprefix $(N)/lib/,libc++.lib SDL2.lib png.lib zlib.lib pbkit.lib nxdk_hal.lib nxdk_usb.lib nxdk.lib \
+LIBS     = $(addprefix $(N)/lib/,libc++.lib SDL2.lib png.lib zlib.lib pbkit.lib nxdk_hal.lib nxdk_usb.lib nxdk_net.lib nxdk.lib \
            nxdk_automount_d.lib winapi.lib winmm.lib xboxrt.lib pdclib.lib xboxkrnl.lib)
 OBJS     = $(XB_SRCS:%.cpp=$(OUT)/%.obj)
 VSH      = $(patsubst src/render/nv2a/%,$(OUT)/shaders/%.inl,$(wildcard src/render/nv2a/*.vsh))

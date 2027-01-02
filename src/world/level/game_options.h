@@ -9,6 +9,9 @@ enum HostOption {
     HOST_DISABLE_SAVING  = 1 << 3,
 
     HOST_BEEN_IN_CREATIVE = 1 << 4,
+
+    HOST_NO_PVP          = 1 << 5,
+    HOST_NO_TRUST        = 1 << 6,
 };
 
 static const int HOST_OPTIONS_DEFAULT = HOST_FIRE_SPREADS | HOST_TNT;
@@ -35,6 +38,7 @@ void gameOptionSet(int hostOption, bool on);
 void gameRuleSet(int rule, bool on);
 
 typedef void (*GameOptionsPersist)(int hostOptions, int gameRules);
+int gameOptionsBits(); int gameRulesBits();
 void gameOptionsActivate(int hostOptions, int gameRules, GameOptionsPersist persist);
 
 #endif

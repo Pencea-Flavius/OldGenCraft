@@ -80,7 +80,7 @@ void inputPcWidget(float x, float y, float w, float h, bool focused, int kind, f
 #endif
 #endif
 #if defined(PLATFORM_TV)
-    if (g_uiBigNow) { const float k = guiLargeScale(); x = 240 + (x - 240) * k; y = 136 + (y - 136) * k; w *= k; h *= k; }
+    { const float k = guiScaleNow(); x = 240 + (x - 240) * k; y = 136 + (y - 136) * k; w *= k; h *= k; }
 #endif
     int& n = s_drawnN[s_cur];
     if (n < 128) s_drawn[s_cur][n++] = { x, y - s_cutUp, w, h, focused, kind, value, s_cutT, s_cutB };

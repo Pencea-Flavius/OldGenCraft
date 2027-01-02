@@ -5,6 +5,7 @@
 #include "world/entity/animal/animal.h"
 #include "world/entity/mob_category.h"
 #include "world/level/level.h"
+#include "world/entity/local_player.h"
 #include "world/level/pathfinder/path_navigation.h"
 #include "client/renderer/particle.h"
 #include "client/gui/hud.h"
@@ -96,7 +97,10 @@ void BreedGoal::breed() {
     baby->setDespawnProtected();
     animal->level->addEntity(baby);
     const int kind = animal->getEntityTypeId();
-    if (kind == EntityTypes::IdCow || kind == EntityTypes::IdMushroomCow) achievementAward(ACH_REPOPULATION);
+    if (kind == EntityTypes::IdCow || kind == EntityTypes::IdMushroomCow) {
+        const int by = animal->loveCause ? animal->loveCause : p->loveCause;
+        for (int i = 0; i < g_level.playerCount; i++) if (g_level.players[i]->entityId == by) achievementAwardTo(g_level.players[i], ACH_REPOPULATION);
+    }
 
     ExperienceOrb::spawnOne(animal->level, animal->x, animal->y, animal->z,
                             Entity::sharedRandom.nextInt(7) + 1);

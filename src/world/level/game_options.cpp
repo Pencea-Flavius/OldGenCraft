@@ -11,6 +11,8 @@ void gameOptionsActivate(int hostOptions, int gameRules, GameOptionsPersist pers
     s_persist = persist;
 }
 
+int gameOptionsBits() { return s_host; }
+int gameRulesBits() { return s_rules; }
 bool gameOption(int hostOption) { return (s_host & hostOption) != 0; }
 bool gameRule(int rule) { return (s_rules & rule) != 0; }
 

@@ -2,6 +2,7 @@
 #ifndef LCE_SCREEN_BASE_H
 #define LCE_SCREEN_BASE_H
 
+#include "world/level/local_players.h"
 #include "client/gui/screens/lce/lce_widgets.h"
 
 struct MenuState;
@@ -49,6 +50,9 @@ struct LceState {
     int saveBoxSel;
     bool renamePending;
     int startScroll;
+    bool joinPane;
+    int joinSel, joinScroll;
+    LceScrollFlash joinFlash;
 
     int loadSel;
     int loadFocus;
@@ -156,8 +160,10 @@ void lceOpen(MenuState& m, LceScreenId to, bool inGame);
 extern LceState g_lce;
 void lceCreateWorld(LceState& s);
 
+#define LCE_CAN_HOST (netGuestsHere() > 0)
+
 enum LceStartBox { LCE_START_NONE = 0, LCE_START_CREATIVE, LCE_START_SAVEDINCREATIVE,
-                   LCE_START_HOST_PRIVILEGES };
+                   LCE_START_HOST_PRIVILEGES, LCE_START_WAY };
 int  lceStartBoxFor(const LceState& s, bool loading);
 
 bool lceWorldBeenCreative(const LceState& s, int index);

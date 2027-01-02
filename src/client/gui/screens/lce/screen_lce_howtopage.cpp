@@ -45,6 +45,7 @@ void rewrap(const LceState& s) {
 #if defined(PLATFORM_ANDROID)
     if (inputTouchActive()) key++;
 #endif
+    if (MENU_BIG) key |= 1 << 20;
     if (s_lineTopic == key) return;
     static char measure[sizeof s_text];
     s_iconCount = hintsButtons(topic(s).text, s_text, measure, sizeof s_text, s_icons, 32);
@@ -145,16 +146,17 @@ void HowToPageScreen::renderContent(LceState& s) {
 
     const Texture* img = lceHowtoImage();
     if (img) {
+        const float k = MENU_BIG ? 0.5f : 1.0f;
 #if defined(PLATFORM_3DS)
         const CtrTop top;
         const float ix = (LCE_SCREEN_W - img->realW) * 0.5f;
         const float iy = 16.0f + (img->realH < 220 ? (220 - img->realH) * 0.5f : 0.0f);
 #else
-        const float ix = LCE_HTP_IMG_X + (LCE_HTP_IMG_W - img->realW) * 0.5f;
-        const float iy = LCE_HTP_IMG_Y + (LCE_HTP_IMG_H - img->realH) * 0.5f;
+        const float ix = LCE_HTP_IMG_X + (LCE_HTP_IMG_W - img->realW * k) * 0.5f;
+        const float iy = LCE_HTP_IMG_Y + (LCE_HTP_IMG_H - img->realH * k) * 0.5f;
 #endif
         textureBind(img);
-        spriteDraw(img, lceSnap(ix), lceSnap(iy), (float)img->realW, (float)img->realH,
+        spriteDraw(img, lceSnap(ix), lceSnap(iy), img->realW * k, img->realH * k,
                    0.0f, 0.0f, (float)img->realW, (float)img->realH, LCE_WHITE);
     }
 

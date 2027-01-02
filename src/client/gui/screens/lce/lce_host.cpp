@@ -1,4 +1,6 @@
 
+#include "net/net_game.h"
+#include "net/socket.h"
 #include "render/render_manager.h"
 #include "platform/sys.h"
 #include "client/gui/screens/lce/lce_screen.h"
@@ -43,6 +45,7 @@ public:
     }
     void renderContent(MenuState& s) {
         if (controlsPageIsOpen()) { controlsPageRender(s); return; }
+        const MenuBig big;
         if (skinPageIsOpen())     { skinPageRender(s); return; }
         g_lce.menu = &s;
         g_lce.timeSec = nowSec();
@@ -100,9 +103,10 @@ bool lceWorldBeenCreative(const LceState& s, int index) {
 int lceStartBoxFor(const LceState& s, bool loading) {
     const bool creative = s.gameMode == 1;
     const bool beenCreative = loading && lceWorldBeenCreative(s, s.loadSel);
+    const int next = s.onlineGame && NET_LOCAL ? LCE_START_WAY : LCE_START_NONE;
     if (!creative && beenCreative) return LCE_START_SAVEDINCREATIVE;
-    if (creative) return beenCreative ? LCE_START_NONE : LCE_START_CREATIVE;
-    return s.moreHostPriv ? LCE_START_HOST_PRIVILEGES : LCE_START_NONE;
+    if (creative) return beenCreative ? next : LCE_START_CREATIVE;
+    return s.moreHostPriv ? LCE_START_HOST_PRIVILEGES : next;
 }
 
 void lceStartBoxRender(const LceState& s) {
@@ -118,25 +122,46 @@ void lceStartBoxRender(const LceState& s) {
         "achievements and leaderboard updates disabled, even if it is then loaded with those options "
         "off. Are you sure you want to continue?",
     };
+    if (s.startBox == LCE_START_WAY) {
+        static const char* const kWays[3] = { NET_LOCAL_NAME, "Wi-Fi", "Cancel" };
+        lceMessageBox("Online Game", net::sockSwitchOff() ? net::sockOff() : "How will others join? " NET_LOCAL_NAME " is for a system near this one and needs no router.", kWays, 3, s.startBoxSel);
+        lceTooltips("Select", "Back", 0, 0, 0, 0, 0, 0, 0, s.padHeld);
+        return;
+    }
     static const char* const kButtons[2] = { "OK", "Cancel" };
     lceMessageBox("Start Game", kText[s.startBox], kButtons, 2, s.startBoxSel);
     lceTooltips("Select", "Back", 0, 0, 0, 0, 0, 0, 0, s.padHeld);
 }
 
 int lceStartBoxInput(LceState& s, unsigned int pressed) {
+    if (s.startBox == LCE_START_WAY) {
+        if (pressed & BTN_UP)   s.startBoxSel = (s.startBoxSel + 2) % 3;
+        if (pressed & BTN_DOWN) s.startBoxSel = (s.startBoxSel + 1) % 3;
+        if (!(pressed & (BTN_CIRCLE | BTN_CROSS))) return -1;
+        s.startBox = LCE_START_NONE;
+        if ((pressed & BTN_CIRCLE) || s.startBoxSel == 2) return 0;
+        g_netLocal = s.startBoxSel == 0;
+        optionsSaveLater();
+        return 1;
+    }
     if (pressed & BTN_UP)   s.startBoxSel = 0;
     if (pressed & BTN_DOWN) s.startBoxSel = 1;
     if ((pressed & BTN_CIRCLE) || ((pressed & BTN_CROSS) && s.startBoxSel == 1)) {
         s.startBox = LCE_START_NONE;
         return 0;
     }
-    if (pressed & BTN_CROSS) { s.startBox = LCE_START_NONE; return 1; }
+    if (pressed & BTN_CROSS) {
+        s.startBox = s.onlineGame && NET_LOCAL ? LCE_START_WAY : LCE_START_NONE;
+        s.startBoxSel = !g_netLocal;
+        return s.startBox ? -1 : 1;
+    }
     return -1;
 }
 
 int lceHostOptionsOf(const LceState& s) {
     return (s.moreFireSpreads ? HOST_FIRE_SPREADS : 0) | (s.moreTnt ? HOST_TNT : 0) |
-           (s.moreHostPriv ? HOST_PRIVILEGES : 0) | (s.moreDisableSave ? HOST_DISABLE_SAVING : 0);
+           (s.moreHostPriv ? HOST_PRIVILEGES : 0) | (s.moreDisableSave ? HOST_DISABLE_SAVING : 0) |
+           (s.morePvp ? 0 : HOST_NO_PVP) | (s.moreTrust ? 0 : HOST_NO_TRUST);
 }
 int lceGameRulesOf(const LceState& s) {
     return (s.moreDaylight ? RULE_DAYLIGHT_CYCLE : 0) | (s.moreKeepInv ? RULE_KEEP_INVENTORY : 0) |
@@ -148,6 +173,8 @@ void lceOptionsIntoState(LceState& s, int host, int rules) {
     s.moreFireSpreads  = (host & HOST_FIRE_SPREADS) != 0;
     s.moreTnt          = (host & HOST_TNT) != 0;
     s.moreHostPriv     = (host & HOST_PRIVILEGES) != 0;
+    s.morePvp          = !(host & HOST_NO_PVP);
+    s.moreTrust        = !(host & HOST_NO_TRUST);
     s.moreDisableSave  = (host & HOST_DISABLE_SAVING) != 0;
     s.moreDaylight     = (rules & RULE_DAYLIGHT_CYCLE) != 0;
     s.moreKeepInv      = (rules & RULE_KEEP_INVENTORY) != 0;
@@ -181,6 +208,7 @@ void lceCreateWorld(LceState& s) {
     texturePackSetForWorld(m.worlds.names[m.worldSelected], texturePackAt(s.packSel)->folder);
     m.findSeedPending = m.newWorldSeed[0] == '\0';
     tutorial::setTutorialMode(false);
+    netHostOpen(s.onlineGame ? NET_PORT : 0);
     m.screen = SCREEN_GAME;
     lcePackArtFree();
 }
@@ -264,6 +292,7 @@ void lceLoadWorld(LceState& s, int index) {
     m.worldSelected = index;
     texturePackSetForWorld(m.worlds.names[index], texturePackAt(s.packSel)->folder);
     tutorial::setTutorialMode(false);
+    netHostOpen(s.onlineGame ? NET_PORT : 0);
     m.screen = SCREEN_GAME;
     lcePackArtFree();
 }
@@ -271,7 +300,7 @@ void lceLoadWorld(LceState& s, int index) {
 unsigned int lceSelectionSig() {
     const LceState& s = g_lce;
     const int fields[] = {
-        (int)s.screen, s.depth, s.mainSel, s.helpSel, s.startSel, s.startScroll, s.saveBox, s.saveBoxSel,
+        (int)s.screen, s.depth, s.mainSel, s.helpSel, (int)s.joinPane, s.joinSel, s.startSel, s.startScroll, s.saveBox, s.saveBoxSel,
         s.loadFocus, s.createField, s.moreSel, (int)s.moreFlatWorld, s.gameMode,
         s.settingsSel, s.settingsPage, s.settingsPageSel, (int)s.confirmReset, (int)s.confirmResetNether, (int)s.worldsFull,
         s.confirmSel, s.howtoSel, s.howtoLine,

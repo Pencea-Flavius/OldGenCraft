@@ -10,6 +10,8 @@ extern float g_camX, g_camY, g_camZ;
 #include "gpu/texture.h"
 #include "world/level/level.h"
 #include "world/entity/entity.h"
+#include "world/entity/local_player.h"
+#include "net/net_game.h"
 #include "world/item/item_instance.h"
 
 #include "world/entity/tripod_camera.h"
@@ -340,6 +342,44 @@ void tickOne(World* w, P* p) {
 struct CritEmitter { int entityId; int life; bool magic; };
 static CritEmitter g_critEmitters[8];
 
+namespace { struct TellFx {
+    TellFx(int kind, float x, float y, float z, float a = 0, float b = 0, float c = 0, int d = 0) { if (!g_fxQuiet++ && g_netHost) netFx(kind, x, y, z, a, b, c, d); }
+    ~TellFx() { g_fxQuiet--; }
+}; }
+void particlesReplay(World* w, int kind, float x, float y, float z, float a, float b, float c, int d) {
+    const int X = (int)floorf(x + .5f), Y = (int)floorf(y + .5f), Z = (int)floorf(z + .5f);
+    switch (kind) {
+        case FX_THROW_POOF: particlesThrowPoof(x, y, z, d); break;
+        case FX_BREAKING_ITEM: particlesBreakingItem(x, y, z, d, a, b, c); break;
+        case FX_EXPLOSION: particlesExplosion(w, x, y, z); break;
+        case FX_LARGE_EXPLODE: particlesLargeExplode(x, y, z); break;
+        case FX_EXPLODE_BLAST: particlesExplodeBlast(x, y, z, a, b, c); break;
+        case FX_MOB_DEATH: particlesMobDeath(x, y, z, a, b); break;
+        case FX_REDSTONE_POOF: particlesRedstonePoof(w, X, Y, Z); break;
+        case FX_FLAME: particlesFlame(x, y, z, a, b, c); break;
+        case FX_FLAME_SMOKE: particlesFlameSmoke(x, y, z); break;
+        case FX_MOB_TILE_SPAWN: particlesMobTileSpawn(X, Y, Z); break;
+        case FX_ENDER: particlesEnder(x, y, z, a, b, c); break;
+        case FX_HAPPY_VILLAGER: particlesHappyVillager(x, y, z, a, b, c); break;
+        case FX_BUBBLE: particlesBubble(x, y, z, a, b, c); break;
+        case FX_HEART: particlesHeart(x, y, z, a, b, c); break;
+        case FX_ANGRY_VILLAGER: particlesAngryVillager(x, y, z, a, b, c); break;
+        case FX_NOTE: particlesNote(x, y, z, a); break;
+        case FX_HEART_BURST: particlesHeartBurst(x, y, z, a, b); break;
+        case FX_SPLASH: particlesSplash(x, y, z, a, b, c); break;
+        case FX_CRIT: particlesCrit(x, y, z, a, b, c); break;
+        case FX_MAGIC_CRIT: particlesMagicCrit(x, y, z, a, b, c); break;
+        case FX_SMOKE: particlesSmoke(x, y, z, a, b, c); break;
+        case FX_DRAGON_BREATH: particlesDragonBreath(x, y, z, a, b, c, d / 64.0f); break;
+        case FX_SNOW_SHOVEL: particlesSnowShovel(x, y, z, a, b, c); break;
+        case FX_LARGE_SMOKE: particlesLargeSmoke(x, y, z); break;
+        case FX_FIREWORK_TRAIL: particlesFireworkTrail(x, y, z, a, b, c); break;
+        case FX_MOB_SPELL: particlesMobSpell(x, y, z, a, b, c); break;
+        case FX_POTION_SPLASH: particlesPotionSplash(x, y, z, d, (unsigned)(a * 64 + .5f) << 16 | (unsigned)(b * 64 + .5f) << 8 | (unsigned)(c * 64 + .5f)); break;
+        case FX_TILE_CRACK: particlesTileCrack(x, y, z, (unsigned char)d, (unsigned char)(d >> 8), a, b, c); break;
+    }
+}
+
 void particlesReset() {
     for (int i = 0; i < MAX_PARTICLES; i++) g_pool[i].active = false;
     s_firstFree = 0;
@@ -355,6 +395,7 @@ inline void rotY(float& x, float& y, float& z, float a) {
 }
 
 void particlesDestroyBlock(World* w, int x, int y, int z, unsigned char id, unsigned char data) {
+    if (g_netHost || g_netClient) netBroke(x, y, z, id, data);
     if (tooFar((float)x + 0.5f, (float)y + 0.5f, (float)z + 0.5f)) return;
     if (id == BLOCK_AIR) return;
     int col = 1, row = 0; unsigned int tint = 0xFFFFFFFFu;
@@ -404,6 +445,7 @@ void particlesCrackHit(World* w, int x, int y, int z, unsigned char id, unsigned
 
 void particlesTileCrack(float x, float y, float z, unsigned char id, unsigned char data,
                         float xa, float ya, float za) {
+    TellFx fx(FX_TILE_CRACK, x, y, z, xa, ya, za, id | data << 8);
     if (id == BLOCK_AIR || tooFar(x, y, z)) return;
     int col = 1, row = 0; unsigned int tint = 0xFFFFFFFFu;
     particleTile(id, data, F_DOWN, &col, &row, &tint);
@@ -442,6 +484,7 @@ void particlesEat(float px, float py, float pz, float yawDeg, float pitchDeg,
 }
 
 void particlesThrowPoof(float x, float y, float z, int iconCell) {
+    TellFx fx(FX_THROW_POOF, x, y, z, 0, 0, 0, iconCell);
     if (tooFar(x, y, z)) return;
     if (iconCell < 0) return;
     for (int i = 0; i < 8; i++) {
@@ -456,6 +499,7 @@ void particlesThrowPoof(float x, float y, float z, int iconCell) {
 }
 
 void particlesBreakingItem(float x, float y, float z, int iconCell, float xa, float ya, float za) {
+    TellFx fx(FX_BREAKING_ITEM, x, y, z, xa, ya, za, iconCell);
     if (tooFar(x, y, z)) return;
     if (iconCell < 0) return;
     P* p = alloc(); if (!p) return;
@@ -468,6 +512,7 @@ void particlesBreakingItem(float x, float y, float z, int iconCell, float xa, fl
 }
 
 void particlesExplosion(World* w, float x, float y, float z) {
+    TellFx fx(FX_EXPLOSION, x, y, z);
     (void)w;
     P* p = alloc(); if (!p) return;
     p->x = p->xo = x; p->y = p->yo = y; p->z = p->zo = z;
@@ -492,11 +537,13 @@ void spawnLargeExplode(float x, float y, float z, float xa) {
 }
 
 void particlesLargeExplode(float x, float y, float z) {
+    TellFx fx(FX_LARGE_EXPLODE, x, y, z);
     if (tooFar(x, y, z)) return;
     spawnLargeExplode(x, y, z, 0.0f);
 }
 
 void particlesExplodeBlast(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_EXPLODE_BLAST, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     baseInit(p, x, y, z, xa, ya, za);
@@ -511,6 +558,7 @@ void particlesExplodeBlast(float x, float y, float z, float xa, float ya, float 
 }
 
 void particlesMobDeath(float x, float y, float z, float w, float h) {
+    TellFx fx(FX_MOB_DEATH, x, y, z, w, h);
     if (tooFar(x, y, z)) return;
     for (int i = 0; i < 20; i++) {
         P* p = alloc(); if (!p) return;
@@ -525,6 +573,7 @@ void particlesMobDeath(float x, float y, float z, float w, float h) {
 }
 
 void particlesRedstonePoof(World* w, int x, int y, int z) {
+    TellFx fx(FX_REDSTONE_POOF, (float)x, (float)y, (float)z);
     if (tooFar((float)x + 0.5f, (float)y + 0.5f, (float)z + 0.5f)) return;
     const float r = 1 / 16.0f;
     for (int i = 0; i < 6; i++) {
@@ -560,6 +609,7 @@ static void flameAt(float fx, float fy, float fz, float xa, float ya, float za) 
 }
 
 void particlesFlame(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_FLAME, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     flameAt(x, y, z, xa, ya, za);
 }
@@ -574,9 +624,11 @@ static void flameSmokeAt(float fx, float fy, float fz) {
     flameAt(fx, fy, fz, 0, 0, 0);
 }
 
-void particlesFlameSmoke(float x, float y, float z) { flameSmokeAt(x, y, z); }
+void particlesFlameSmoke(float x, float y, float z) {
+    TellFx fx(FX_FLAME_SMOKE, x, y, z); flameSmokeAt(x, y, z); }
 
 void particlesMobTileSpawn(int x, int y, int z) {
+    TellFx fx(FX_MOB_TILE_SPAWN, (float)x, (float)y, (float)z);
     for (int i = 0; i < 20; i++) {
         float xP = x + 0.5f + (frand() - 0.5f) * 2;
         float yP = y + 0.5f + (frand() - 0.5f) * 2;
@@ -611,6 +663,7 @@ void particlesPortalAnimate(World* w, int xt, int yt, int zt) {
 }
 
 void particlesEnder(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_ENDER, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     p->x = p->xo = p->xs = x; p->y = p->yo = p->ys = y; p->z = p->zo = p->zs = z;
@@ -708,6 +761,7 @@ static P* suspendedTown(float x, float y, float z, float xa, float ya, float za)
 void particlesSuspended(float x, float y, float z) { suspendedTown(x, y, z, 0, 0, 0); }
 
 void particlesHappyVillager(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_HAPPY_VILLAGER, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     P* p = suspendedTown(x, y, z, xa, ya, za);
     if (!p) return;
@@ -716,6 +770,7 @@ void particlesHappyVillager(float x, float y, float z, float xa, float ya, float
 }
 
 void particlesBubble(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_BUBBLE, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     baseInit(p, x, y, z, 0, 0, 0);
@@ -745,15 +800,18 @@ static P* heartParticle(float x, float y, float z, float xa, float ya, float za)
 }
 
 void particlesHeart(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_HEART, x, y, z, xa, ya, za);
     heartParticle(x, y, z, xa, ya, za);
 }
 
 void particlesAngryVillager(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_ANGRY_VILLAGER, x, y, z, xa, ya, za);
     P* p = heartParticle(x, y + 0.5f, z, xa, ya, za);
     if (p) p->tex = 1 + 16 * 5;
 }
 
 void particlesNote(float x, float y, float z, float noteFrac) {
+    TellFx fx(FX_NOTE, x, y, z, noteFrac);
     if (tooFar(x, y, z)) return;
     static const unsigned int COL[25] = {
         0x59E800, 0x84CE00, 0xACAC00, 0xCE8400, 0xE85900, 0xF92E00, 0xFF0606, 0xF9002E,
@@ -775,6 +833,7 @@ void particlesNote(float x, float y, float z, float noteFrac) {
 }
 
 void particlesHeartBurst(float x, float feetY, float z, float w, float h) {
+    TellFx fx(FX_HEART_BURST, x, feetY, z, w, h);
     if (tooFar(x, feetY, z)) return;
     for (int i = 0; i < 7; i++) {
 
@@ -788,6 +847,7 @@ void particlesHeartBurst(float x, float feetY, float z, float w, float h) {
 }
 
 void particlesSplash(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_SPLASH, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     baseInit(p, x, y, z, 0, 0, 0);
@@ -834,10 +894,12 @@ static P* critParticle(float x, float y, float z, float xa, float ya, float za) 
 }
 
 void particlesCrit(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_CRIT, x, y, z, xa, ya, za);
     critParticle(x, y, z, xa, ya, za);
 }
 
 void particlesMagicCrit(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_MAGIC_CRIT, x, y, z, xa, ya, za);
     P* p = critParticle(x, y, z, xa, ya, za);
     if (!p) return;
     p->r *= 0.3f; p->g *= 0.8f;
@@ -884,6 +946,7 @@ static void tickCritEmitters() {
         if (c.life <= 0) continue;
         c.life--;
         Entity* e = g_level.getEntity(c.entityId);
+        for (int i = 0; i < NET_BODIES && !e && g_netClient; i++) if (LocalPlayer* o = netBody(i)) if (o->entityId == c.entityId) e = o;
         if (!e) { c.life = 0; continue; }
         for (int i = 0; i < 16; i++) {
             float xa = frand() * 2 - 1, ya = frand() * 2 - 1, za = frand() * 2 - 1;
@@ -932,9 +995,11 @@ static P* smokeParticle(float x, float y, float z, float xa, float ya, float za)
     p->lifetime = (int)(8.0f / (frand() * 0.8f + 0.2f));
     return p;
 }
-void particlesSmoke(float x, float y, float z, float xa, float ya, float za) { smokeParticle(x, y, z, xa, ya, za); }
+void particlesSmoke(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_SMOKE, x, y, z, xa, ya, za); smokeParticle(x, y, z, xa, ya, za); }
 
 void particlesDragonBreath(float x, float y, float z, float xa, float ya, float za, float power) {
+    TellFx fx(FX_DRAGON_BREATH, x, y, z, xa, ya, za, (int)(power * 64));
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     baseInit(p, x, y, z, 0, 0, 0);
@@ -962,6 +1027,7 @@ void particlesEndPortal(float x, float y, float z) {
 }
 
 void particlesSnowShovel(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_SNOW_SHOVEL, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     baseInit(p, x, y, z, xa, ya, za);
@@ -973,6 +1039,7 @@ void particlesSnowShovel(float x, float y, float z, float xa, float ya, float za
 }
 
 void particlesLargeSmoke(float x, float y, float z) {
+    TellFx fx(FX_LARGE_SMOKE, x, y, z);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     const float scale = 2.5f;
@@ -1098,6 +1165,7 @@ static void tickRain(World* w, float px, float py, float pz) {
 }
 
 void particlesTick(World* w, float px, float py, float pz) {
+    FxQuiet own;
     s_dripsThisTick = 0;
     for (int i = 0; i < MAX_PARTICLES; i++)
         if (g_pool[i].active) tickOne(w, &g_pool[i]);
@@ -1319,6 +1387,7 @@ void tickFireworks(World* w) {
 int particlesSparkCount() { return g_sparkCount; }
 
 void particlesFireworkTrail(float x, float y, float z, float xa, float ya, float za) {
+    TellFx fx(FX_FIREWORK_TRAIL, x, y, z, xa, ya, za);
     if (tooFar(x, y, z)) return;
 #if !defined(PLATFORM_PC)
     static unsigned char skip;
@@ -1328,6 +1397,7 @@ void particlesFireworkTrail(float x, float y, float z, float xa, float ya, float
 }
 
 void particlesFirework(float x, float y, float z, float xd, float yd, float zd, const ItemExtra& firework) {
+    TellFx fx(FX_FIREWORK, x, y, z, xd, yd, zd);
     Firework fw;
     if (!fireworkGet(firework, &fw) || !fw.n) return;
     for (int i = 0; i < MAX_BURSTS; i++) {
@@ -1527,6 +1597,7 @@ void particlesRender(World* w, float yawDeg, float pitchDeg, float alpha,
 }
 
 void particlesMobSpell(float x, float y, float z, float r, float g, float b) {
+    TellFx fx(FX_MOB_SPELL, x, y, z, r, g, b);
     if (tooFar(x, y, z)) return;
     P* p = alloc(); if (!p) return;
     baseInit(p, x, y, z, 0, 0, 0);
@@ -1539,6 +1610,7 @@ void particlesMobSpell(float x, float y, float z, float r, float g, float b) {
 }
 
 void particlesPotionSplash(float x, float y, float z, int bottleIcon, unsigned int rgb) {
+    TellFx fx(FX_POTION_SPLASH, x, y, z, (float)(rgb >> 16 & 255) / 64, (float)(rgb >> 8 & 255) / 64, (float)(rgb & 255) / 64, bottleIcon);
     if (tooFar(x, y, z)) return;
     for (int i = 0; i < 8; i++)
         particlesBreakingItem(x, y, z, bottleIcon, frandGauss() * 0.15f, frand() * 0.2f, frandGauss() * 0.15f);

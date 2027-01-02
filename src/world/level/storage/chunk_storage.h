@@ -14,6 +14,8 @@ struct ChunkEntityHooks {
     void (*spawn)(World* w, int cx, int cz, const unsigned char* tail, int len);
 
     void (*leaving)(World* w, int cx, int cz);
+
+    int  (*tiles)(World* w, int cx, int cz, unsigned char* out, int cap);
 };
 extern ChunkEntityHooks g_chunkEntityHooks;
 
@@ -35,6 +37,8 @@ void chunkStorageScheduleLitOre(World* w, int cx, int cz);
 extern unsigned int g_chunkCrcFails;
 
 bool chunkStorageSave(World* w, int cx, int cz);
+
+int chunkStorageRecord(World* w, int cx, int cz, unsigned char* out, int cap);
 
 void chunkStorageSaveAsync(World* w, int cx, int cz);
 

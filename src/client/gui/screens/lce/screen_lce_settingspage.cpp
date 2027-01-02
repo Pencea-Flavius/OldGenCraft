@@ -97,13 +97,16 @@ const Row kRows[] = {
     { LCE_SET_UI,       "Show Coordinates",      "Show Coordinates" },
 #endif
     { LCE_SET_UI,       "Block Outline",         "Block Outline" },
+#if defined(PLATFORM_3DS)
+    { LCE_SET_UI,       "Mirror Touch Screen",   "Mirror Touch Screen" },
+#endif
 #if defined(PLATFORM_ANDROID)
     { LCE_SET_UI,       "Pocket HUD",            "Pocket HUD" },
 #endif
 #if defined(PLATFORM_ANDROID) || defined(PLATFORM_TV)
     { LCE_SET_UI,       "GUI Size",              "GUI Size" },
 #endif
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN
     { LCE_SET_UI,       "Large Crosshair",       "Large Crosshair" },
     { LCE_SET_UI,       "Large Split Screen Crosshair", "Large Split Crosshair" },
     { LCE_SET_UI,       "Vertical Split Screen", "Vertical Split Screen" },
@@ -114,8 +117,8 @@ const Row kRows[] = {
 };
 const int kRowCount = (int)(sizeof(kRows) / sizeof(kRows[0]));
 
-const float BAND_TOP = 58.0f;
-const float BAND_BOT = 248.0f;
+UI_DIM(BAND_TOP, MENU_BIG ? 74.0f : 58.0f);
+UI_DIM(BAND_BOT, MENU_BIG ? 230.0f : 248.0f);
 
 struct Opt { int cat, row; };
 
@@ -203,7 +206,7 @@ public:
 };
 
 void SettingsPageScreen::renderContent(LceState& s) {
-    lceLogo();
+    if (!MENU_BIG || s.settingsPage != LCE_SET_OPTIONS) lceLogo();
 
     const int first = pageFirst(s.settingsPage);
     const int n = pageCount(s.settingsPage);

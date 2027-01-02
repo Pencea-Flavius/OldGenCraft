@@ -27,6 +27,7 @@
 #include "world/level/chunk/chunk.h"
 #include "world/level/game_options.h"
 #include "world/level/level.h"
+#include "net/net_game.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,10 +68,6 @@ int achievementUnlockedCount() {
     return n;
 }
 
-bool achievementsIsLocalPlayer(const Entity* e) {
-    return e && e == (const Entity*)g_level.player;
-}
-
 bool achievementsCanRecord() {
 #ifdef ACH_TEST_CAN_RECORD
     return ACH_TEST_CAN_RECORD;
@@ -96,7 +93,11 @@ void toastPush(int id) {
 
 }
 
+void achievementAwardTo(Entity* who, int id) {
+    if (who && !netAward(who, NET_AWARD, id) && g_level.isLocalPlayer(who)) achievementAward(id);
+}
 void achievementAward(int id) {
+    if (netAward(0, NET_AWARD, id)) return;
     if (id < 0 || id >= ACH_ID_LIMIT || achievementUnlocked(id) || !achievementsCanRecord()) return;
     (id < 64 ? s_unlocked : s_unlocked2) |= 1ull << (id & 63);
     optionsSaveLater();
@@ -171,30 +172,37 @@ void achievementsOnPickup(int id, int data) {
     if (id == ITEM_BLAZE_ROD) achievementAward(ACH_BLAZE_ROD);
 }
 
-void achievementsOnKilled(Mob* victim, Entity* direct) {
+void achievementsOnKilled(Mob* victim, Entity* killer, Entity* direct) {
+    using namespace EntityTypes;
+    if (!victim || !killer) return;
+    const int t = victim->getEntityTypeId();
+    const bool enemy = victim->isMonsterClass() || t == IdGhast || t == IdSlime || t == IdLavaSlime || t == IdEnderDragon;
+    const bool byArrow = direct && direct->getEntityTypeId() == IdArrow;
+    if (netAward(killer, NET_AWARD_KILL, t, enemy | byArrow << 1, victim->x, victim->y, victim->z)) return;
+    if (g_level.isLocalPlayer(killer)) achievementsOnKill(t, enemy, byArrow, victim->x, victim->z);
+}
+void achievementsOnKill(int t, bool enemy, bool byArrow, float vx, float vz) {
     using namespace EntityTypes;
     LocalPlayer* p = g_level.player;
-    if (!victim || !p) return;
-    const int t = victim->getEntityTypeId();
-    if (victim->isMonsterClass() || t == IdGhast || t == IdSlime || t == IdLavaSlime || t == IdEnderDragon)
-        achievementAward(ACH_KILL_ENEMY);
+    if (!p) return;
+    if (enemy) achievementAward(ACH_KILL_ENEMY);
     if (t == IdCow) achievementAward(ACH_KILL_COW);
-    if (t == IdWitherBoss && fabsf(p->x - victim->x) <= 50.45f && fabsf(p->z - victim->z) <= 50.45f)
+    if (t == IdWitherBoss && fabsf(p->x - vx) <= 50.45f && fabsf(p->z - vz) <= 50.45f)
         achievementAward(ACH_THE_BEGINNING_KILL);
     if (const ItemInstance* head = p->getArmor(0))
         if (head->id == ITEM_SKULL &&
             ((head->data == SKULL_SKELETON && t == IdSkeleton) || (head->data == SKULL_WITHER && t == IdWitherSkeleton) ||
              (head->data == SKULL_ZOMBIE && t == IdZombie) || (head->data == SKULL_CREEPER && t == IdCreeper)))
             achievementAward(ACH_CAMOUFLAGE);
-    const bool byArrow = direct && direct->getEntityTypeId() == IdArrow;
     if (byArrow && t == IdSkeleton) {
-        const float xd = p->x - victim->x, zd = p->z - victim->z;
+        const float xd = p->x - vx, zd = p->z - vz;
         if (xd * xd + zd * zd >= 50.0f * 50.0f) achievementAward(ACH_SNIPE_SKELETON);
     }
     if (byArrow && t == IdCreeper) achievementAward(ACH_ARROW_KILL_CREEPER);
 }
 
 void achievementsOnTamedWolf() {
+    if (netAward(0, NET_AWARD_WOLF)) return;
     if (!achievementsCanRecord()) return;
     if (s_wolves < 1000) s_wolves++;
     if (s_wolves >= 5) achievementAward(ACH_LEADER_OF_THE_PACK);

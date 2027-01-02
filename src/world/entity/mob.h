@@ -65,6 +65,7 @@ public:
     float attackAnim, oAttackAnim;
     int   swingTime;
     bool  swinging;
+    bool  swingOdd;
     void  swing();
     void  updateAttackAnim();
 
@@ -102,6 +103,7 @@ public:
     bool canPickUpLoot = false;
     bool persistenceRequired = false;
     void tickEffects();
+    void effectSwirl();
     void removeAllEffects();
     bool hasEffect(int id) const { return activeEffects.count(id) != 0; }
     MobEffectInstance* getEffect(int id);

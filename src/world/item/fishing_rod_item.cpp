@@ -1,4 +1,5 @@
 #include "world/item/fishing_rod_item.h"
+#include "net/net_game.h"
 #include "world/item/item_instance.h"
 #include "world/entity/fishing_hook.h"
 #include "world/entity/player.h"
@@ -36,6 +37,7 @@ void CarrotOnAStickItem::hurtAndReplace(Player* player, int amount) {
 }
 
 void CarrotOnAStickItem::use(ItemInstance* item, Player* player, World*) {
+    if (g_netClient) return;
     if (player->riding && player->riding->getEntityTypeId() == EntityTypes::IdPig) {
         Pig* pig = (Pig*)player->riding;
         if (pig->getControlGoal()->canBoost() && maxDamage - item->data >= 7) {

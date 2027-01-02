@@ -237,6 +237,7 @@ void LceContainerScreen::load() {
 }
 
 void LceContainerScreen::writeBack() {
+    s_hand = &menu.carried;
     Inventory* inv = g_level.player->inventory;
     for (int i = 0; i < menu.count; ++i) {
         ItemInstance& now = menu.slots[i];
@@ -249,6 +250,7 @@ void LceContainerScreen::writeBack() {
 }
 
 LceContainerScreen* LceContainerScreen::s_open = 0;
+ItemInstance* LceContainerScreen::s_hand = 0;
 PLAYER_STATE_AS(s_open, LceContainerScreen::s_open)
 
 void LceContainerScreen::removed() {

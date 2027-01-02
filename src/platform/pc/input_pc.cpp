@@ -83,7 +83,7 @@ static void perFrame() {
     SDL_GetWindowSize(pcWindow(), &ww, &wh);
     float mx = ww > 0 ? wx * (float)Renderer::SCREEN_WIDTH / ww : 0;
     float my = wh > 0 ? wy * (float)Renderer::SCREEN_HEIGHT / wh : 0;
-    if (g_level.playerCount > 1 && ww > 0 && wh > 0) {
+    if (g_level.localCount() > 1 && ww > 0 && wh > 0) {
         extern int g_splitVertical;
         const float vw = g_splitVertical ? ww / 2.0f : ww, vh = g_splitVertical ? wh : wh / 2.0f;
         const float k = std::min(vw / Renderer::SCREEN_WIDTH, vh / Renderer::SCREEN_HEIGHT);
@@ -141,7 +141,7 @@ void inputPeek(InputPad* pad) {
     unsigned int b = 0;
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
     pad->buttons = 0;
-    if (g_level.playerCount < 2) s_lent = false;
+    if (g_level.localCount() < 2) s_lent = false;
     if (s_pad && !s_lent) padRead(s_pad, pad);
     if ((pad->buttons & ~BTN_START) || abs(pad->lx - 128) > 40 || abs(pad->ly - 128) > 40 || abs(pad->rx - 128) > 40 || abs(pad->ry - 128) > 40) s_keysLast = false;
     if (s_keysLast && !s_pad2 && s_gameplay) pad->buttons &= ~BTN_START;
@@ -234,7 +234,7 @@ void inputPeekPlayer(int slot, InputPad* pad) {
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
     if (s_pad2) padRead(s_pad2, pad);
     else if (s_pad && s_lent) padRead(s_pad, pad);
-    else if (s_pad && s_keysLast && s_gameplay && g_level.playerCount < 2) {
+    else if (s_pad && s_keysLast && s_gameplay && g_level.localCount() < 2) {
         padRead(s_pad, pad);
         pad->buttons &= BTN_START;
         if (pad->buttons) s_lent = true;

@@ -2,6 +2,7 @@
 #include "util/prof.h"
 #include "render/render_manager.h"
 #include "render/c3d/ctr_screens.h"
+#include "platform/ctr/photo_ctr.h"
 #include "render/gx/chunk_facing.h"
 #include "util/mat4.h"
 #include "gpu/texture.h"
@@ -1249,6 +1250,27 @@ void Renderer::DialogEnd() {}
 void Renderer::DialogPresent() { EndFrame(); }
 void Renderer::WaitDrawBufferHidden() {}
 
+static unsigned char* topPicture() {
+    unsigned char* px = (unsigned char*)linearMemAlign(400 * SCRH * 4, 128);
+    if (!px) return 0;
+    C3D_SyncDisplayTransfer((u32*)s_target[CTR_TOP]->frameBuf.colorBuf, GX_BUFFER_DIM(SCRH, 400), (u32*)px, GX_BUFFER_DIM(SCRH, 400),
+                            GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8));
+    GSPGPU_InvalidateDataCache(px, 400 * SCRH * 4);
+    return px;
+}
+bool ctrPhoto() {
+    g_renderer.FinishFrame();
+    unsigned char* px = topPicture();
+    if (!px) return false;
+    std::vector<unsigned char> rgb(400 * SCRH * 3);
+    for (int y = 0; y < SCRH; y++) for (int x = 0; x < 400; x++) {
+        const unsigned char* p = px + (x * SCRH + SCRH - 1 - y) * 4;
+        unsigned char* o = &rgb[(y * 400 + x) * 3];
+        o[0] = p[3]; o[1] = p[2]; o[2] = p[1];
+    }
+    linearFree(px);
+    return photoToAlbum(rgb.data(), 400, SCRH);
+}
 bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     const int FW = 400, FH = SCRH;
     if (shrink < 1) shrink = 1;
@@ -1258,11 +1280,8 @@ bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     if (shrink < 1) return false;
     const int x0 = (FW - outW * shrink) / 2, y0 = (FH - outH * shrink) / 2;
     FinishFrame();
-    unsigned char* px = (unsigned char*)linearMemAlign(FW * FH * 4, 128);
+    unsigned char* px = topPicture();
     if (!px) return false;
-    C3D_SyncDisplayTransfer((u32*)s_target[CTR_TOP]->frameBuf.colorBuf, GX_BUFFER_DIM(SCRH, FW), (u32*)px, GX_BUFFER_DIM(SCRH, FW),
-                            GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8));
-    GSPGPU_InvalidateDataCache(px, FW * FH * 4);
     FILE* f = fopen(path, "wb");
     if (!f) { linearFree(px); return false; }
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, 0, 0, 0);

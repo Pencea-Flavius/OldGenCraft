@@ -4,6 +4,7 @@
 #include <gccore.h>
 #if defined(REMOTE_POINTER)
 #include <wiiuse/wpad.h>
+#include "client/gui/screens/skin_page.h"
 #include "client/gui/ui_large.h"
 #include "platform/menu_pointer.h"
 #include "platform/sys.h"
@@ -201,7 +202,8 @@ bool inputPcPointer(float* x, float* y) {
     const bool on = g_wiiPad >= 2 && s_seen && !s_keys;
     *x = on ? s_mx : -1000.0f;
     *y = on ? s_my : -1000.0f;
-    if (on && g_uiBig) { const float k = guiLargeScale(); *x = 240 + (*x - 240) / k; *y = 136 + (*y - 136) / k; }
+    const float k = g_menuBig && skinPageIsOpen() ? 2.0f : g_uiBig ? guiLargeScale() : 1.0f;
+    if (on) { *x = 240 + (*x - 240) / k; *y = 136 + (*y - 136) / k; }
     return on;
 }
 bool inputPointerShown(float* x, float* y, bool* playing) {

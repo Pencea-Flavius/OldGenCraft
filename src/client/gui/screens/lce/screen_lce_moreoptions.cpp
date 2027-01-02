@@ -5,14 +5,15 @@
 #include "client/gui/screens/lce/lce_widgets.h"
 
 #include "platform/input.h"
+#include "net/net_game.h"
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
 #endif
 
 namespace {
 
-const float PX = LCE_MORE_X;
-const float PY = LCE_MORE_Y;
+UI_DIM(PX, LCE_MORE_X);
+UI_DIM(PY, LCE_MORE_Y);
 
 enum Page { PAGE_WORLD = 0, PAGE_GAME = 1 };
 
@@ -115,9 +116,8 @@ bool hasSeed(const LceState& s) {
 }
 
 bool rowEnabled(const Row& r) {
-    return r.field != &LceState::onlineGame && r.field != &LceState::moreInviteOnly &&
-           r.field != &LceState::moreAllowFoF && r.field != &LceState::morePvp &&
-           r.field != &LceState::moreTrust;
+    return (LCE_CAN_HOST || r.field != &LceState::onlineGame) &&
+           r.field != &LceState::moreInviteOnly && r.field != &LceState::moreAllowFoF;
 }
 
 int rowForIndex(const LceState& s, int index) {
@@ -246,7 +246,7 @@ void MoreOptionsScreen::renderContent(LceState& s) {
 
     const float rx = PX + LCE_MORE_ROW_X;
     int index = 0;
-    float y = PY + LCE_MORE_ROW_Y0;
+    float y = PY + (MENU_BIG ? 5.0f : LCE_MORE_ROW_Y0);
 
     if (hasSeed(s)) {
         lceEditBox(rx, PY + LCE_MORE_SEED_Y, LCE_MORE_ROW_W, LCE_MORE_SEED_H,
@@ -265,7 +265,7 @@ void MoreOptionsScreen::renderContent(LceState& s) {
         const bool live = rowEnabled(kRows[i]);
         lceCheckRow(rx, y, kRows[i].label, live && s.*(kRows[i].field),
                     s.moreSel == index, live);
-        y += LCE_CHECK_H;
+        y += MENU_BIG ? 14.0f : LCE_CHECK_H;
         index++;
     }
 
@@ -296,11 +296,6 @@ void MoreOptionsScreen::handleInput(LceState& s, unsigned int pressed,
         if (r < 0 || !rowEnabled(kRows[r])) return;
         bool& v = s.*(kRows[r].field);
         v = !v;
-
-        if (kRows[r].field == &LceState::onlineGame && !v) {
-            s.moreInviteOnly = false;
-            s.moreAllowFoF = false;
-        }
     }
 }
 

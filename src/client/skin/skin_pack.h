@@ -3,6 +3,7 @@
 
 #include "gpu/texture.h"
 #include <cstdio>
+#include <vector>
 
 enum SkinAnimBit {
     SKIN_ANIM_ARMS_DOWN = 0,
@@ -67,6 +68,14 @@ bool skinPackLoadTexture(const SkinPack& p, int idx, Texture* out);
 bool skinPackLoadCape(const SkinPack& p, int idx, Texture* out);
 
 #define SKIN_DEFAULT_COUNT 8
+void skinNetSet(int body, const char* option);
+int  skinSlot(void);
+
+#define SKIN_NET_MAX (48 * 1024)
+const char* skinNetOption(void);
+bool skinNetMissing(int body);
+void skinNetGive(int body, const unsigned char* data, int n);
+int  skinNetPack(int body, std::vector<unsigned char>& out);
 const char* skinDefaultName(int i);
 bool        skinDefaultLoadTexture(int i, Texture* out);
 

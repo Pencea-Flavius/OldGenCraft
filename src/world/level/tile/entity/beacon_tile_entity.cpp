@@ -30,9 +30,9 @@ void BeaconTileEntity::tick() {
     else active = levels > 0;
     applyEffects();
 
-    if (const Player* p = level->nearestPlayer(x, y, z))
+    if (Player* p = (Player*)level->nearestPlayer(x, y, z))
         if (levels == 4 && before < 4 && fabsf(p->x - x) <= 10.5f && fabsf(p->z - z) <= 10.5f && p->y >= y - 9 && p->y <= y + 7)
-            achievementAward(ACH_BEACONATOR);
+            achievementAwardTo(p, ACH_BEACONATOR);
 }
 
 void BeaconTileEntity::updateShape() {

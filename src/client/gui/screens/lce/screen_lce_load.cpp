@@ -2,6 +2,7 @@
 #include "world/level/storage/worldlist.h"
 #include "world/level/dimension.h"
 #include "client/gui/screens/lce/lce_assets.h"
+#include "net/net_game.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/lce/lce_packs.h"
 #include "client/gui/screens/lce/lce_screen.h"
@@ -28,6 +29,7 @@ float slideEase(const LceState& s) {
 #if defined(PLATFORM_3DS)
     return 0.0f;
 #endif
+    if (MENU_BIG) return 0.0f;
     if (s.loadSlideAt < 0.0f) return 0.0f;
     const float t = (s.timeSec - s.loadSlideAt) / LCE_CREATE_SLIDE;
     if (t >= 1.0f) return 1.0f;
@@ -49,7 +51,7 @@ void LoadScreen::renderContent(LceState& s) {
 #if defined(PLATFORM_3DS)
     if (s.loadSlideAt < 0.0f)
 #endif
-    lceLogo();
+    if (!MENU_BIG) lceLogo();
 
     const float py = LCE_LOADSET_Y;
     const WorldList& wl = s.menu->worlds;
@@ -99,7 +101,7 @@ void LoadScreen::renderContent(LceState& s) {
                  s.packSel, s.loadFocus == LS_PACKS);
 
     lceCheckRow(cx + 1.0f, py + LCE_LOADSET_ONLINE_DY, "Online Game",
-                false, false, false);
+                s.onlineGame, s.loadFocus == LS_ONLINE, LCE_CAN_HOST);
 
     lceButton(cx, py + LCE_LOADSET_MORE_DY, "More Options",
               s.loadFocus == LS_MORE, true);
@@ -130,7 +132,7 @@ void LoadScreen::renderContent(LceState& s) {
 
 static void launchGame(LceState& s) {
     s.startBox = lceStartBoxFor(s, true);
-    s.startBoxSel = 0;
+    s.startBoxSel = s.startBox == LCE_START_WAY && !g_netLocal;
     if (!s.startBox) lceLoadWorld(s, s.loadSel);
 }
 
@@ -160,11 +162,11 @@ void LoadScreen::handleInput(LceState& s, unsigned int pressed, unsigned int hel
 
     if (pressed & BTN_UP) {
         s.loadFocus = (s.loadFocus + LS_COUNT - 1) % LS_COUNT;
-        if (s.loadFocus == LS_ONLINE) s.loadFocus = (s.loadFocus + LS_COUNT - 1) % LS_COUNT;
+        if (!LCE_CAN_HOST && s.loadFocus == LS_ONLINE) s.loadFocus = (s.loadFocus + LS_COUNT - 1) % LS_COUNT;
     }
     if (pressed & BTN_DOWN) {
         s.loadFocus = (s.loadFocus + 1) % LS_COUNT;
-        if (s.loadFocus == LS_ONLINE) s.loadFocus = (s.loadFocus + 1) % LS_COUNT;
+        if (!LCE_CAN_HOST && s.loadFocus == LS_ONLINE) s.loadFocus = (s.loadFocus + 1) % LS_COUNT;
     }
 
     if (s.loadFocus == LS_PACKS && s.loadSlideAt < 0.0f)
@@ -186,6 +188,7 @@ void LoadScreen::handleInput(LceState& s, unsigned int pressed, unsigned int hel
         if (s.loadFocus == LS_GAMETYPE)
             s.gameMode = (s.gameMode + 1) % LCE_GAMEMODES;
 
+        else if (s.loadFocus == LS_ONLINE) s.onlineGame = !s.onlineGame;
         else if (s.loadFocus == LS_MORE) {
             s.moreGenerate = false;
             lceGoTo(s, LCE_MOREOPTIONS);

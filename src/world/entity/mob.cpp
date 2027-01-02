@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "client/achievements.h"
 #include "world/level/game_options.h"
 #include "world/item/enchantment/enchantment_helper.h"
@@ -69,7 +70,7 @@ Mob::Mob(Level* level)
     walkAnimSpeed(0), walkAnimSpeedO(0),
     walkAnimPos(0), walkAnimPosO(0),
     run(0), oRun(0), animStep(0), animStepO(0), lookTime(0),
-    attackAnim(0), oAttackAnim(0), swingTime(-1), swinging(false),
+    attackAnim(0), oAttackAnim(0), swingTime(-1), swinging(false), swingOdd(false),
     lastHurtByMobId(0), lastHurtByMobTime(0), lastHurtMobId(0), attackTargetId(0),
     speed(0.7f), ambientSoundTime(0)
 {
@@ -434,6 +435,10 @@ void Mob::tickEffects() {
         }
         effectsDirty = false;
     }
+    if (isPlayer()) { FxQuiet own; effectSwirl(); }
+    else effectSwirl();
+}
+void Mob::effectSwirl() {
 
     if (effectColor > 0 && (invisible ? sharedRandom.nextInt(15) == 0 : sharedRandom.nextBoolean()) &&
         (!effectsAmbient || sharedRandom.nextInt(5) == 0)) {
@@ -461,6 +466,7 @@ MobEffectInstance* Mob::getEffect(int id) {
 }
 
 void Mob::addEffect(const MobEffectInstance& newEffect) {
+    if (g_netHost && isPlayer() && netEffect(this, newEffect)) return;
     if (!canBeAffected(newEffect)) return;
     std::map<int, MobEffectInstance>::iterator it = activeEffects.find(newEffect.id);
     if (it != activeEffects.end()) {
@@ -752,6 +758,7 @@ void Mob::swing() {
     if (!swinging || swingTime >= MOB_SWING_DUR / 2 || swingTime < 0) {
         swingTime = -1;
         swinging = true;
+        swingOdd = !swingOdd;
     }
 }
 
@@ -923,7 +930,7 @@ void Mob::die(const DamageSource& source) {
     if (sourceEntity) sourceEntity->awardKillScore(this, 0);
     if (sourceEntity) sourceEntity->killed(this);
 
-    if (sourceEntity && achievementsIsLocalPlayer(sourceEntity)) achievementsOnKilled(this, source.getDirectEntity());
+    if (sourceEntity && sourceEntity->isPlayer()) achievementsOnKilled(this, sourceEntity, source.getDirectEntity());
     if (!level->isClientSide) {
 
         int playerBonus = 0;
@@ -969,6 +976,7 @@ void Mob::breakItem(const ItemInstance& item) {
 }
 
 void Mob::heal(int amount) {
+    if (g_netHost && isPlayer() && netHeal(this, amount)) return;
     if (health <= 0) return;
     health += amount;
     if (health > getMaxHealth()) health = getMaxHealth();

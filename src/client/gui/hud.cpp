@@ -1271,9 +1271,9 @@ void hotbarDraw(MenuState& s) {
         if (lce) {
             textureBind(&s.guiAtlas);
 
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN
             extern int g_largeCrosshair[2];
-            const bool big = g_largeCrosshair[g_level.playerCount > 1] != 0;
+            const bool big = g_largeCrosshair[g_level.localCount() > 1] != 0;
 #else
             const bool big = false;
 #endif

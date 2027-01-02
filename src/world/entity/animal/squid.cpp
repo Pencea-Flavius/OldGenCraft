@@ -36,9 +36,8 @@ void Squid::dropDeathLoot(bool wasKilledByPlayer, int playerBonusLevel) {
     for (int i = 0; i < count; i++) spawnAtLocation(ItemInstance(ITEM_DYE_POWDER, 1, DyePowderItem::BLACK), 0.0f);
 }
 
-void Squid::aiStep() {
-    WaterAnimal::aiStep();
-
+void Squid::aiStep() { WaterAnimal::aiStep(); swimStep(false); }
+void Squid::swimStep(bool shown) {
     xBodyRotO = xBodyRot;
     zBodyRotO = zBodyRot;
 
@@ -68,7 +67,7 @@ void Squid::aiStep() {
             rotateSpeed = rotateSpeed * 0.99f;
         }
 
-        if (!level->isClientSide) {
+        if (!shown) {
             xd = tx * speed;
             yd = ty * speed;
             zd = tz * speed;
@@ -83,7 +82,7 @@ void Squid::aiStep() {
     } else {
         tentacleAngle = Mth::abs(sinf(tentacleMovement)) * PIF * 0.25f;
 
-        if (!level->isClientSide) {
+        if (!shown) {
 
             xd = 0.0f;
             yd -= 0.08f;

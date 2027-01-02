@@ -2,6 +2,7 @@
 #ifndef MCPSP_WORLD_LEVEL_LEVEL_H
 #define MCPSP_WORLD_LEVEL_LEVEL_H
 
+#include "net/net_game.h"
 #include <vector>
 #include "world/phys/aabb.h"
 #include "world/level/local_players.h"
@@ -34,13 +35,15 @@ public:
     Entity* chunkEntityHead[WORLD_CHUNKS_X * WORLD_CHUNKS_Z];
 
     LocalPlayer* player;
-    LocalPlayer* players[MAX_LOCAL_PLAYERS] = {};
+    LocalPlayer* players[MAX_PLAYERS] = {};
     int playerCount = 0;
+
+    int localCount() const;
 
     void seatPlayer(int slot, LocalPlayer* p) {
         players[slot] = p;
         playerCount = 0;
-        for (int i = 0; i < MAX_LOCAL_PLAYERS; i++) if (players[i]) playerCount = i + 1;
+        for (int i = 0; i < MAX_PLAYERS; i++) if (players[i]) playerCount = i + 1;
         if (!isLocalPlayer(player)) player = players[0];
     }
 
@@ -104,6 +107,7 @@ public:
 
     bool isDay() const;
 
+    void addMirror(Entity* e) { entities.push_back(e); linkEntity(e); }
     void linkEntity(Entity* e);
     void unlinkEntity(Entity* e);
     void relinkIfMoved(Entity* e);
@@ -148,7 +152,7 @@ public:
     }
 
     struct TileCrack { int id, x, y, z, progress; };
-    enum { MAX_TILE_CRACKS = 8 };
+    enum { MAX_TILE_CRACKS = 16 };
     TileCrack tileCracks[MAX_TILE_CRACKS];
     void destroyTileProgress(int id, int x, int y, int z, int progress);
 
@@ -182,5 +186,7 @@ public:
 };
 
 extern Level g_level;
+
+inline int Level::localCount() const { return g_netHost ? 1 : playerCount; }
 
 #endif

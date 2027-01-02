@@ -109,6 +109,7 @@ void DeadScreen::renderBackground(MenuState& s) {
 }
 
 void DeadScreen::renderContent(MenuState& s) {
+    const MenuBig big;
     g_renderer.StateSetDepthTestEnable(false);
     const bool active = (nowSeconds() - s_openTime >= DEAD_WAIT);
 

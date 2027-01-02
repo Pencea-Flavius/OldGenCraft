@@ -138,7 +138,7 @@ void lceLogo(void) {
     MenuState* m = g_lce.menu;
     if (!m || !m->haveLogo) return;
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount > 1) return;
+    if (g_level.localCount() > 1) return;
 #endif
 #if defined(PLATFORM_3DS)
     const CtrTop top(ctrMenuOn() ? 70.0f : 0.0f);
@@ -157,6 +157,7 @@ void lceLogoRect(float* x, float* y, float* w, float* h) {
     int spareX, spareY;
     g_renderer.UiSpare(&spareX, &spareY);
     *x = LCE_TITLE_X; *y = LCE_TITLE_Y; *w = LCE_TITLE_W; *h = LCE_TITLE_H;
+    if (MENU_BIG_NOW) { *x = 144.0f; *y = 34.0f; *w = 192.0f; *h = 35.5f; return; }
 
     if (spareY < LCE_LOGO_TV_SPARE) { *y -= (float)(spareY / 2); return; }
 
@@ -173,6 +174,7 @@ void lceSplashSpot(float* cx, float* cy, float* box) {
     int spareX, spareY;
     g_renderer.UiSpare(&spareX, &spareY);
     *cx = LCE_SPLASH_X; *cy = LCE_SPLASH_Y; *box = LCE_SPLASH_BOX;
+    if (MENU_BIG_NOW) { *cx = 318.0f; *cy = 62.0f; *box = LCE_SPLASH_BOX * 0.75f; return; }
     if (spareY < LCE_LOGO_TV_SPARE) { *cy -= (float)(spareY / 2); return; }
 
     *cx = 240.0f + (476.0f - 320.0f);
@@ -549,16 +551,19 @@ void lceListCursor(unsigned int pressed, int count, int rows, int* sel,
 
 #if defined(MENU_SLIDE)
 bool lceTouchList(float x, float y, float w, float step, int rows, int count,
-                  int* scroll, int* sel, bool live) {
-    static int* owner = 0;
-    static int last = 0;
-    static float pos = 0.0f;
+                  int* scroll, int* sel, bool live, float boxX, float boxW) {
+    static struct { int* owner; int last; float pos; } lists[2];
+    static int used = 0;
+    if (lists[used].owner != scroll) used ^= 1;
+    int*& owner = lists[used].owner;
+    int& last = lists[used].last;
+    float& pos = lists[used].pos;
     if (owner != scroll || *scroll != last) pos = *scroll * step;
     owner = scroll;
     last = *scroll;
     if (!inputTouchActive()) return false;
     if (!inputTouchLast()) pos = *scroll * step;
-    if (live) inputTouchSlide(false, &pos, count > rows ? (count - rows) * step : 0.0f);
+    if (live) inputTouchSlide(false, &pos, count > rows ? (count - rows) * step : 0.0f, 0.0f, boxX, -1e4f, boxW, 2e4f);
     *scroll = last = (int)floorf(pos / step + 0.001f);
     const float up = pos - *scroll * step;
     if (sel && live && inputTouchLast()) {

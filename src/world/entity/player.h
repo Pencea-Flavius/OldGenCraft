@@ -32,7 +32,9 @@ public:
     void drop(ItemInstance* item);
     void drop(ItemInstance* item, bool randomly);
 
-    void attack(Entity* target);
+    struct Blow { bool crit, sprint; int more; };
+    Blow blow();
+    void attack(Entity* target, const Blow* told = 0);
 
     long long getXuid() const        { return 1; }
 
@@ -75,6 +77,15 @@ public:
     static void enableAllPlayerPrivileges(unsigned int& privs, bool enable);
     unsigned int getPlayerGamePrivilege(int privilege) const { return getPlayerGamePrivilege(m_uiGamePrivileges, privilege); }
     void setPlayerGamePrivilege(int privilege, unsigned int value) { setPlayerGamePrivilege(m_uiGamePrivileges, privilege, value); }
+
+    bool isAllowedToUse(const class Tile* tile) const;
+    bool isAllowedToUse(const ItemInstance* item) const;
+    bool isAllowedToInteract(Entity* target) const;
+    bool isAllowedToMine() const;
+    bool isAllowedToBuild() const;
+    bool isAllowedToAttackPlayers() const;
+    bool isAllowedToAttackAnimals() const;
+    bool isAllowedToHurtEntity(Entity* target) const;
     bool isAllowedToFly() const;
     bool isAllowedToIgnoreExhaustion() const;
     bool hasInvisiblePrivilege() const;
@@ -178,6 +189,7 @@ public:
     bool hasRespawnPosition() const { return respawnY >= 0; }
     void setRespawnPosition(int x, int y, int z) { respawnX = x; respawnY = y; respawnZ = z; }
 
+    void nightPasses();
     bool isSleeping() const { return sleeping; }
     bool isSleepingLongEnough() const { return sleeping && sleepCounter >= SLEEP_DURATION; }
     int  startSleepInBed(int x, int y, int z);

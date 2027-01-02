@@ -1138,4 +1138,7 @@ void* Renderer::ListAlloc(int bytes) { return arenaAlloc(bytes); }
 unsigned int Renderer::FrameId() { return s_frameId; }
 void Renderer::UiSpare(int* x, int* y) { *x = s_k >= 1 && s_ox > 0 ? (int)(s_ox / s_k) : 0; *y = s_k >= 1 && s_oy > 0 ? (int)(s_oy / s_k) : 0; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
+void Renderer::StateSetClearColour(unsigned int) {}
+void Renderer::ViewSet(int, int, bool) {}
+float Renderer::ViewAspect() { return (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }

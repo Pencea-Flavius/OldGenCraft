@@ -32,7 +32,7 @@ static inline float hudLceScale() {
 #endif
 static inline float hudLceScale() {
 #if defined(PLATFORM_TV)
-    if (g_level.playerCount > 1) return 1.0f;
+    if (g_level.localCount() > 1) return 1.0f;
 #endif
     return g_hudStyle == HUD_SIZE_3 ? 2.0f : g_hudStyle == HUD_SIZE_2 ? 1.5f : 1.0f;
 }

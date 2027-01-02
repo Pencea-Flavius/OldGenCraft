@@ -3,6 +3,8 @@
 #include "render/c3d/ctr_screens.h"
 #endif
 #include "render/render_manager.h"
+#include "world/level/tile/entity/furnace_tile_entity.h"
+#include "net/net_game.h"
 #include "world/level/level.h"
 #include "platform/sys.h"
 #include "world/item/item_instance.h"
@@ -11,6 +13,10 @@
 #include "client/gui/screens/skin_page.h"
 #include "platform/input.h"
 #include "platform/dialog.h"
+#include "net/socket.h"
+#if defined(PLATFORM_PSP)
+#include "client/gui/screens/lce/lce_widgets.h"
+#endif
 #include "client/player/player.h"
 #include <cstdio>
 #include <cstring>
@@ -205,7 +211,7 @@ static int oskTarget = 0;
 static SignTileEntity* g_oskSign = 0;
 static int g_oskSignLine = 0;
 
-static bool renameWindow() { return oskTarget == OSK_TARGET_GUEST || (oskTarget == OSK_TARGET_ANVIL && g_level.playerCount > 1); }
+static bool renameWindow() { return oskTarget == OSK_TARGET_GUEST || (oskTarget == OSK_TARGET_ANVIL && g_level.localCount() > 1); }
 bool (*keyboardFits)(const unsigned short* text) = 0;
 void startOsk(int target, const char* desc, const char* intext, int maxLen, int caret) {
     if (oskActive) return;
@@ -327,6 +333,68 @@ static void drawGameBehindOsk(MenuState& s) {
     if (Screen* over = overlayScreen()) over->render(s);
 }
 
+#if defined(PLATFORM_PSP)
+
+bool menuWifiUpdate(MenuState& s, unsigned int pressed) {
+    enum { ALL = 10, SHOWN = 4 };
+    static bool up = false, again = false;
+    static char names[ALL][40];
+    static int ids[ALL], n, sel, last = 0;
+    if (!net::sockAsks()) { if (net::sockState()) again = false; return false; }
+    if (!up) {
+        if (s.screen == SCREEN_GAME && (!g_worldBuilt || gameSettling() || gameProgressScreenUp())) return false;
+        up = true;
+        n = sel = 0;
+        for (int id = 1; id <= ALL; id++) if (net::sockConnection(id, names[n], sizeof names[n])) { if (id == last) sel = n; ids[n++] = id; }
+        g_renderer.SuspendForDialog();
+        pressed = 0;
+    }
+    if (pressed & BTN_UP)   sel = (sel + n) % (n + 1);
+    if (pressed & BTN_DOWN) sel = (sel + 1) % (n + 1);
+    const bool done = (pressed & (BTN_CROSS | BTN_CIRCLE)) != 0;
+    if (pressed & (BTN_UP | BTN_DOWN)) uiSound(UI_SFX_FOCUS);
+    if (done) uiSound(UI_SFX_PRESS);
+
+    const bool inGame = s.screen == SCREEN_GAME && g_worldBuilt;
+    g_renderer.DialogBegin(inGame ? g_clearColorNow : 0xFF000000u);
+    g_renderer.SetupOrtho2D();
+    g_renderer.StateSetDepthTestEnable(false);
+    textureBindLastBoundReset();
+    if (inGame) drawGameBehindOsk(s);
+    else if (Screen* cur = menuScreen(s.screen)) cur->render(s);
+    const int rows = n < SHOWN ? n : SHOWN;
+    int top = sel - rows + 1;
+    if (top < 0) top = 0;
+    if (top > n - rows) top = n - rows;
+    const char* row[SHOWN + 1];
+    for (int i = 0; i < rows; i++) row[i] = names[top + i];
+    row[rows] = "Cancel";
+    char ask[64];
+    int o = snprintf(ask, sizeof ask, again ? "Could not connect. Try again" : "Choose a connection");
+    if (n > SHOWN && sel < n) snprintf(ask + o, sizeof ask - o, " (%d/%d):", sel + 1, n);
+    else                      snprintf(ask + o, sizeof ask - o, ":");
+    lceMessageBox("Wi-Fi", net::sockSwitchOff() ? net::sockOff()
+                         : !n ? "No connection is saved on this PSP. Add one in Settings > Network Settings."
+                         : ask,
+                  row, rows + 1, sel == n ? rows : sel - top);
+
+    lceScrollArrows(LCE_BTN_X + LCE_BTN_W, (LCE_SCREEN_H - 2.0f * (LCE_MSG_PAD + LCE_LINE_H) - 12.0f - (rows + 1) * LCE_BTN_STEP) * 0.5f + LCE_MSG_PAD,
+                    top > 0, top + rows < n);
+    g_renderer.DialogEnd();
+    g_renderer.DialogPresent();
+    if (done) {
+        up = false;
+        g_renderer.ResumeFromDialog();
+        textureBindLastBoundReset();
+        const int id = (pressed & BTN_CIRCLE) || sel == n ? 0 : ids[sel];
+        if (id) last = id;
+        again = id != 0;
+        net::sockChoose(id);
+    }
+    return true;
+}
+#endif
+
 bool menuOskUpdate(MenuState& s) {
     if (!oskActive || g_level.currentPlayerIdx() != s_oskPlayer) return false;
 
@@ -342,7 +410,7 @@ bool menuOskUpdate(MenuState& s) {
 
         oskTextOut(s, oskOutText);
         g_oskSign = 0;
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN
         if (oskTarget == OSK_TARGET_GUEST) {
             if (keyboardGaveUp()) playerJoinCancel();
             else { optionsSaveLater(); playerJoinSay(true); }
@@ -446,6 +514,7 @@ static void touchHintsDraw(MenuState& s, const ButtonHint* hints, int n) {
 
 void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, float scale) {
     if (!g_btnIconsHave || !s.haveFont) return;
+    const MenuBig small(false);
 #if defined(PLATFORM_ANDROID)
     if (inputTouchActive()) { touchHintsDraw(s, hints, n); return; }
 #endif
@@ -592,8 +661,8 @@ extern Level g_level;
 #include "world/item/record_item.h"
 
 void guiOpenSignEditor(SignTileEntity* te) { if (te) { signStartEdit(te); uiSound(UI_SFX_PRESS); } }
-void guiOpenFurnace(FurnaceTileEntity* te) { if (te) { lceFurnaceOpen(te); uiSound(UI_SFX_PRESS); } }
-void guiOpenContainer(Container* c)        { if (c) { lceChestOpen(c); uiSound(UI_SFX_PRESS); } }
+void guiOpenFurnace(FurnaceTileEntity* te) { if (te) { lceFurnaceOpen(te); if (g_netClient) netOpened(te); uiSound(UI_SFX_PRESS); } }
+void guiOpenContainer(Container* c)        { if (c) { lceChestOpen(c); if (g_netClient) netOpened(c); uiSound(UI_SFX_PRESS); } }
 void guiOpenCrafting(int x, int y, int z) { craftOpen(Recipe::SIZE_3X3); craftAtTable(x, y, z); uiSound(UI_SFX_PRESS); }
 void guiChatMessage(const char* msg) { hudChatMessage(msg); }
 

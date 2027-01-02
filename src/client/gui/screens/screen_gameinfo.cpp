@@ -16,6 +16,7 @@
 #include "client/gui/hud.h"
 #include "platform/audio/sound.h"
 #include "world/level/level.h"
+#include "net/net_game.h"
 #include "world/level/game_options.h"
 #include "world/level/dimension.h"
 #include "world/level/weather.h"
@@ -60,11 +61,10 @@ Page s_page = PAGE_INFO;
 PLAYER_STATE(s_page)
 int  s_sel = 0;
 
-bool s_invisible, s_fly, s_hunger;
-PLAYER_STATE(s_sel) PLAYER_STATE(s_invisible) PLAYER_STATE(s_fly) PLAYER_STATE(s_hunger)
+PLAYER_STATE(s_sel)
 int  s_who = 0;
 PLAYER_STATE(s_who)
-bool guest() { return g_level.currentPlayerIdx() > 0; }
+bool guest() { return g_netClient || g_level.currentPlayerIdx() > 0; }
 
 enum HostKind { H_OPTION, H_RULE, H_RULE_OFF, H_DAY, H_NIGHT, H_DIFFICULTY, H_MODE, H_SPAWN, H_WEATHER };
 struct HostRow { const char* label; HostKind kind; int bit; };
@@ -114,76 +114,79 @@ bool hostEnabled(int i) {
     return gameOption(HOST_PRIVILEGES);
 }
 
-enum PlayerRow { ROW_INVISIBLE, ROW_FLY, ROW_HUNGER };
+enum PlayerRow { ROW_BUILD, ROW_DOORS, ROW_CONTAINERS, ROW_ATTACK_PLAYERS, ROW_ATTACK_ANIMALS, ROW_INVISIBLE, ROW_FLY, ROW_HUNGER, ROW_KICK, ROWS };
+bool s_tick[ROW_KICK];
+PLAYER_STATE(s_tick)
+bool remote() { return g_netHost && s_who > 0; }
+typedef Player Pl;
+
+int rowBit(int row, bool* off) {
+    *off = row == ROW_BUILD || row == ROW_ATTACK_PLAYERS || row == ROW_ATTACK_ANIMALS;
+    switch (row) {
+        case ROW_BUILD:          return Pl::ePlayerGamePrivilege_CannotMine;
+        case ROW_DOORS:          return Pl::ePlayerGamePrivilege_CanUseDoorsAndSwitches;
+        case ROW_CONTAINERS:     return Pl::ePlayerGamePrivilege_CanUseContainers;
+        case ROW_ATTACK_PLAYERS: return Pl::ePlayerGamePrivilege_CannotAttackPlayers;
+        case ROW_ATTACK_ANIMALS: return Pl::ePlayerGamePrivilege_CannotAttackAnimals;
+        case ROW_INVISIBLE:      return remote() ? Pl::ePlayerGamePrivilege_CanToggleInvisible : Pl::ePlayerGamePrivilege_Invisible;
+        case ROW_FLY:            return remote() ? Pl::ePlayerGamePrivilege_CanToggleFly : Pl::ePlayerGamePrivilege_CanFly;
+        default:                 return remote() ? Pl::ePlayerGamePrivilege_CanToggleClassicHunger : Pl::ePlayerGamePrivilege_ClassicHunger;
+    }
+}
 int playerRows(int* out) {
     int n = 0;
-    if (!gameOption(HOST_PRIVILEGES)) return 0;
-    out[n++] = ROW_INVISIBLE;
-    if (!g_level.players[s_who]->inventory->isCreative()) {
-        out[n++] = ROW_FLY;
-        out[n++] = ROW_HUNGER;
+    if (remote() && gameOption(HOST_NO_TRUST)) for (int r = ROW_BUILD; r <= ROW_ATTACK_ANIMALS; r++) out[n++] = r;
+    if (gameOption(HOST_PRIVILEGES)) {
+        out[n++] = ROW_INVISIBLE;
+        if (!(g_gameMode && g_gameMode->isCreative())) {
+            out[n++] = ROW_FLY;
+            out[n++] = ROW_HUNGER;
+        }
     }
+    if (remote()) out[n++] = ROW_KICK;
     return n;
 }
 
 bool rowEnabled(int row) {
     if (s_who) return true;
-    const LocalPlayer* p = g_level.player;
-    if (row == ROW_INVISIBLE) return p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanToggleInvisible) != 0;
-    if (row == ROW_FLY)       return p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanToggleFly) != 0;
-    return p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanToggleClassicHunger) != 0;
+    const int need = row == ROW_INVISIBLE ? Pl::ePlayerGamePrivilege_CanToggleInvisible : row == ROW_FLY ? Pl::ePlayerGamePrivilege_CanToggleFly
+                                          : Pl::ePlayerGamePrivilege_CanToggleClassicHunger;
+    return g_level.player->getPlayerGamePrivilege(need) != 0;
 }
-bool* rowValue(int row) { return row == ROW_INVISIBLE ? &s_invisible : row == ROW_FLY ? &s_fly : &s_hunger; }
-const char* rowLabel(int row) { return row == ROW_INVISIBLE ? "Invisible" : row == ROW_FLY ? "Can Fly" : "Disable Exhaustion"; }
+const char* rowLabel(int row) {
+    static const char* const kMine[] = { "Can Build and Mine", "Can Use Doors and Switches", "Can Open Containers", "Can Attack Players",
+                                         "Can Attack Animals", "Invisible", "Can Fly", "Disable Exhaustion", "Kick player" };
+    return remote() && row == ROW_INVISIBLE ? "Can Become Invisible" : remote() && row == ROW_HUNGER ? "Can Disable Exhaustion" : kMine[row];
+}
+
+bool hasOptions(int who) { return g_level.currentPlayerIdx() == 0 && (gameOption(HOST_PRIVILEGES) || (g_netHost && who > 0)); }
 
 void openPlayerOptions(int who) {
     s_who = who;
     const LocalPlayer* p = g_level.players[who];
-
-    s_invisible = rowEnabled(ROW_INVISIBLE) &&
-                  p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_Invisible) != 0 &&
-                  p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_Invulnerable) != 0;
-    s_fly    = rowEnabled(ROW_FLY) && p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanFly) != 0;
-    s_hunger = rowEnabled(ROW_HUNGER) && p->getPlayerGamePrivilege(Player::ePlayerGamePrivilege_ClassicHunger) != 0;
+    for (int r = 0; r < ROW_KICK; r++) {
+        bool off;
+        const int bit = rowBit(r, &off);
+        s_tick[r] = rowEnabled(r) && (p->getPlayerGamePrivilege(bit) != 0) != off;
+    }
     s_page = PAGE_PLAYER;
     s_sel = 0;
-}
-
-void displayPrivilegeChanges(unsigned int oldPrivs, unsigned int newPrivs) {
-    if (!gameOption(HOST_PRIVILEGES)) return;
-    for (int i = 0; i < Player::ePlayerGamePrivilege_MAX; ++i) {
-        const bool was = Player::getPlayerGamePrivilege(oldPrivs, i) != 0;
-        const bool on  = Player::getPlayerGamePrivilege(newPrivs, i) != 0;
-        if (was == on) continue;
-        const char* msg = 0;
-        switch (i) {
-            case Player::ePlayerGamePrivilege_CanFly:
-                msg = on ? "You can now fly" : "You can no longer fly"; break;
-            case Player::ePlayerGamePrivilege_ClassicHunger:
-                msg = on ? "You will no longer get exhausted" : "You will now get exhausted"; break;
-            case Player::ePlayerGamePrivilege_Invisible:
-                msg = on ? "You are now invisible" : "You are no longer invisible"; break;
-            case Player::ePlayerGamePrivilege_Invulnerable:
-                msg = on ? "You are now invulnerable" : "You are no longer invulnerable"; break;
-        }
-        if (msg) hudChatMessage(msg);
-    }
 }
 
 void closePlayerOptions() {
     LocalPlayer* p = g_level.players[s_who];
     const unsigned int before = p->m_uiGamePrivileges;
-    if (gameOption(HOST_PRIVILEGES)) {
-        if (rowEnabled(ROW_INVISIBLE)) {
-            p->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_Invisible, s_invisible);
-            p->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_Invulnerable, s_invisible);
-        }
-        if (!p->inventory->isCreative()) {
-            if (rowEnabled(ROW_FLY)) p->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_CanFly, s_fly);
-            if (rowEnabled(ROW_HUNGER)) p->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_ClassicHunger, s_hunger);
-        }
+    int rows[ROWS];
+    const int n = playerRows(rows);
+    for (int i = 0; i < n; i++) {
+        if (rows[i] == ROW_KICK || !rowEnabled(rows[i])) continue;
+        bool off;
+        const int bit = rowBit(rows[i], &off);
+        p->setPlayerGamePrivilege(bit, s_tick[rows[i]] != off);
+        if (rows[i] == ROW_BUILD) p->setPlayerGamePrivilege(Pl::ePlayerGamePrivilege_CannotBuild, s_tick[ROW_BUILD] != off);
+        if (rows[i] == ROW_INVISIBLE && !remote()) p->setPlayerGamePrivilege(Pl::ePlayerGamePrivilege_Invulnerable, s_tick[ROW_INVISIBLE]);
     }
-    if (!s_who) displayPrivilegeChanges(before, p->m_uiGamePrivileges);
+    if (!s_who) gamePrivilegesSay(before, p->m_uiGamePrivileges);
     s_page = PAGE_INFO;
     s_sel = 1 + s_who;
 }
@@ -289,23 +292,22 @@ void GameInfoScreen::handleInput(MenuState&, unsigned int pressed, unsigned int)
             g_gameInfoOpen = false;
             return;
         }
-        if ((pressed & BTN_CROSS) && !guest()) {
+        if (pressed & BTN_CROSS) {
             if (s_sel == 0) { uiSound(UI_SFX_PRESS); openHostOptions(); }
-
-            else if (gameOption(HOST_PRIVILEGES)) { uiSound(UI_SFX_PRESS); openPlayerOptions(s_sel - 1); }
+            else if (hasOptions(s_sel - 1)) { uiSound(UI_SFX_PRESS); openPlayerOptions(s_sel - 1); }
         }
         return;
     }
     if (s_page == PAGE_PLAYER) {
-        int rows[3];
+        int rows[ROWS];
         const int n = playerRows(rows);
         moveSel(pressed, n);
         if (pressed & BTN_CIRCLE) { uiSound(UI_SFX_BACK); closePlayerOptions(); return; }
 
         if ((pressed & (BTN_CROSS | BTN_LEFT | BTN_RIGHT)) && n > 0 && rowEnabled(rows[s_sel])) {
             uiSound(UI_SFX_PRESS);
-            bool* v = rowValue(rows[s_sel]);
-            *v = !*v;
+            if (rows[s_sel] != ROW_KICK) s_tick[rows[s_sel]] = !s_tick[rows[s_sel]];
+            else if (pressed & BTN_CROSS) { LocalPlayer* p = g_level.players[s_who]; s_page = PAGE_INFO; s_sel = 1; netKick(p); return; }
         }
         return;
     }
@@ -322,19 +324,22 @@ void GameInfoScreen::handleInput(MenuState&, unsigned int pressed, unsigned int)
     }
 }
 
+void drawButton(const char* label, float x, float y, float w, bool on, bool sel) {
+    const bool lit = on && menuFocusShown(sel);
+    const unsigned int art = on ? LCE_WHITE : 0xFF787878u;
+    if (lit) lceBlitTiledX(LA_BTN_OVER, x, y, w, 4.0f, art);
+    else     lceBlitTiledX(LA_BTN_NORM, x, y, w, 4.0f, art);
+#if defined(MENU_POINTER)
+    if (on) inputPcWidget(x, y, w, LCE_BTN_H, sel, PC_WIDGET_BUTTON);
+#endif
+    lceTextFlatCentered(x + w * 0.5f, y + (LCE_BTN_H - LCE_TEXT_H) * 0.5f, label,
+                        !on ? LCE_DISABLED : lit ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
+}
 void drawHostRow(int i, float x, float y, float w) {
     const bool on = hostEnabled(i), sel = s_sel == i;
     if (hostIsTick(i)) { lceCheckRow(x, y, kHost[i].label, s_host[i] != 0, sel); return; }
     if (hostIsButton(i)) {
-        const bool lit = on && menuFocusShown(sel);
-        const unsigned int art = on ? LCE_WHITE : 0xFF787878u;
-        if (lit) lceBlitTiledX(LA_BTN_OVER, x, y, w, 4.0f, art);
-        else     lceBlitTiledX(LA_BTN_NORM, x, y, w, 4.0f, art);
-#if defined(MENU_POINTER)
-        if (on) inputPcWidget(x, y, w, LCE_BTN_H, sel, PC_WIDGET_BUTTON);
-#endif
-        lceTextFlatCentered(x + w * 0.5f, y + (LCE_BTN_H - LCE_TEXT_H) * 0.5f, kHost[i].label,
-                            !on ? LCE_DISABLED : lit ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
+        drawButton(kHost[i].label, x, y, w, on, sel);
         return;
     }
     static const char* const kWeather[] = { "Clear", "Rain", "Thunder" };
@@ -395,8 +400,8 @@ void drawPlayerIcon(float x, float y, float size, int slot) {
 }
 
 const float OPT_PAD = 8.0f, OPT_HEAD_H = 22.0f, ICON = 16.0f;
-float optionsPanel(int rows, const char* head) {
-    const float h = OPT_PAD + OPT_HEAD_H + rows * LCE_CHECK_H + OPT_PAD;
+float optionsPanel(int rows, const char* head, float more) {
+    const float h = OPT_PAD + OPT_HEAD_H + rows * LCE_CHECK_H + more + OPT_PAD;
     lcePanel(PANEL_X, PANEL_Y, PANEL_W, h);
     drawPlayerIcon(PANEL_X + OPT_PAD, PANEL_Y + OPT_PAD + (OPT_HEAD_H - ICON) * 0.5f - 2.0f, ICON, s_who);
     lceTextFlat(PANEL_X + OPT_PAD + ICON + 6.0f, PANEL_Y + OPT_PAD + (OPT_HEAD_H - LCE_TEXT_H) * 0.5f - 2.0f, head, LCE_PANEL_TEXT, LCE_TEXT_1);
@@ -404,6 +409,7 @@ float optionsPanel(int rows, const char* head) {
 }
 
 void GameInfoScreen::renderContent(MenuState& s) {
+    const MenuBig big;
     if (!g_level.player || (s_page == PAGE_PLAYER && s_who >= g_level.playerCount)) return;
     g_renderer.StateSetDepthTestEnable(false);
 
@@ -424,8 +430,9 @@ void GameInfoScreen::renderContent(MenuState& s) {
         lceTextFlat(PANEL_X + OPT_PAD, PANEL_Y + 6.0f, "Players/Invite", LCE_PANEL_TEXT, LCE_TEXT_1);
 
         const float rx = PANEL_X + OPT_PAD, rw = PANEL_W - 2.0f * OPT_PAD;
-        for (int p = 0; p < g_level.playerCount; p++) {
-            const float ry = PANEL_Y + 20.0f + p * LCE_ROW_H;
+        const int fit = (int)((PANEL_H - 20.0f) / LCE_ROW_H), top = std::max(0, std::min(s_sel - 1, g_level.playerCount - 1) - fit + 1);
+        for (int p = top; p < g_level.playerCount && p < top + fit; p++) {
+            const float ry = PANEL_Y + 20.0f + (p - top) * LCE_ROW_H;
             const bool lit = menuFocusShown(s_sel == 1 + p);
             if (lit) lceBlitTiledX(LA_ROW_OVER, rx, ry, rw, 4.0f, LCE_WHITE);
             else     lceBlitTiledX(LA_ROW_NORM, rx, ry, rw, 4.0f, LCE_WHITE);
@@ -437,11 +444,12 @@ void GameInfoScreen::renderContent(MenuState& s) {
                                 lit ? LCE_ACCENT : LCE_TEXT_COL, LCE_TEXT_1);
         }
     } else if (s_page == PAGE_PLAYER) {
-        int rows[3];
+        int rows[ROWS];
         const int n = playerRows(rows);
-        const float y0 = optionsPanel(n, playerShownName(s_who));
+        const float y0 = optionsPanel(n, playerShownName(s_who), remote() ? LCE_BTN_H - LCE_CHECK_H : 0.0f);
         for (int i = 0; i < n; i++)
-            lceCheckRow(PANEL_X + OPT_PAD, y0 + i * LCE_CHECK_H, rowLabel(rows[i]), *rowValue(rows[i]), s_sel == i);
+            if (rows[i] == ROW_KICK) drawButton(rowLabel(ROW_KICK), PANEL_X + OPT_PAD, y0 + i * LCE_CHECK_H, PANEL_W - 2.0f * OPT_PAD, true, s_sel == i);
+            else lceCheckRow(PANEL_X + OPT_PAD, y0 + i * LCE_CHECK_H, rowLabel(rows[i]), s_tick[rows[i]], s_sel == i);
     } else {
         drawHostList();
     }
@@ -458,6 +466,27 @@ void GameInfoScreen::renderContent(MenuState& s) {
 
 GameInfoScreen s_screen;
 
+}
+
+void gamePrivilegesSay(unsigned int oldPrivs, unsigned int newPrivs) {
+    static const struct { unsigned char bit; bool cheat; const char *on, *off; } kSay[] = {
+        { Player::ePlayerGamePrivilege_CannotMine, false, "You can no longer mine or use items", "You can now mine and use items" },
+        { Player::ePlayerGamePrivilege_CannotBuild, false, "You can no longer place blocks", "You can now place blocks" },
+        { Player::ePlayerGamePrivilege_CannotAttackPlayers, false, "You can no longer attack players", "You can now attack players" },
+        { Player::ePlayerGamePrivilege_CanFly, true, "You can now fly", "You can no longer fly" },
+        { Player::ePlayerGamePrivilege_ClassicHunger, true, "You will no longer get exhausted", "You will now get exhausted" },
+        { Player::ePlayerGamePrivilege_Invisible, true, "You are now invisible", "You are no longer invisible" },
+        { Player::ePlayerGamePrivilege_Invulnerable, true, "You are now invulnerable", "You are no longer invulnerable" },
+        { Player::ePlayerGamePrivilege_CannotAttackAnimals, false, "You can no longer attack animals", "You can now attack animals" },
+        { Player::ePlayerGamePrivilege_CanUseDoorsAndSwitches, false, "You can now use doors and switches", "You can no longer use doors and switches" },
+        { Player::ePlayerGamePrivilege_CanUseContainers, false, "You can now use containers (e.g. chests)", "You can no longer use containers (e.g. chests)" },
+        { Player::ePlayerGamePrivilege_CanToggleInvisible, true, "You can now enable invisibility", "You can no longer enable invisibility" },
+        { Player::ePlayerGamePrivilege_CanToggleFly, true, "You can now enable flying", "You can no longer enable flying" },
+        { Player::ePlayerGamePrivilege_CanToggleClassicHunger, true, "You can now disable exhaustion", "You can no longer disable exhaustion" },
+    };
+    for (const auto& s : kSay)
+        if (((oldPrivs ^ newPrivs) >> s.bit & 1) && (s.cheat ? gameOption(HOST_PRIVILEGES) : gameOption(HOST_NO_TRUST)))
+            hudChatMessage(newPrivs >> s.bit & 1 ? s.on : s.off);
 }
 
 void gameInfoOpen() {

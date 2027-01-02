@@ -33,6 +33,7 @@ public:
     void setSheared(bool v) { sheared = v; }
 
     static const int EAT_ANIMATION_TICKS = 40;
+    void  eatStep(bool begin) { if (begin) eatAnimationTick = EAT_ANIMATION_TICKS; else if (eatAnimationTick > 0) eatAnimationTick--; }
     int   getEatAnimationTick() const { return eatAnimationTick; }
     float getHeadEatPositionScale(float a) const;
     float getHeadEatAngleScale(float a) const;

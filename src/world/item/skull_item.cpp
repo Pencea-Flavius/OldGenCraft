@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "world/item/skull_item.h"
 #include "world/entity/player.h"
 #include "world/inventory/inventory.h"
@@ -47,6 +48,7 @@ bool SkullItem::useOn(ItemInstance* item, Player* player, World* world,
         if (type < 0 || type >= SKULL_TYPE_COUNT) type = SKULL_SKELETON;
         ((SkullTileEntity*)te)->setSkullType(type);
         ((SkullTileEntity*)te)->setRotation(rot);
+        if (g_netHost || g_netClient) netTileChanged(x, y, z);
         if (type == SKULL_WITHER) witherTrySummon(world, x, y, z);
     }
 

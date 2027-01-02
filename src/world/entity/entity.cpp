@@ -178,7 +178,7 @@ void Entity::checkInsideTiles() {
             for (int iy = by0; iy <= by1; iy++)
                 for (int iz = bz0; iz <= bz1; iz++) {
                     int t = level->getTile(ix, iy, iz);
-                    if (t > 0) Tile::tiles[t]->entityInside(&g_world, ix, iy, iz, this);
+                    if (t > 0 && !(g_netClient && isItemEntity())) Tile::tiles[t]->entityInside(&g_world, ix, iy, iz, this);
                 }
     }
 }

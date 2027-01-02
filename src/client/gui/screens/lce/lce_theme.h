@@ -3,6 +3,7 @@
 #define LCE_THEME_H
 
 #include "gpu/gui_atlas.h"
+#include "client/gui/ui_large.h"
 
 #define LCE_SCREEN_W 480.0f
 #define LCE_SCREEN_H 272.0f
@@ -128,7 +129,7 @@
 #define LCE_LOADSET_X      130.0f
 #define LCE_LOADSET_W      220.0f
 
-#define LCE_LOADSET_Y       52.0f
+#define LCE_LOADSET_Y       (MENU_BIG ? 30.0f : 52.0f)
 #define LCE_LOADSET_H      202.0f
 
 #define LCE_LOADSET_ICON    24.0f
@@ -153,8 +154,8 @@
 #define LCE_LOADSET_DETAIL_X (LCE_LOADSET_SLID_X + LCE_LOADSET_W - 2.0f)
 
 #define LCE_CREATE_PAD        8.0f
-#define LCE_CREATE_PANEL_Y   20.0f
-#define LCE_CREATE_PANEL_H  228.0f
+#define LCE_CREATE_PANEL_Y   (MENU_BIG ? 30.0f : 20.0f)
+#define LCE_CREATE_PANEL_H  (MENU_BIG ? 202.0f : 228.0f)
 #define LCE_CREATE_X         50.0f
 #define LCE_CREATE_W        222.0f
 
@@ -162,13 +163,13 @@
 #define LCE_CREATE_COL_W    200.0f
 #define LCE_CREATE_EDIT_H    20.0f
 
-#define LCE_CREATE_NAME_Y    15.0f
-#define LCE_CREATE_MODE_Y    51.0f
-#define LCE_CREATE_DIFF_Y    77.0f
-#define LCE_CREATE_PACKS_Y  100.0f
-#define LCE_CREATE_ONLINE_Y 156.0f
-#define LCE_CREATE_MORE_Y   174.0f
-#define LCE_CREATE_MAKE_Y   199.0f
+#define LCE_CREATE_NAME_Y    (MENU_BIG ? 8.0f : 15.0f)
+#define LCE_CREATE_MODE_Y    (MENU_BIG ? 42.0f : 51.0f)
+#define LCE_CREATE_DIFF_Y    (MENU_BIG ? 66.0f : 77.0f)
+#define LCE_CREATE_PACKS_Y  (MENU_BIG ? 86.0f : 100.0f)
+#define LCE_CREATE_ONLINE_Y (MENU_BIG ? 139.0f : 156.0f)
+#define LCE_CREATE_MORE_Y   (MENU_BIG ? 156.0f : 174.0f)
+#define LCE_CREATE_MAKE_Y   (MENU_BIG ? 178.0f : 199.0f)
 
 #define LCE_PACK_ICON        32.0f
 #define LCE_PACK_COMPARE_W  145.0f
@@ -224,9 +225,9 @@
 #define LCE_SETP_PAD        8.0f
 #define LCE_SETP_INSET      6.0f
 #define LCE_SETP_ROW_H    LCE_CHECK_H
-#define LCE_SETP_SLIDER_H  24.0f
+#define LCE_SETP_SLIDER_H  (MENU_BIG ? 21.0f : 24.0f)
 
-#define LCE_SETP_OPTIONS_Y  63.0f
+#define LCE_SETP_OPTIONS_Y  (MENU_BIG ? 30.0f : 63.0f)
 #define LCE_SETP_AUDIO_Y   102.0f
 #define LCE_SETP_CONTROL_Y 106.0f
 #define LCE_SETP_GRAPHICS_Y 82.0f
@@ -236,8 +237,8 @@
 #define LCE_SETP_DESC_X     84.0f
 #define LCE_SETP_DESC_W    312.0f
 #else
-#define LCE_SETP_DESC_X     48.0f
-#define LCE_SETP_DESC_W    384.0f
+#define LCE_SETP_DESC_X     (MENU_BIG ? 88.0f : 48.0f)
+#define LCE_SETP_DESC_W    (MENU_BIG ? 304.0f : 384.0f)
 #endif
 #define LCE_SETP_DESC_PAD    4.0f
 
@@ -288,42 +289,46 @@
 #define LCE_SKIN_NAME_H     24.0f
 
 #define LCE_HTP_X         132.0f
-#define LCE_HTP_Y          68.0f
+#define LCE_HTP_Y          (MENU_BIG ? 74.0f : 68.0f)
 #define LCE_HTP_W         216.0f
-#define LCE_HTP_H         180.0f
+#define LCE_HTP_H         (MENU_BIG ? 156.0f : 180.0f)
 #define LCE_HTP_PAD         8.0f
-#define LCE_HTP_ROW0       76.0f
-#define LCE_HTP_ROWS          7
-#define LCE_HTP_ARROW_Y   232.0f
+#define LCE_HTP_ROW0       (MENU_BIG ? 80.0f : 76.0f)
+#define LCE_HTP_ROWS          (MENU_BIG ? 6 : 7)
+#define LCE_HTP_ARROW_Y   (MENU_BIG ? 213.0f : 232.0f)
 
 #if defined(PLATFORM_3DS)
 #define LCE_HTP_PANEL_X    84.0f
 #else
-#define LCE_HTP_PANEL_X     8.0f
+#define LCE_HTP_PANEL_X     (MENU_BIG ? 88.0f : 8.0f)
 #endif
-#define LCE_HTP_PANEL_Y    14.0f
+#define LCE_HTP_PANEL_Y    (MENU_BIG ? 30.0f : 14.0f)
 #if defined(PLATFORM_3DS)
 #define LCE_HTP_PANEL_W   312.0f
 #define LCE_HTP_PANEL_WIDE 312.0f
 #else
-#define LCE_HTP_PANEL_W   204.0f
-#define LCE_HTP_PANEL_WIDE 464.0f
+#define LCE_HTP_PANEL_W   (MENU_BIG ? 170.0f : 204.0f)
+#define LCE_HTP_PANEL_WIDE (MENU_BIG ? 304.0f : 464.0f)
 #endif
-#define LCE_HTP_PANEL_H   230.0f
+#define LCE_HTP_PANEL_H   (MENU_BIG ? 200.0f : 230.0f)
 #define LCE_HTP_TEXT_PAD    8.0f
 
-#define LCE_HTP_TEXT_ROWS    21
+#define LCE_HTP_TEXT_ROWS    (MENU_BIG ? 18 : 21)
 
 #define LCE_HTP_T1_COL    0xFF1E1EC8u
 #define LCE_HTP_T2_COL    0xFFD6601Cu
 #define LCE_HTP_T3_COL    0xFF24952Au
 
+#if defined(PLATFORM_TV)
+#define LCE_HTP_MAX_LINES  256
+#else
 #define LCE_HTP_MAX_LINES  192
+#endif
 
-#define LCE_HTP_IMG_X     220.0f
-#define LCE_HTP_IMG_W     252.0f
-#define LCE_HTP_IMG_Y      14.0f
-#define LCE_HTP_IMG_H     230.0f
+#define LCE_HTP_IMG_X     (MENU_BIG ? 262.0f : 220.0f)
+#define LCE_HTP_IMG_W     (MENU_BIG ? 130.0f : 252.0f)
+#define LCE_HTP_IMG_Y      (MENU_BIG ? 30.0f : 14.0f)
+#define LCE_HTP_IMG_H     (MENU_BIG ? 200.0f : 230.0f)
 
 #define LCE_CTRL_PANEL_X  103.0f
 #define LCE_CTRL_PANEL_Y   77.0f
@@ -379,11 +384,11 @@
 #define LCE_SAVE_BOB_PX     5.0f
 #define LCE_SAVE_BOB_SECS   2.0f
 
-#define LCE_MORE_X        LCE_CREATE_X
-#define LCE_MORE_W        LCE_CREATE_W
+#define LCE_MORE_X        (MENU_BIG ? 88.0f : LCE_CREATE_X)
+#define LCE_MORE_W        (MENU_BIG ? 182.0f : LCE_CREATE_W)
 #define LCE_MORE_TAB_Y      8.0f
 
-#define LCE_MORE_TAB_H     28.0f
+#define LCE_MORE_TAB_H     (MENU_BIG ? 22.0f : 28.0f)
 
 #define LCE_MORE_TAB_W    (LCE_MORE_W * 0.5f)
 
@@ -392,9 +397,9 @@
 
 #define LCE_MORE_TAB_OVER   3.0f
 
-#define LCE_MORE_Y         38.0f
+#define LCE_MORE_Y         (MENU_BIG ? 54.0f : 38.0f)
 
-#define LCE_MORE_H        210.0f
+#define LCE_MORE_H        (MENU_BIG ? 178.0f : 210.0f)
 
 #define LCE_MORE_TAB_OFF  0xFFC7C7C7u
 
@@ -417,7 +422,7 @@
 #define LCE_MORE_GAP        9.0f
 
 #define LCE_MORE_DESC_X   (LCE_MORE_X + LCE_MORE_W - 3.0f)
-#define LCE_MORE_DESC_W   LCE_CREATE_DETAIL_W
+#define LCE_MORE_DESC_W   (MENU_BIG ? 125.0f : LCE_CREATE_DETAIL_W)
 #define LCE_MORE_DESC_Y   (LCE_MORE_Y + 5.0f)
 #define LCE_MORE_DESC_H   (LCE_MORE_H - 10.0f)
 #define LCE_MORE_DESC_PAD   8.0f

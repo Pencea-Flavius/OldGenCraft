@@ -1,4 +1,5 @@
 
+#include "net/net_game.h"
 #include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
@@ -44,6 +45,7 @@ SignTileEntity* signEditLive() {
 }
 
 void signStopEdit() {
+    if (g_signEditing && (g_netHost || g_netClient)) netTileChanged(g_signEditing->x, g_signEditing->y, g_signEditing->z);
     g_signEditing = 0;
     signOskForget();
 }

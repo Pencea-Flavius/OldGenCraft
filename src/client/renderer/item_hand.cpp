@@ -69,6 +69,7 @@ void playerSwing(void) {
     if (!g_swinging || g_swingTime >= 3 || g_swingTime < 0) {
         g_swingTime = -1;
         g_swinging  = true;
+        if (g_level.player) g_level.player->swingOdd = !g_level.player->swingOdd;
     }
 }
 
@@ -81,6 +82,7 @@ void itemHandTick(void) {
         g_swingTime = 0;
     }
     g_attackAnim = (float)g_swingTime / SWING_DURATION;
+    if (LocalPlayer* p = g_level.player) { p->attackAnim = g_attackAnim; p->oAttackAnim = g_oAttackAnim; }
 
     s_oEquipHeight = s_equipHeight;
 
@@ -732,7 +734,7 @@ void itemHandDraw(float a, float bs, float bc) {
     g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     g_renderer.MatrixSetIdentity();
 #if MAX_LOCAL_PLAYERS > 1
-    if (g_level.playerCount > 1) {
+    if (g_level.localCount() > 1) {
         const float aspect = g_renderer.ViewAspect();
         const bool wide = aspect > 1.0f;
 

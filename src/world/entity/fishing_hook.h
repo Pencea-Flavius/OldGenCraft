@@ -37,6 +37,9 @@ public:
     int  shakeTime;
     Player* owner;
 
+    bool  shown;
+    float toX, toY, toZ;
+
 private:
     void _init();
     int  life;

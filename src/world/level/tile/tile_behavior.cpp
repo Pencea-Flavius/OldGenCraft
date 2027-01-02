@@ -94,7 +94,7 @@ void tileRandomTick(World* w) {
 
     const int simD = simDistChunks();
     const int nP = g_level.playerCount;
-    int pcx[MAX_LOCAL_PLAYERS], pcz[MAX_LOCAL_PLAYERS];
+    int pcx[MAX_PLAYERS], pcz[MAX_PLAYERS];
     for (int i = 0; i < nP; i++) {
 
         pcx[i] = (int)floorf(g_level.players[i]->x) >> 4;

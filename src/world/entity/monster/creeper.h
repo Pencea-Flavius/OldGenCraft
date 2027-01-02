@@ -14,6 +14,7 @@ public:
 
     int  getSwellDir() const { return swellDir; }
     void setSwellDir(int d) { swellDir = d; }
+    void swellTick() { oldSwell = swell; swell += swellDir; if (swell < 0) swell = 0; if (swell > 28) swell = 28; }
     virtual void tick();
 
     virtual void causeFallDamage(float dist);

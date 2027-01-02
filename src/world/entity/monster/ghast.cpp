@@ -38,7 +38,7 @@ bool Ghast::hurt(const DamageSource& source, int dmg) {
         if (by && by->isPlayer()) {
 
             FlyingMob::hurt(source, 1000);
-            if (achievementsIsLocalPlayer(by)) achievementAward(ACH_GHAST);
+            achievementAwardTo(by, ACH_GHAST);
             return true;
         }
     }

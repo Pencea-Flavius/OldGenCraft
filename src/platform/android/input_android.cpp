@@ -273,8 +273,10 @@ void fingerDown(Finger& f, int W, int H) {
     f.role = R_NONE;
     float cx, cy;
     glesToCanvas(f.x, f.y, &cx, &cy);
+    bool onList = false;
     if (!s_gameplay) {
         const Place p = place(W, H);
+        onList = slideAt(cx, cy);
         if (g_touchEdit) {
             Place q = p;
             for (int g = GROUPS - 1; g >= 0; g--) {
@@ -304,7 +306,7 @@ void fingerDown(Finger& f, int W, int H) {
         s_mx = cx; s_my = cy; s_moved = true;
         const int l = s_cur ^ 1, t = hit(s_drawn[l], s_drawnN[l], cx, cy);
         s_pressHit = t >= 0 && s_drawn[l][t].kind != PC_WIDGET_TAB;
-        if (s_slideOn && in(cx, cy, s_slideBox[0], s_slideBox[1], s_slideBox[2], s_slideBox[3])) {
+        if (s_slideOn && onList) {
             if (sliding()) {
                 f.moved = f.slide = s_slideHeld = true;
                 s_pressNow = false;
@@ -385,7 +387,7 @@ void fingerMove(Finger& f, float x, float y, int W, int H) {
             glesToCanvas(f.x0, f.y0, &x0, &y0);
             const bool side = fabsf(x - f.x0) > fabsf(y - f.y0);
 
-            if (side == s_slideSide && in(x0, y0, s_slideBox[0], s_slideBox[1], s_slideBox[2], s_slideBox[3])
+            if (side == s_slideSide && slideAt(x0, y0)
                 && !(overlayScreen() == &lceCreativeScreen() && s_now - f.t0 > 180)) {
                 f.slide = s_slideHeld = true;
                 s_slideV = s_slideD = 0;
@@ -442,8 +444,8 @@ void perFrame() {
     s_taken = false;
     if (s_containerAsked && !s_container) s_mx = s_my = -100;
     s_container = s_containerAsked; s_containerAsked = false;
-    s_slideOn = s_slideAsked; s_slideAsked = false;
-    if (!s_slideOn) { s_slideHeld = s_slideLet = s_slideSide = false; s_slideD = s_slideV = s_slideLeft = 0; }
+    slideFrame();
+    if (!s_slideOn) s_slideSide = false;
     s_cur ^= 1;
     s_drawnN[s_cur] = s_hintN[s_cur] = s_iconN[s_cur] = 0;
     s_moved = false;
@@ -675,6 +677,12 @@ void inputTouchPick(float* yRot, float* xRot) {
 }
 
 void inputInit() { s_touch = !g_androidXperiaPlay; }
+
+bool inputSecondPad() { return false; }
+void inputPeekPlayer(int slot, InputPad* pad) {
+    if (!slot) { inputPeek(pad); return; }
+    pad->buttons = 0; pad->lx = pad->ly = pad->rx = pad->ry = 128;
+}
 void inputPeek(InputPad* pad) {
     static unsigned int hit = 0;
     unsigned int b;

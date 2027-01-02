@@ -133,8 +133,8 @@ void Throwable::splashPotion(Entity* hitEntity) {
                 } else {
                     int duration = (int)(scale * (double)fx[k].duration + .5);
                     if (duration > 20) e->addEffect(MobEffectInstance(fx[k].id, duration, fx[k].amplifier));
-                    if (fx[k].id == MobEffect::POISON && e->getEntityTypeId() == EntityTypes::IdWitch && achievementsIsLocalPlayer(owner))
-                        achievementAward(ACH_TASTE_OF_YOUR_OWN_MEDICINE);
+                    if (fx[k].id == MobEffect::POISON && e->getEntityTypeId() == EntityTypes::IdWitch)
+                        achievementAwardTo(owner, ACH_TASTE_OF_YOUR_OWN_MEDICINE);
                 }
             }
         }
@@ -168,7 +168,7 @@ void Throwable::onHit() {
         if (p && p->isAlive()) {
 
             const float jx = p->x - x, jz = p->z - z;
-            if (jx * jx + jz * jz > 100.0f * 100.0f) achievementAward(ACH_BEAM_ME_UP);
+            if (jx * jx + jz * jz > 100.0f * 100.0f) achievementAwardTo(p, ACH_BEAM_ME_UP);
             p->setPos(x, y + PLAYER_EYE, z);
             p->xo = p->xOld = p->x; p->yo = p->yOld = p->y; p->zo = p->zOld = p->z;
             p->fallDistance = 0;

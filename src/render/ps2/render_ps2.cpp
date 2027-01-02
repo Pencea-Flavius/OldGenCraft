@@ -51,7 +51,7 @@ typedef unsigned long long u64;
 const int SW = Renderer::SCREEN_WIDTH, SH = Renderer::SCREEN_HEIGHT;
 
 int FRAME_W = 640;
-const int FRAME_H = 448;
+int FRAME_H = 448;
 
 int FBW = FRAME_W, FBH = FRAME_H, VIEW_X = 0, VIEW_Y = 0;
 int OFS_X = 2048 - FRAME_W / 2, OFS_Y = 2048 - FRAME_H / 2;
@@ -2272,6 +2272,7 @@ void setLayout(bool wide, bool prog) {
     s_prog = prog;
 
     FRAME_W = wide && !prog ? 832 : 640;
+    FRAME_H = !prog && graph_get_region() == GRAPH_MODE_PAL ? 512 : 448;
     s_tvK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f);
     setView(0, 1, false);
     FB_PAGES = (FRAME_W / 64) * ((FRAME_H + 63) / 64);

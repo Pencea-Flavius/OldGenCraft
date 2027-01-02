@@ -397,16 +397,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     }
 
     if (isSprinting() && !isInWater() && canCreateParticles()) {
-        int xt = Mth::floor(x);
-        int yt = Mth::floor(bb.y0 - 0.2f);
-        int zt = Mth::floor(z);
-        int t = level->getTile(xt, yt, zt);
-        int d = level->getData(xt, yt, zt);
-        if (t > 0) {
-            particlesTileCrack(x + (sharedRandom.nextFloat() - 0.5f) * bbWidth, bb.y0 + 0.1f,
-                               z + (sharedRandom.nextFloat() - 0.5f) * bbWidth,
-                               (unsigned char)t, (unsigned char)d, -xd * 4, 1.5f, -zd * 4);
-        }
+        sprintDust(xd, zd);
     }
 
     if (flying && isSprinting()) {
@@ -669,3 +660,16 @@ void LocalPlayer::checkInTile(float px, float py, float pz) {
 void LocalPlayer::onEffectAdded(MobEffectInstance& e)   { Player::onEffectAdded(e);   hintsOnEffectChanged(e.id, false); }
 void LocalPlayer::onEffectUpdated(MobEffectInstance& e) { Player::onEffectUpdated(e); hintsOnEffectChanged(e.id, false); }
 void LocalPlayer::onEffectRemoved(MobEffectInstance& e) { Player::onEffectRemoved(e); hintsOnEffectChanged(e.id, true); }
+
+void LocalPlayer::sprintDust(float xd, float zd) {
+    int xt = Mth::floor(x);
+    int yt = Mth::floor(bb.y0 - 0.2f);
+    int zt = Mth::floor(z);
+    int t = level->getTile(xt, yt, zt);
+    int d = level->getData(xt, yt, zt);
+    if (t > 0) {
+        particlesTileCrack(x + (sharedRandom.nextFloat() - 0.5f) * bbWidth, bb.y0 + 0.1f,
+                           z + (sharedRandom.nextFloat() - 0.5f) * bbWidth,
+                           (unsigned char)t, (unsigned char)d, -xd * 4, 1.5f, -zd * 4);
+    }
+}

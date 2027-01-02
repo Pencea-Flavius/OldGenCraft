@@ -197,6 +197,8 @@ std::vector<AABB>& Level::getCubes(Entity* except, const AABB& box) {
                     continue;
                 }
                 if (!loaded) continue;
+
+                if (except && worldBlock(w, x, y, z) == BLOCK_WATERLILY && except->getEntityTypeId() == EntityTypes::IdBoat) continue;
                 BlockAABB b[TILE_MAX_BOXES];
                 int n = getBlockAABBs(w, x, y, z, b);
                 for (int i = 0; i < n; i++) {
@@ -212,10 +214,11 @@ std::vector<AABB>& Level::getCubes(Entity* except, const AABB& box) {
         static EntityList near;
         const float r = 0.25f;
         getEntities(except, box.grow(r, r, r), near);
-        for (int i = 0; i < playerCount; i++) if (players[i] != except) near.push_back(players[i]);
+        for (int i = 0; i < playerCount; i++) if (players[i] != except && players[i]->riding != except) near.push_back(players[i]);
         for (size_t i = 0; i < near.size(); i++) {
             const AABB* c = near[i]->getCollideBox();
             if (c && c->intersects(box)) out.push_back(*c);
+            if (near[i]->isItemEntity()) continue;
             c = except->getCollideAgainstBox(near[i]);
             if (c && c->intersects(box)) out.push_back(*c);
         }
@@ -662,6 +665,8 @@ void Level::tickEntities() {
 #endif
 
             relinkIfMoved(e);
+        } else if (!e->removed && e->rider && e->rider->isPlayer()) {
+            e->positionRider(false);
         } else if (!e->removed && e->isMob()) {
 
             ((Mob*)e)->noActionTime++;

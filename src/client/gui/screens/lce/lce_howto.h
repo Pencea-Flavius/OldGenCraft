@@ -16,6 +16,26 @@ struct LceHowToTopic {
 
 static const LceHowToTopic kLceHowTo[] = {
     { "What's New",
+      "\010Old-Gen Edition 2.2.3\013\n"
+      "\n"
+      "- Boats no longer break by themselves, on lily pads or with a second player in the world.\n"
+      "\n"
+      "- The sky is no longer black when you join somebody's flat world.\n"
+#if defined(PLATFORM_3DS)
+      "\n"
+      "- New land loads faster again on the old 3DS.\n"
+#elif defined(PLATFORM_WII) && !defined(PLATFORM_GC)
+      "\n"
+      "- Players no longer lose the connection while they join a world hosted on the Wii.\n"
+#elif defined(PLATFORM_PS2)
+      "\n"
+      "- A newer driver for memory cards that hold an SD card.\n"
+#endif
+#if SPLIT_SCREEN
+      "\n"
+      "- Split screen is off in online games for now, the others could not see the second player.\n"
+#endif
+      "\n"
       "\010Old-Gen Edition 2.2.2\013\n"
       "\n"
       "- LAN multiplayer (beta). Turn on Online Game for a world and players on the same network will see it in Join Game. Everyone needs the same version.\n"

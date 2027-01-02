@@ -386,9 +386,20 @@ int sockConnected(Sock s) {
     const int e = r < 0 ? why(r) : EISCONN;
     return (s_reached = e == EISCONN) ? 1 : e == EINPROGRESS || e == EALREADY || e == EAGAIN || e == EWOULDBLOCK || e == EINTR ? 0 : -1;
 }
+#if defined(PLATFORM_WII) && !defined(PLATFORM_GC)
+
+static int s_left = 0;
+extern "C" s32 __real__net_convert_error(s32 r);
+extern "C" s32 __wrap__net_convert_error(s32 r) { if (r > 0) s_left += r; return __real__net_convert_error(r); }
+#endif
 int sockSend(Sock s, const void* d, int len) {
     LOCAL(send(s, d, len))
+#if defined(PLATFORM_WII) && !defined(PLATFORM_GC)
+    s_left = 0;
+    const int r = net_send(s, d, len, MSG_NOSIGNAL), n = r < 0 && s_left ? s_left : r;
+#else
     const int n = (int)N(send)(s, d, len, MSG_NOSIGNAL);
+#endif
     return n >= 0 ? n : later(n) ? 0 : -1;
 }
 int sockRecv(Sock s, void* d, int len) {

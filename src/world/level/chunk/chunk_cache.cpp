@@ -438,7 +438,7 @@ void worldGenWorkerStart(World* w) {
     if (s_genWake < 0) return;
     g_workerQuit = false; g_jobPending = false; g_jobDone = false; s_pend = false;
 
-    s_workerThid = sysThreadCreate("chunk_gen", genWorker, 0x24, 0x10000, SYS_THREAD_OTHER_CORE);
+    s_workerThid = sysThreadCreate("chunk_gen", genWorker, 0x24, 0x10000, SYS_THREAD_FREE_CORE);
     if (s_workerThid >= 0) sysThreadStart(s_workerThid, 0, 0);
 }
 
@@ -533,6 +533,7 @@ static bool evictWouldBlock(World* w, const LevelChunk* c) {
     return !chunkStorageCanQueue() && chunkStorageNeedsWrite(w, c);
 }
 
+bool worldGenBusy() { return g_jobPending; }
 bool worldStreamComing() { return s_pend || g_jobPending || g_jobDone; }
 int worldStream(World* w, float px, float pz, int budgetMs, const float* other, int others) {
 

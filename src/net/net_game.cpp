@@ -1296,6 +1296,7 @@ int netDifficulty() { return S ? S->difficulty : 0; }
 int netOptions() { return S ? S->options : 0; }
 int netRules() { return S ? S->rules : 0; }
 void netKick(const LocalPlayer* p) { if (Session* s = sessionOf(p)) { With w(s); refuse("You were kicked from the game"); } }
+int netWorldType() { return S ? S->worldType : 0; }
 int netGameType() { return S ? S->gameType : 1; }
 bool netLoad(World* w) {
     if (!S || !LevelStorage::loadRemote(w, S->seed, S->dim, S->at)) return false;

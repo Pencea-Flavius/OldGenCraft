@@ -19,6 +19,7 @@ void worldSetTwoWay(World* w, bool two, float px, float pz);
 int worldLoadRadius(const World* w);
 
 bool worldStreamBusy();
+bool worldGenBusy();
 bool worldStreamComing();
 
 bool worldArrivalTouches(int cx, int cz);

@@ -331,6 +331,8 @@ void dimensionHopArrive() {
 
 bool g_leaveRequested = false;
 bool playerCanJoin(bool net) {
+
+    if (!net && (g_netWanted || g_netClient)) return false;
     return g_worldBuilt && (net ? g_level.localCount() == 1 && g_level.playerCount < MAX_PLAYERS : g_level.playerCount == 1) && g_dimHopTarget == DIM_NO_HOP && !g_saveRequested &&
            !gameProgressScreenUp() && (!gameSettling() || playerCrossing(g_level.players[0])) && !tutorial::active() && !g_endPoemOpen && !g_deadScreen;
 }

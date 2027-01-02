@@ -999,6 +999,8 @@ int main(int argc, char* argv[]) {
                 startOsk(OSK_TARGET_GUEST, "Player 2 Name:", g_guestName, PLAYER_NAME_MAX);
                 g_level.setCurrentPlayer(0);
             }
+            else if (start && !s_startWas && s.screen == SCREEN_GAME && g_worldBuilt && (g_netWanted || g_netClient))
+                hudChatMessage("Split screen does not work in an online game yet.");
             s_startWas = start;
             static bool s_told = false;
             if (s.screen != SCREEN_GAME || !inputSecondPad()) s_told = false;

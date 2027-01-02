@@ -1819,7 +1819,7 @@ void gameRender(MenuState& s) {
             tArgs.w = &g_world;
             tArgs.seed = seedVal;
             tArgs.gamemode = sel ? s.worlds.gameModes[s.worldSelected] : g_netClient ? netGameType() : 1;
-            tArgs.worldType = sel ? s.worlds.worldTypes[s.worldSelected] : WORLD_TYPE_OLD;
+            tArgs.worldType = sel ? s.worlds.worldTypes[s.worldSelected] : g_netClient ? netWorldType() : WORLD_TYPE_OLD;
             tArgs.mapFeatures = sel ? s.worlds.mapFeatures[s.worldSelected] != 0 : true;
             tArgs.bonusChest = sel && s.worlds.bonusChest[s.worldSelected] != 0;
             char rel[320];

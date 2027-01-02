@@ -128,6 +128,7 @@ Any platform can join any other, as long as they all have the same version of th
   the PlayStation 2 and a Broadband Adapter on the GameCube.
 - **Without a router:** two PSPs can play over Ad Hoc and two 3DSes over Local Play.
 - It is LAN only for now, there is no way to play over the internet yet.
+- Split screen does not work in an online game yet, it is one player per console.
 - Guests keep their inventory, position and achievements in the host's world.
 
 ## On Android

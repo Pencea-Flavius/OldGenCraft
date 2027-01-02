@@ -1058,6 +1058,7 @@ static bool s_hidden = false;
 
 static volatile u32 s_refreshes = 0, s_refreshAt[2];
 static u32 s_startedAt = 0, s_sentAt = 0;
+static const u32 GEN_SHARE = 6000;
 static u32 nowTicks() { return (u32)(svcGetSystemTick() >> 8); }
 static void onRefresh(void* screen) {
     s_refreshAt[screen != 0] = nowTicks();
@@ -1151,7 +1152,12 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     gspSetEventCallback(GSPGPU_EVENT_VBlank1, onRefresh, (void*)1, false);
     profBegin(PROF_VBLANK);
     const unsigned int step = g_fpsCap30 && g_worldBuilt ? 2 : 1;
+    const u32 waitFrom = nowTicks();
     while (!ctrFrameUnseen() && s_refreshes - s_startedAt < step) gspWaitForAnyEvent();
+
+    extern bool g_new3ds, worldGenBusy();
+    const u32 waited = nowTicks() - waitFrom;
+    if (!g_new3ds && waited < GEN_SHARE && worldGenBusy()) svcSleepThread((s64)(GEN_SHARE - waited) * 1000);
     profEnd(PROF_VBLANK);
     profBegin(PROF_GESYNC);
     for (int tries = 0; !C3D_FrameBegin(C3D_FRAME_NONBLOCK); ) {

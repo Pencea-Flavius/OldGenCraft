@@ -67,6 +67,7 @@ const char* netBodyName(int i);
 int  netBodyOf(const LocalPlayer* p);
 const char* netNameOf(const LocalPlayer* p);
 int  netRadius();
+int  netWorldType();
 int  netGameType();
 int  netOptions();
 int  netDifficulty();

@@ -40,6 +40,10 @@ $(OUT)/irx/%_irx.c: $(PS2SDK)/iop/irx/%.irx
 	@mkdir -p $(dir $@)
 	$(PS2SDK)/bin/bin2c $< $@ $*_irx
 
+$(OUT)/irx/mmceman_irx.c: src/platform/ps2/mmceman.irx
+	@mkdir -p $(dir $@)
+	$(PS2SDK)/bin/bin2c $< $@ mmceman_irx
+
 $(OUT)/irx/%_irx.o: $(OUT)/irx/%_irx.c
 	$(CC) -c $< -o $@
 

@@ -1,38 +1,38 @@
 <div align="center"><img src="https://raw.githubusercontent.com/Pencea-Flavius/OldGenCraft/main/.github/assets/splash.gif" width="640" alt="Minecraft: Old-Gen Edition"></div>
 
-LAN multiplayer is here, on every platform. It's a beta and it's not 100% tested, most of it was only tried in emulators. Back up your world before you let people in, and tell me what breaks, on [Discord](https://discord.gg/uQddmU7Vra) or in the issues.
+A fix release after the first days of LAN multiplayer. If something is still wrong, tell me on [Discord](https://discord.gg/uQddmU7Vra) or in the issues.
 
 ## Downloads
 
 | Platform | File | Status |
 |---|---|---|
-| PSP | `Minecraft-Old-Gen-Edition-v2.2.2-PSP.zip` | Stable |
-| Wii | `Minecraft-Old-Gen-Edition-v2.2.2-Wii.zip` | Stable |
-| Original Xbox | `Minecraft-Old-Gen-Edition-v2.2.2-Xbox.zip` | Stable |
-| PlayStation 2 | `Minecraft-Old-Gen-Edition-v2.2.2-PS2.zip` | Playable |
-| GameCube | `Minecraft-Old-Gen-Edition-v2.2.2-GameCube.zip` | Playable |
-| Nintendo 3DS | `Minecraft-Old-Gen-Edition-v2.2.2-3DS.cia` (FBI) or the `.zip` (Homebrew Launcher) | Playable |
-| Android 2.0+ | `Minecraft-Old-Gen-Edition-v2.2.2-Android.apk` | Playable |
-| PC (Linux) | `Minecraft-Old-Gen-Edition-v2.2.2-PC-Linux-x86_64.zip` | Playable |
+| PSP | `Minecraft-Old-Gen-Edition-v2.2.3-PSP.zip` | Stable |
+| Wii | `Minecraft-Old-Gen-Edition-v2.2.3-Wii.zip` | Stable |
+| Original Xbox | `Minecraft-Old-Gen-Edition-v2.2.3-Xbox.zip` | Stable |
+| PlayStation 2 | `Minecraft-Old-Gen-Edition-v2.2.3-PS2.zip` | Playable |
+| GameCube | `Minecraft-Old-Gen-Edition-v2.2.3-GameCube.zip` | Playable |
+| Nintendo 3DS | `Minecraft-Old-Gen-Edition-v2.2.3-3DS.cia` (FBI) or the `.zip` (Homebrew Launcher) | Playable |
+| Android 2.0+ | `Minecraft-Old-Gen-Edition-v2.2.3-Android.apk` | Playable |
+| PC (Linux) | `Minecraft-Old-Gen-Edition-v2.2.3-PC-Linux-x86_64.zip` | Playable |
 
 The install steps are in the `README.txt` inside each zip. The PC version needs the files from your own copy of Java Edition, that's explained there too.
 
 Worlds from any 2.x version still work. Copy the new version over the old one and keep your `saves` folder. Worlds from v1.x and Pocket Edition don't open.
 
+## Fixes
+
+- 3DS: new land loads faster again on the old models, 2.2.2 was 2-3 times slower than 2.0.0 there. Luma's menu still works like before.
+- Boats no longer break by themselves. It happened on lily pads and when a second player sat in one.
+- Joining somebody's flat world no longer gives you a black sky in the daytime.
+- Wii: guests could lose the connection while joining a world hosted on a Wii, that should be much better now.
+- PS2: newer driver for memory cards with an SD card (MMCE, like SD2PSX). Someone had the textures and the sound stop loading from one. I don't have such a card, so please tell me if it helped.
+- You can't start split screen in an online game for now. The others couldn't see the second player.
+
 ## LAN multiplayer (beta)
 
 - Turn on Online Game when you create or load a world. Everyone on the same network will see it in Join Game.
-- All platforms can play together, but everyone needs 2.2.2.
+- All platforms can play together. Get 2.2.3 on all of them, the host and the guests.
 - A PC takes 7 guests, Android takes 3 (1 on phones with little memory), everything else takes 1.
 - Two PSPs can play over Ad Hoc and two 3DSes over Local Play, no router needed.
 - The PS2 needs a network adapter and the GameCube a Broadband Adapter.
-- LAN only for now, you can't play over the internet yet.
-
-## Other changes
-
-- GUI Size: Large now makes the menus bigger too (PS2, Wii, GameCube, Xbox). The world list and Controls stay the same size.
-- PS2: the picture fills the whole screen on European TVs.
-- 3DS: photos go to DCIM, so you can see them in the Nintendo 3DS Camera app.
-- 3DS: Mirror Touch Screen puts the map on the right and the buttons on the left.
-- Chests no longer come up empty if the game was low on memory while loading them.
-- GameCube isn't a work in progress anymore, enough people have played it on real consoles.
+- LAN only for now, you can't play over the internet yet. It's still a beta, so back up your world before you let people in.

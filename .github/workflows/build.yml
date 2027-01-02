@@ -22,7 +22,7 @@ jobs:
           - { platform: psp, name: PSP,            image: 'pspdev/pspdev:latest',         setup: 'apk add --no-cache git zip' }
           - { platform: ps2, name: PlayStation 2,  image: 'ps2dev/ps2dev:latest',         setup: 'apk add --no-cache git zip make' }
           - { platform: wii, name: Wii,            image: 'devkitpro/devkitppc:latest',   setup: 'true' }
-          - { platform: gc,  name: GameCube (WIP), image: 'devkitpro/devkitppc:latest',   setup: 'true' }
+          - { platform: gc,  name: GameCube,       image: 'devkitpro/devkitppc:latest',   setup: 'true' }
           - { platform: xbox, name: Xbox,          image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make cmake g++ clang lld llvm flex bison python3' }
           - { platform: 3ds, name: Nintendo 3DS, image: 'devkitpro/devkitarm:latest', setup: 'true' }
           - { platform: pc,  name: PC (Linux),     image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make g++ pkg-config libsdl2-dev libmpg123-dev libpng-dev zlib1g-dev libgl-dev' }

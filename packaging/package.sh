@@ -34,7 +34,7 @@ for p; do
     gc)  need build/gc/mcgc.dol "run make -f Makefile.gc"
          game=$top; mkdir -p "$game/disc"
          cp build/gc/mcgc.dol "$game/disc/"; cp tools/mkdisc_gc.py "$game/"
-         python3 tools/mkdisc_gc.py --apploader "$game/disc/apploader.bin"; out=GameCube-WIP ;;
+         python3 tools/mkdisc_gc.py --apploader "$game/disc/apploader.bin"; out=GameCube ;;
     xbox) need build/xbox/disc/default.xbe "run make -f Makefile.xbox xbe"
          game=$top/MCOLDGEN; mkdir -p "$game"
          cp build/xbox/disc/default.xbe "$game/"; out=Xbox ;;

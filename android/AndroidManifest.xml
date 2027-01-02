@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mcoldgen"
-    android:versionCode="7" android:versionName="2.2.1" android:installLocation="auto">
+    android:versionCode="8" android:versionName="2.2.2" android:installLocation="auto">
     <uses-sdk android:minSdkVersion="5" android:targetSdkVersion="29" />
     <uses-feature android:glEsVersion="0x00010001" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
-    <!-- games/com.mcoldgen, where people reach their worlds and packs (Main.userFolder). Target 29
-         and requestLegacyExternalStorage: with a newer target Android 11 and up show an app no such folder. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <application android:label="Minecraft Old-Gen Edition" android:icon="@drawable/icon" android:hasCode="true"
         android:extractNativeLibs="true" android:allowBackup="false" android:requestLegacyExternalStorage="true" android:isGame="true">
         <meta-data android:name="xperiaplayoptimized_content" android:resource="@string/xperiaplayoptimized_content" />

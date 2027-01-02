@@ -1,6 +1,4 @@
-MINECRAFT: OLD-GEN EDITION - GAMECUBE   *** WORK IN PROGRESS ***
-
-This build runs on a real GameCube, but has not been tested much yet.
+MINECRAFT: OLD-GEN EDITION - GAMECUBE
 
 The disc has to be made first, on a computer: see MINECRAFT'S FILES below and choose
 GameCube. It appears in this folder as Minecraft-Old-Gen-Edition.iso.

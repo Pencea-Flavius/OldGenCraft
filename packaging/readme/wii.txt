@@ -1,7 +1,5 @@
 MINECRAFT: OLD-GEN EDITION - WII
 
-This build has been played on real consoles.
-
 1. Copy the apps folder onto the SD card. You should end up with:
        apps/mcwii/boot.dol
        apps/mcwii/data/

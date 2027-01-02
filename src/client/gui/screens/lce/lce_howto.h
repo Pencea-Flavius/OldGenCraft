@@ -16,6 +16,24 @@ struct LceHowToTopic {
 
 static const LceHowToTopic kLceHowTo[] = {
     { "What's New",
+      "\010Old-Gen Edition 2.2.2\013\n"
+      "\n"
+      "- LAN multiplayer (beta). Turn on Online Game for a world and players on the same network will see it in Join Game. Everyone needs the same version.\n"
+      "\n"
+      "- It is not fully tested yet, so back up a world before you open it to others.\n"
+#if defined(PLATFORM_PSP)
+      "\n"
+      "- Two PSPs can play over Ad Hoc, without a router.\n"
+#elif defined(PLATFORM_3DS)
+      "\n"
+      "- Two systems can play over Local Play, without a router.\n"
+      "\n"
+      "- Photos are saved in DCIM, and Mirror Touch Screen swaps the map and the buttons.\n"
+#elif defined(PLATFORM_TV)
+      "\n"
+      "- GUI Size: Large now makes the menus bigger too.\n"
+#endif
+      "\n"
       "\010Old-Gen Edition 2.2.1\013\n"
       "\n"
       "- Hearts, the experience bar and item numbers no longer vanish for a moment on the Xbox.\n"
@@ -49,7 +67,7 @@ static const LceHowToTopic kLceHowTo[] = {
       "- Distance Fog is thinner and can be turned off. Versions with split screen also have a setting for a smaller crosshair.\n"
       "\n"
       "- In split screen, blocks broken far from the other player disappear at once, and the chat says who joined and who left.\n"
-#if MAX_LOCAL_PLAYERS > 1
+#if SPLIT_SCREEN
       "\n"
       "- Split screen runs faster when the two players are apart, most of all on the PlayStation 2.\n"
 #endif

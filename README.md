@@ -52,14 +52,10 @@ And since a lot of us have an old phone in a drawer as well, it now runs on **An
 | **PlayStation 2** | ✅ Playable | USB, MX4SIO, MMCE or hard drive, and PCSX2 |
 | **Android** | ✅ Playable | Android 2.0 and newer, ARM and x86, by touch or with a gamepad |
 | **PC (Linux)** | ✅ Playable | Any machine with OpenGL 2.1 |
-| **Wii** | ✅ Playable | Played on real consoles |
-| **Original Xbox** | ✅ Playable | Played on real consoles, and xemu |
-| **GameCube** | 🚧 Work in progress | Runs on a real GameCube, but not tested much yet |
+| **Wii** | ✅ Stable | Played on real consoles |
+| **Original Xbox** | ✅ Stable | Played on real consoles, and xemu |
+| **GameCube** | ✅ Playable | Played on real consoles |
 | **Nintendo 3DS** | ✅ Playable | Made for the first 3DS and 2DS, not just the New ones. Played on real consoles |
-
-> [!WARNING]
-> **The GameCube build is still a work in progress.** Few people have played it yet.
-> Expect bugs, and if you try it, please [tell us how it went](#reporting-a-bug).
 
 ## What you can do in it
 
@@ -80,8 +76,8 @@ care about.
 
 - **Split screen for two**, on the same TV. More about it [below](#split-screen).
 
-There is no online multiplayer. You will have to show your house to people the old way, on the
-couch.
+- **LAN multiplayer**, in beta, between any of the platforms above. See
+  [LAN multiplayer](#lan-multiplayer-beta).
 
 ## Split screen
 
@@ -112,6 +108,28 @@ New in 2.2.0, on the **PlayStation 2, Wii, GameCube, Xbox and PC**.
 > **Split screen has not been tested enough on real consoles yet.** If you try it on yours, please
 > [tell us how it went](#reporting-a-bug).
 
+## LAN multiplayer (beta)
+
+New in 2.2.2, on every platform. It works, but it is not fully tested, so back up a world before you
+open it to others.
+
+1. The host turns on **Online Game** when creating or loading a world.
+2. Everyone else on the same network picks it from the **Join Game** list on the Play Game screen.
+
+Any platform can join any other, as long as they all have the same version of the game.
+
+| Host | Guests |
+|---|---|
+| **PC** | up to 7 |
+| **Android** | 3, or 1 on phones with little memory |
+| **Everything else** | 1 |
+
+- **Same network:** the consoles need whatever they normally go online with. That is a network adapter on
+  the PlayStation 2 and a Broadband Adapter on the GameCube.
+- **Without a router:** two PSPs can play over Ad Hoc and two 3DSes over Local Play.
+- It is LAN only for now, there is no way to play over the internet yet.
+- Guests keep their inventory, position and achievements in the host's world.
+
 ## On Android
 
 One APK for every phone, whether it is from 2010 or from last week.
@@ -126,7 +144,7 @@ One APK for every phone, whether it is from 2010 or from last week.
   one yet.
 - **Your worlds are yours.** They sit in `games/com.mcoldgen` on the phone's storage, next to your
   skin and texture packs, and stay there if you uninstall the game.
-- No ads, no account, and it never asks for the internet.
+- No ads and no account. It only uses the network for multiplayer.
 
 ## On the Nintendo 3DS
 
@@ -163,7 +181,7 @@ Every zip has a `README.txt` with the same steps.
 | **PC (Linux)** | Install SDL2, libmpg123 and libpng, [get Minecraft's files](#minecrafts-files), then run `play.sh`. |
 | **Wii** | Copy the `apps` folder onto the SD card, then start the game from the Homebrew Channel. |
 | **Nintendo 3DS** | Install the `.cia` with FBI and start the game from the HOME menu. Or copy the `3ds` folder from the zip onto the SD card and use the Homebrew Launcher. For sound, dump the DSP firmware once from Luma3DS's Rosalina menu. |
-| **GameCube** 🚧 | Start the `.iso` from Dolphin, Swiss or a drive replacement. With Swiss and an SD card, the card must be FAT32 (not exFAT) and has to stay in. |
+| **GameCube** | Start the `.iso` from Dolphin, Swiss or a drive replacement. With Swiss and an SD card, the card must be FAT32 (not exFAT) and has to stay in. |
 | **Xbox** | Copy the `MCOLDGEN` folder to the hard drive of a modded console, for example into `E:\Games`, and start it from your dashboard. |
 
 > [!IMPORTANT]
@@ -323,7 +341,7 @@ you build will ask for them.
 | Android | [SDK](https://developer.android.com/studio) 35, NDK r10e, r16b and r27c, JDK 17 | `make -f Makefile.android` | `build/android/mcoldgen.apk` |
 | PC (Linux) | g++, SDL2, libmpg123, libpng | `make -f Makefile.pc` | `build/pc/mcpsp` |
 | Wii | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.wii` | `build/wii/mcwii.dol` |
-| GameCube 🚧 | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.gc` | `build/gc/mcgc.dol` |
+| GameCube | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.gc` | `build/gc/mcgc.dol` |
 | Xbox | [nxdk](https://github.com/XboxDev/nxdk) with its libraries built | `make -f Makefile.xbox xbe` | `build/xbox/disc/default.xbe` |
 | Nintendo 3DS | [devkitARM](https://devkitpro.org/), 3ds-libpng | `make -f Makefile.3ds` | `build/3ds/mcoldgen.3dsx` |
 

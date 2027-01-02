@@ -183,8 +183,16 @@ static int netStart() { return 1; }
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
 #endif
-#ifndef MSG_NOSIGNAL
+#if !defined(PLATFORM_PC)
+#undef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
+#endif
+#if defined(PLATFORM_WII) && !defined(PLATFORM_GC)
+#undef TCP_NODELAY
+#define TCP_NODELAY 0x2001
+enum { ADDRESS = 8 };
+#else
+enum { ADDRESS = sizeof(sockaddr_in) };
 #endif
 
 namespace net {
@@ -346,8 +354,8 @@ Sock sockAccept(Sock l) {
     timeval none = { 0, 0 };
     if (net_select(l + 1, &there, 0, 0, &none) <= 0) return -1;
 #endif
-    sockaddr_in a;
-    Len n = sizeof a;
+    alignas(32) static sockaddr_in a;
+    Len n = ADDRESS;
     return tune(N(accept)(l, (sockaddr*)&a, &n));
 }
 unsigned int ipFrom(const char* text) {
@@ -441,12 +449,12 @@ void udpSend(Sock s, unsigned int ip, int port, const void* d, int len) {
     }
 #endif
     sockaddr_in a = where(ip, port);
-    N(sendto)(s, d, len, 0, (sockaddr*)&a, sizeof a);
+    N(sendto)(s, d, len, 0, (sockaddr*)&a, ADDRESS);
 }
 int udpRecv(Sock s, void* d, int len, unsigned int* ip, int* port) {
     LOCAL(udpRecv(s, d, len, ip, port))
-    sockaddr_in a;
-    Len n = sizeof a;
+    alignas(32) static sockaddr_in a;
+    Len n = ADDRESS;
     const int got = (int)N(recvfrom)(s, d, len, 0, (sockaddr*)&a, &n);
     if (got <= 0) return 0;
     *ip = ntohl(a.sin_addr.s_addr);

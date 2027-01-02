@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: psp, name: PSP,            image: 'pspdev/pspdev:latest',         setup: 'apk add --no-cache git zip' }
+          - { platform: psp, name: PSP,            image: 'pspdev/pspdev:v20261203',      setup: 'apk add --no-cache git zip' }
           - { platform: ps2, name: PlayStation 2,  image: 'ps2dev/ps2dev:latest',         setup: 'apk add --no-cache git zip make' }
           - { platform: wii, name: Wii,            image: 'devkitpro/devkitppc:latest',   setup: 'true' }
           - { platform: gc,  name: GameCube,       image: 'devkitpro/devkitppc:latest',   setup: 'true' }
